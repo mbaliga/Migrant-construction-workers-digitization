@@ -38,6 +38,7 @@ dependencies {
     implementation(libs.springdoc.webmvc.ui)
     implementation(libs.logstash.logback.encoder)
     implementation(libs.aws.sdk.s3)
+    implementation(libs.jsqlparser) // analytics: AST validation of /v1/admin/ask SQL
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.security:spring-security-test")

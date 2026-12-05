@@ -108,3 +108,15 @@
 - Conflicts: `sync_op` and `conflict_review` have no retention/cleanup job
 - Claims: board interfaces are manual (status is typed in by coordinators); no document checklist per scheme, no proof-of-death workflow, no payment reconciliation; amounts are free (not checked against the scheme amount, which is PLACEHOLDER)
 - Claims: stale threshold and the open-claim definition need NGO confirmation; no notifications to workers on status change (only the eligibility recompute)
+
+## Analytics and AI query (milestone 11)
+- [ ] Run `ask` over a dedicated login role/pool (`bocw_analytics_ro` with LOGIN and its own secret) instead of `SET LOCAL ROLE`: today the SQL guard is what stops `RESET ROLE`; a real login makes the role switch irreversible. Prefer a read replica.
+- [ ] Differencing protection: per-user query budgets, complementary suppression or noise (differential privacy) for repeated and subtractable queries; alerting on admins who probe small groups (the audit rows already carry the SQL).
+- [ ] Privacy review of the quasi-identifier combinations (district x month x trade x category) and of the k = 10 threshold with the DPDP counsel; decide whether groups of exactly 10-20 need more suppression.
+- [ ] Status history for enrollments (submitted_at, approved_at): claims_funnel step durations are approximate until then.
+- [ ] Rollup scale: social_category_counts decrypts every worker row once per night (one transaction); for millions of workers batch by region, parallelise and keep the transaction short. tech_daily_metrics recomputes 3 days: add an explicit backfill job parameter and monitoring of rollup duration/failures.
+- [ ] Rate limiting and per-role concurrency limits on `/v1/admin/ask` (5 s x many callers can exhaust the pool); statement/memory limits on the role (`work_mem`, `temp_file_limit`).
+- [ ] Catalog and view documentation review by the NGO (semantic layer is product work); add synonyms/examples per view for the LLM.
+- [ ] Drop `SELECT` for bocw_app on analytics views if exports move to a separate role; schedule archival of `audit_log` `ai_query` rows (SQL text) per retention policy.
+- [ ] SQL guard hardening: fuzz the lexer/parser pair (differential test against Postgres' own parser), pin JSqlParser upgrades behind the attack corpus tests.
+- [ ] LLM prompt injection: the endpoint trusts the SQL, not the model; the NL-to-SQL service (not built) must treat catalog text and results as data.

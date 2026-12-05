@@ -8,6 +8,9 @@ servers:
 - url: http://localhost:8080
   description: Local development
 tags:
+- name: Analytics
+  description: "De-identified semantic layer, AI query endpoint and audited exports.\
+    \ Admin roles only (super_admin, state_admin, district_coordinator)."
 - name: "Auth: session"
   description: "Token refresh (rotating, single use), logout and caller introspection."
 - name: Sync
@@ -1418,6 +1421,39 @@ paths:
                 $ref: "#/components/schemas/ResolveResponse"
       security:
       - bearerAuth: []
+  /v1/admin/ask:
+    post:
+      tags:
+      - Analytics
+      summary: Run a read-only analytics query (AI assistant back end)
+      description: "Body `{sql, question?, reason?}`. `sql` must be ONE SELECT (or\
+        \ WITH ... SELECT) over `analytics.*` relations (unqualified names resolve\
+        \ there). Rejected with 422 `sql_rejected` (`rule` says why): DML/DDL, several\
+        \ statements, comments, system catalogs, `pg_*` functions, functions outside\
+        \ the allow-list, other schemas, filters on count/measure columns. Runs READ\
+        \ ONLY as the restricted role `bocw_analytics_ro` with a 5-second timeout\
+        \ (422 `query_timeout`), at most 1,000 rows (`truncated`) and the caller's\
+        \ region row-level security. Counts below 10 are returned as the string \"\
+        <10\" and the measures of that row as \"suppressed\". Every call (accepted\
+        \ or rejected) writes an `ai_query` audit row. `analytics.social_category_counts`\
+        \ needs the `view_social_category` permission (403 `permission_required`).\
+        \ The response carries the executed `sql`, `caveats` and `duration_ms`."
+      operationId: ask
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AskRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AskResponse"
+      security:
+      - bearerAuth: []
   /v1/workers/{id}:
     get:
       tags:
@@ -2190,6 +2226,46 @@ paths:
                 $ref: "#/components/schemas/ShiftPage"
       security:
       - bearerAuth: []
+  /v1/admin/exports/enrollments.csv:
+    get:
+      tags:
+      - Analytics
+      summary: De-identified enrollments export (CSV)
+      description: "Rows of `analytics.enrollments_by_district_month` for the caller's\
+        \ regions (optional `district`, `from`/`to` month filters, YYYY-MM-DD). Counts\
+        \ below 10 are \"<10\". Needs the `export_data` permission (super_admin, state_admin).\
+        \ Audit logged as `export` with the row count and `reason`."
+      operationId: enrollmentsCsv
+      parameters:
+      - name: district
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: reason
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            text/csv:
+              schema:
+                type: string
+      security:
+      - bearerAuth: []
   /v1/admin/conflicts:
     get:
       tags:
@@ -2275,6 +2351,27 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/AuditVerifyResponse"
+  /v1/admin/analytics/catalog:
+    get:
+      tags:
+      - Analytics
+      summary: "Semantic layer: analytics views, columns and what they mean"
+      description: "Lists every relation of the `analytics` schema the caller may\
+        \ query with its documentation. Each column has a `semantic`: `dimension`\
+        \ (group-by label), `count` (workers/claims in a group; values below 10 are\
+        \ suppressed), `measure` (a statistic of a group; masked with a suppressed\
+        \ count), `metric` (staff metric, not suppressed). This is what an LLM reads\
+        \ to write SQL for `POST /v1/admin/ask`."
+      operationId: catalog
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/CatalogResponse"
+      security:
+      - bearerAuth: []
   /test-probe/worker-regions:
     get:
       tags:
@@ -4251,6 +4348,78 @@ components:
           format: int32
       required:
       - conflict
+    AskRequest:
+      type: object
+      properties:
+        sql:
+          type:
+          - string
+          - "null"
+          description: One SELECT (or WITH ... SELECT) over analytics.* relations.
+            See GET /v1/admin/analytics/catalog.
+        question:
+          type:
+          - string
+          - "null"
+          description: The natural-language question the SQL answers. Only a hash
+            and its length are stored in the audit log.
+        reason:
+          type:
+          - string
+          - "null"
+          description: Why the question is asked. Stored in the audit log.
+    AskResponse:
+      type: object
+      properties:
+        columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResultColumn"
+        rows:
+          type: array
+          items:
+            type: array
+            items: {}
+        truncated:
+          type: boolean
+        row_count:
+          type: integer
+          format: int32
+        suppressed_groups:
+          type: integer
+          format: int32
+        sql:
+          type: string
+        caveats:
+          type: array
+          items:
+            type: string
+        duration_ms:
+          type: integer
+          format: int64
+      required:
+      - caveats
+      - columns
+      - duration_ms
+      - row_count
+      - rows
+      - sql
+      - suppressed_groups
+      - truncated
+    ResultColumn:
+      type: object
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+        semantic:
+          type:
+          - string
+          - "null"
+      required:
+      - name
+      - type
     EnrollmentPatchRequest:
       type: object
       properties:
@@ -5022,6 +5191,59 @@ components:
       required:
       - ok
       - rowsChecked
+    CatalogColumnView:
+      type: object
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+        semantic:
+          type: string
+        description:
+          type: string
+      required:
+      - description
+      - name
+      - semantic
+      - type
+    CatalogRelationView:
+      type: object
+      properties:
+        name:
+          type: string
+        kind:
+          type: string
+        description:
+          type: string
+        required_permission:
+          type: string
+        columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/CatalogColumnView"
+      required:
+      - columns
+      - description
+      - kind
+      - name
+    CatalogResponse:
+      type: object
+      properties:
+        schema:
+          type: string
+        relations:
+          type: array
+          items:
+            $ref: "#/components/schemas/CatalogRelationView"
+        rules:
+          type: array
+          items:
+            type: string
+      required:
+      - relations
+      - rules
+      - schema
   securitySchemes:
     bearerAuth:
       type: http
