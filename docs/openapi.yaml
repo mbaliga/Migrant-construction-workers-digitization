@@ -1,0 +1,16 @@
+openapi: 3.1.0
+info:
+  title: BOCW Welfare Platform API
+  description: "Backend for the worker app, field tech app and admin console. Errors\
+    \ are RFC 7807 problem+json."
+  version: 0.1.0
+servers:
+- url: http://localhost:8080
+  description: Local development
+paths: {}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

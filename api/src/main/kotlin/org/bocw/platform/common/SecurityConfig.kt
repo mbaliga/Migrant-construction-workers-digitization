@@ -1,0 +1,55 @@
+package org.bocw.platform.common
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import org.springframework.beans.factory.ObjectProvider
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.http.HttpStatus
+import org.springframework.security.config.Customizer
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity
+import org.springframework.security.config.annotation.web.builders.HttpSecurity
+import org.springframework.security.config.http.SessionCreationPolicy
+import org.springframework.security.web.SecurityFilterChain
+
+/**
+ * Extension point: the identity module registers a bean that installs its JWT bearer filter
+ * (and anything else) on the shared chain.
+ */
+fun interface SecurityContributor {
+    fun contribute(http: HttpSecurity)
+}
+
+@Configuration
+@EnableMethodSecurity
+class SecurityConfig {
+
+    @Bean
+    fun securityFilterChain(
+        http: HttpSecurity,
+        mapper: ObjectMapper,
+        contributors: ObjectProvider<SecurityContributor>,
+    ): SecurityFilterChain {
+        http
+            .csrf { it.disable() }                       // stateless bearer-token API
+            .cors(Customizer.withDefaults())
+            .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
+            .authorizeHttpRequests {
+                it.requestMatchers(
+                    "/docs", "/docs/**", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs", "/v3/api-docs.yaml", "/v3/api-docs/**",
+                    "/actuator/health", "/actuator/health/**",
+                    "/v1/auth/**",
+                ).permitAll()
+                    .anyRequest().authenticated()
+            }
+            .exceptionHandling {
+                it.authenticationEntryPoint { req, res, _ ->
+                    ProblemSupport.write(mapper, req, res, HttpStatus.UNAUTHORIZED, "unauthenticated", "Authentication required")
+                }
+                it.accessDeniedHandler { req, res, _ ->
+                    ProblemSupport.write(mapper, req, res, HttpStatus.FORBIDDEN, "forbidden", "Access denied")
+                }
+            }
+        contributors.orderedStream().forEach { it.contribute(http) }
+        return http.build()
+    }
+}

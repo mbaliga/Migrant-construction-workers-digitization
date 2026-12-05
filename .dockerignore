@@ -1,0 +1,13 @@
+.git
+.github
+.gradle
+.idea
+**/build
+**/.kotlin
+.env
+docs
+**/__pycache__
+**/.pytest_cache
+**/.venv
+node_modules
+*.log

@@ -1,0 +1,97 @@
+# Local development stack: postgres+postgis, minio (+ bucket init), api, ml-worker.
+# Copy .env.example to .env first (defaults work as-is for local dev).
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-bocw}
+      POSTGRES_USER: ${POSTGRES_USER:-bocw}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bocw_dev}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-minioadmin}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin}
+      S3_BUCKET: ${S3_BUCKET:-bocw-capture}
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 $$S3_ACCESS_KEY $$S3_SECRET_KEY &&
+      mc mb --ignore-existing local/$$S3_BUCKET &&
+      echo bucket ready"
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-bocw}
+      DB_OWNER_USER: ${POSTGRES_USER:-bocw}
+      DB_OWNER_PASSWORD: ${POSTGRES_PASSWORD:-bocw_dev}
+      DB_APP_USER: bocw_app
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:-bocw_app_dev}
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: ${S3_BUCKET:-bocw-capture}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin}
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me-dev-only-change-me-0123456789}
+      CRYPTO_MASTER_KEY: ${CRYPTO_MASTER_KEY:-ZGV2LW9ubHktbWFzdGVyLWtleS0zMi1ieXRlcy0hISE=}
+      CRYPTO_BLIND_INDEX_KEY: ${CRYPTO_BLIND_INDEX_KEY:-ZGV2LW9ubHktYmxpbmQtaW5kZXgta2V5LTMyLWJ5dGVz}
+      ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:-dev-ml-service-token}
+    ports:
+      - "${API_PORT:-8080}:8080"
+
+  ml-worker:
+    build:
+      context: ./ml-worker
+    depends_on:
+      - api
+    environment:
+      API_BASE_URL: http://api:8080
+      ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:-dev-ml-service-token}
+      OCR_ENGINE: ${OCR_ENGINE:-mock}
+      ASR_ENGINE: ${ASR_ENGINE:-mock}
+      TRANSLATOR: ${TRANSLATOR:-mock}
+      FACT_EXTRACTOR: ${FACT_EXTRACTOR:-mock}
+      ALLOW_NON_INDIA_ENDPOINTS: ${ALLOW_NON_INDIA_ENDPOINTS:-false}
+    ports:
+      - "8090:8090"
+
+volumes:
+  pgdata:
+  miniodata:

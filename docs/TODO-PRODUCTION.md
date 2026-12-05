@@ -8,3 +8,22 @@
 - [ ] Job timeout cannot kill a hung engine thread; move engines to subprocess/async with real cancellation and add a worker concurrency setting
 - [ ] Add metrics export (Prometheus) beyond /metrics-lite, and request-id propagation from the api job payload into logs
 - [ ] Dockerfile is not built in CI; add an image build + healthcheck smoke test and docker-compose wiring check
+
+## Platform (foundation)
+- [ ] Real KMS: only the local master-key KeyService and an AWS KMS stub exist; the master key comes from env. Use KMS/HSM-backed wrapping, key rotation and separate keys for aadhaar and social_category with restricted IAM
+- [ ] Real OTP/SMS provider (DLT-registered sender, templates, delivery receipts, rate limits, abuse controls); only the `OtpSender` mock exists
+- [ ] Sub-AUA onboarding with the licensed AUA/ASA partner for Aadhaar face authentication; only the `AadhaarAuthProvider` mock exists, no real calls are made
+- [ ] Real form OCR templates calibrated on real Telangana Form XXVII scans (placeholder zones today); see ml-worker section
+- [ ] Verified scheme amounts and rules: all seeded schemes carry PLACEHOLDER amounts (`scheme.amount_verified = false`) pending NGO/board verification
+- [ ] Security audit and penetration test (auth, RLS bypass attempts, signature verification, presigned URL handling, SQL console for the AI query endpoint)
+- [ ] DPDP Act review: consent notice text/versions per language, purpose limitation, retention schedule, erasure SLA, breach notification process, data-processor agreements, DPO
+- [ ] Backups and PITR: managed Postgres with point-in-time recovery, restore drills, object storage versioning/replication, audit_log archival
+- [ ] Monitoring and alerting: metrics, tracing, SLOs, error budget alerts, log shipping with scrubber verification, uptime checks, job-queue depth and age alerts
+- [ ] Secrets: all defaults in `.env.example`, `application.yml` (JWT secret, master key, DB passwords, MinIO keys, `bocw_app` password in the migration placeholder) are dev-only; load from a secret manager and rotate
+- [ ] DB roles in managed Postgres: Flyway owner must be a non-superuser with CREATEROLE only during the first migration; verify bocw_app is NOSUPERUSER/NOBYPASSRLS in every environment; connect through a pooler that preserves transaction-local settings (transaction pooling is fine, session pooling with leaked SET is not used)
+- [ ] Schedule monthly `audit_log_ensure_partition(next_month)`; partitions exist only through 2028-12, rows beyond land in the default partition
+- [ ] Audit hash-chain verification job and external anchoring (periodic head hash to WORM storage) so truncation of the tail is detectable
+- [ ] change_log pruning/compaction and a cursor-expiry policy for devices that stay offline for long
+- [ ] TLS is assumed to terminate at the edge; add HSTS, trusted-proxy configuration, CORS allow-list for the admin console, and rate limiting at the gateway
+- [ ] API container: Dockerfile build was not verified in this environment (TLS interception blocked the Gradle download inside docker build); run `docker compose build` in CI and add an image scan
+- [ ] CI runs on GitHub-hosted runners with Docker for Testcontainers; add dependency/vulnerability scanning and SBOM

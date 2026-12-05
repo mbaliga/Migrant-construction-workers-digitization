@@ -1,0 +1,62 @@
+spring:
+  application:
+    name: bocw-api
+  datasource:
+    # The app connects as the restricted role bocw_app (NOSUPERUSER, NOBYPASSRLS).
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/bocw}
+    username: ${DB_APP_USER:bocw_app}
+    password: ${DB_APP_PASSWORD:bocw_app_dev}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:20}
+  flyway:
+    # Migrations run as the schema owner, never as bocw_app.
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/bocw}
+    user: ${DB_OWNER_USER:bocw}
+    password: ${DB_OWNER_PASSWORD:bocw_dev}
+    placeholders:
+      app_db_password: ${DB_APP_PASSWORD:bocw_app_dev}
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+  mvc:
+    problemdetails:
+      enabled: false   # we ship our own problem+json handler (with request_id)
+
+server:
+  shutdown: graceful
+  forward-headers-strategy: framework   # TLS terminates at the edge
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /docs
+    disable-swagger-default-url: true
+
+bocw:
+  jwt:
+    issuer: ${JWT_ISSUER:bocw-platform}
+    secret: ${JWT_SECRET:dev-only-change-me-dev-only-change-me-0123456789}
+  crypto:
+    provider: ${CRYPTO_PROVIDER:local}
+    local-master-key: ${CRYPTO_MASTER_KEY:ZGV2LW9ubHktbWFzdGVyLWtleS0zMi1ieXRlcy0hISE=}
+    blind-index-key: ${CRYPTO_BLIND_INDEX_KEY:ZGV2LW9ubHktYmxpbmQtaW5kZXgta2V5LTMyLWJ5dGVz}
+  storage:
+    endpoint: ${S3_ENDPOINT:http://localhost:9000}
+    region: ${S3_REGION:ap-south-1}
+    bucket: ${S3_BUCKET:bocw-capture}
+    access-key: ${S3_ACCESS_KEY:minioadmin}
+    secret-key: ${S3_SECRET_KEY:minioadmin}
+  ml-worker:
+    service-token: ${ML_SERVICE_TOKEN:dev-ml-service-token}
