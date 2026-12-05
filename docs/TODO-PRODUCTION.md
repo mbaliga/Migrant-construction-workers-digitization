@@ -27,3 +27,11 @@
 - [ ] TLS is assumed to terminate at the edge; add HSTS, trusted-proxy configuration, CORS allow-list for the admin console, and rate limiting at the gateway
 - [ ] API container: Dockerfile build was not verified in this environment (TLS interception blocked the Gradle download inside docker build); run `docker compose build` in CI and add an image scan
 - [ ] CI runs on GitHub-hosted runners with Docker for Testcontainers; add dependency/vulnerability scanning and SBOM
+
+## shared-model
+- [ ] Convert shared-model to Kotlin Multiplatform (jvm + androidTarget) when the Android apps start; add a real iosArm64 check only if iOS is planned. Revisit `kotlin.time.Clock` opt-in once it is stable in the Kotlin version used
+- [ ] `TextNormalizer.compat` is an NFKC subset, not full Unicode NFKC; if non-Latin/Telugu edge cases appear in dedupe, add per-platform normalisation behind expect/actual and re-hash all `_bidx` columns (one migration job) — hash inputs must stay identical on every platform
+- [ ] Trade/relation/social-category synonym lists are seeded from common usage; have the NGO field team review them with real Telugu handwriting transliterations
+- [ ] Ration-card format check is deliberately lenient; tighten per Telangana card series once the board confirms formats
+- [ ] Verify with the board whether `valid_until` is the last valid day (enrolled_on + term − 1 day) and whether the 90-day work-duration rule should hard-fail
+- [ ] Derive IFSC from bank + branch (the form has no IFSC); needs a bank-branch directory
