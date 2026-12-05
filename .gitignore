@@ -1,0 +1,11 @@
+build/
+.gradle/
+.idea/
+*.class
+__pycache__/
+.pytest_cache/
+.venv/
+.env
+*.log
+node_modules/
+.kotlin/
