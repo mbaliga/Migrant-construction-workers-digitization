@@ -5,16 +5,16 @@ spring:
     # The app connects as the restricted role bocw_app (NOSUPERUSER, NOBYPASSRLS).
     url: ${DB_URL:jdbc:postgresql://localhost:5432/bocw}
     username: ${DB_APP_USER:bocw_app}
-    password: ${DB_APP_PASSWORD:bocw_app_dev}
+    password: ${DB_APP_PASSWORD:}
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:20}
   flyway:
     # Migrations run as the schema owner, never as bocw_app.
     url: ${DB_URL:jdbc:postgresql://localhost:5432/bocw}
     user: ${DB_OWNER_USER:bocw}
-    password: ${DB_OWNER_PASSWORD:bocw_dev}
+    password: ${DB_OWNER_PASSWORD:}
     placeholders:
-      app_db_password: ${DB_APP_PASSWORD:bocw_app_dev}
+      app_db_password: ${DB_APP_PASSWORD:}
   jackson:
     default-property-inclusion: non_null
     serialization:
@@ -25,7 +25,14 @@ spring:
 
 server:
   shutdown: graceful
-  forward-headers-strategy: framework   # TLS terminates at the edge
+  forward-headers-strategy: native   # TLS terminates at the edge; Tomcat RemoteIpValve resolves the client IP
+  tomcat:
+    remoteip:
+      # Only these peers may set X-Forwarded-For/-Proto; the right-most untrusted hop becomes the client IP.
+      # Set to the edge/LB address (regex). The edge MUST overwrite X-Forwarded-For; keep the app unreachable except via the edge.
+      internal-proxies: ${TRUSTED_PROXIES:127\.0\.0\.1|::1|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}}
+      remote-ip-header: X-Forwarded-For
+      protocol-header: X-Forwarded-Proto
 
 management:
   endpoints:
@@ -55,15 +62,15 @@ bocw:
       enabled: false    # true only under the dev profile (application-dev.yml)
   crypto:
     provider: ${CRYPTO_PROVIDER:local}
-    local-master-key: ${BOCW_MASTER_KEY:${CRYPTO_MASTER_KEY:ZGV2LW9ubHktbWFzdGVyLWtleS0zMi1ieXRlcy0hISE=}}
-    blind-index-key: ${BOCW_BLIND_INDEX_KEY:${CRYPTO_BLIND_INDEX_KEY:ZGV2LW9ubHktYmxpbmQtaW5kZXgta2V5LTMyLWJ5dGVz}}
+    local-master-key: ${BOCW_MASTER_KEY:${CRYPTO_MASTER_KEY:}}
+    blind-index-key: ${BOCW_BLIND_INDEX_KEY:${CRYPTO_BLIND_INDEX_KEY:}}
   storage:
     endpoint: ${S3_ENDPOINT:http://localhost:9000}
     public-endpoint: ${S3_PUBLIC_ENDPOINT:}   # what phones use in presigned PUT URLs; blank = same as endpoint
     region: ${S3_REGION:ap-south-1}
     bucket: ${S3_BUCKET:bocw-capture}
-    access-key: ${S3_ACCESS_KEY:minioadmin}
-    secret-key: ${S3_SECRET_KEY:minioadmin}
+    access-key: ${S3_ACCESS_KEY:}
+    secret-key: ${S3_SECRET_KEY:}
   ml-worker:
     service-token: ${ML_SERVICE_TOKEN:dev-ml-service-token}
   jobs:

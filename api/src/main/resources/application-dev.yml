@@ -1,5 +1,19 @@
 # Dev profile: demo admins + password login. NEVER enable in production (see docs/TODO-PRODUCTION.md).
+spring:
+  datasource:
+    password: ${DB_APP_PASSWORD:bocw_app_dev}
+  flyway:
+    password: ${DB_OWNER_PASSWORD:bocw_dev}
+    placeholders:
+      app_db_password: ${DB_APP_PASSWORD:bocw_app_dev}
+
 bocw:
+  crypto:
+    local-master-key: ${BOCW_MASTER_KEY:${CRYPTO_MASTER_KEY:ZGV2LW9ubHktbWFzdGVyLWtleS0zMi1ieXRlcy0hISE=}}
+    blind-index-key: ${BOCW_BLIND_INDEX_KEY:${CRYPTO_BLIND_INDEX_KEY:ZGV2LW9ubHktYmxpbmQtaW5kZXgta2V5LTMyLWJ5dGVz}}
+  storage:
+    access-key: ${S3_ACCESS_KEY:minioadmin}
+    secret-key: ${S3_SECRET_KEY:minioadmin}
   identity:
     dev-admin-login:
       enabled: true

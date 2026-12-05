@@ -101,7 +101,10 @@ class AskExecutor(
                     "55P03" -> "The query could not get its locks in time."
                     "42501" -> "The query is not permitted."
                     "25006" -> "The query would write; analytics is read-only."
-                    else -> t.serverError() ?: "The query failed."
+                    // data exceptions (class 22: division by zero, cast failures ...) depend on row values and would act as an oracle on
+                    // suppressed counts: opaque message and no SQLSTATE
+                    else -> if (state?.startsWith("22") == true) return QueryFailed(null, "The query failed while evaluating a value.")
+                    else t.serverError() ?: "The query failed."
                 }
                 return QueryFailed(state, msg)
             }

@@ -4634,9 +4634,17 @@ components:
           format: int32
         erased:
           type: boolean
+        objects_deleted:
+          type: integer
+          format: int32
+        objects_failed:
+          type: integer
+          format: int32
       required:
       - erased
       - keys_destroyed
+      - objects_deleted
+      - objects_failed
       - worker_id
     EnrollmentCodeResponse:
       type: object

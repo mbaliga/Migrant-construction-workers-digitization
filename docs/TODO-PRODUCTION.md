@@ -68,7 +68,7 @@
 ## Capture, jobs, S3 (milestone 5)
 - [ ] `/internal/**` must be unreachable from the internet: restrict it at the edge/network policy to the ml-worker; rotate `ML_SERVICE_TOKEN` (stored in a secret manager, per-environment) and consider mTLS or a signed short-lived token instead of a static shared secret
 - [ ] The MinIO Testcontainers test was skipped in the build sandbox (image not pullable): run it in CI and confirm MinIO/S3 accept the signed `x-amz-checksum-sha256` + `x-amz-meta-sha256` presigned PUT; real S3 with SSE-KMS bucket encryption, bucket policy (private, no public ACL), versioning/object-lock decisions and lifecycle rules still need to be set up
-- [ ] Uploaded scans/audio are stored as plaintext objects (bucket-level encryption only): the `FieldCipher.encryptBytes` primitive exists for per-bundle/per-worker object encryption but the ml-worker would then need decrypt access; decide the trade-off in the DPDP review. Erasure of S3 objects (scans, audio) after crypto-shredding is not implemented
+- [ ] Uploaded scans/audio are stored as plaintext objects (bucket-level encryption only): the `FieldCipher.encryptBytes` primitive exists for per-bundle/per-worker object encryption but the ml-worker would then need decrypt access; decide the trade-off in the DPDP review. Erase now deletes the worker's scan/audio/photo objects best effort (counts reported as objects_deleted/objects_failed); object versions, replicas and backups still hold them until bucket lifecycle rules purge them
 - [ ] Orphaned uploads: files uploaded for bundles that never call `uploads/complete`, and bundles stuck in `awaiting_upload`, need a cleanup/reminder job; rejected (hash/size mismatch) objects are not deleted
 - [ ] OCR templates are PLACEHOLDER calibration (see the ml-worker section); `script_hints` come from the template, bounding boxes are not used by the api. Only Form XXVII is wired; other document types are stored and skipped
 - [ ] No virus/content scanning of uploaded images and audio; the declared content type and SHA-256 are verified but the bytes are not inspected (the ml-worker decodes with Pillow)
@@ -83,7 +83,7 @@
 - [ ] Receipt SMS is sent inside the request transaction through the mock sender; send it via the job queue with a real provider and DLT-registered template ids, and get the en/te/hi wording signed off
 - [ ] `eligibility_recompute` events coalesce into a still-running job (dedupe key); the milestone 8 consumer must recompute from the current DB state, never from the payload
 - [ ] No endpoint to read the Aadhaar reference (`aadhaar_ref_enc`) and no Aadhaar verification/vault integration yet
-- [ ] Erasure destroys the keys but does not delete S3 objects (photos, evidence, bundle files); add object deletion and a retention sweep
+- [ ] Erasure deletes known S3 objects (scans, audio, photo) once; failed deletions (`objects_failed`) are not retried by a job, and bundles without a worker link at erase time are not covered: add a retention sweep and a queued retry
 - [ ] Consent notice texts and versions have no registry: `notice_version` is free text; add a versioned notice table with translations
 - [ ] Duplicate detection only sees the caller's region (RLS); cross-region duplicates surface only as a phone unique violation. Add a privileged, audited cross-region check
 - [ ] No periodic job lapses workers/enrollments whose `valid_until` has passed; add a scheduled lapse and renewal-reminder job
@@ -154,3 +154,11 @@ Consolidated list of everything that stands between this build and a real deploy
 - [ ] `me/schemes` and sync read scaling: read replica and/or short-TTL cache; snapshot pages are the slowest endpoint (p95 about 380 ms on 4 shared cores).
 - [ ] The seed tool ships in the production jar (`org.bocw.platform.seed`, run only via JavaExec); remove it from the deployable or guard it, and never run it against a real database (`--reset` truncates).
 - [ ] Seeded bundles have placeholder signatures and no S3 objects; the demo-credentials file contains device private keys: generate only in dev.
+
+## Security review fixes
+- [ ] Prod secrets: set `BOCW_MASTER_KEY`, `BOCW_BLIND_INDEX_KEY`, `DB_APP_PASSWORD`, `DB_OWNER_PASSWORD`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` from a secret manager (startup now refuses the dev values under profile `prod`); move to KMS (`CRYPTO_PROVIDER=aws-kms`) so the master key never sits in env
+- [ ] Client IP: set `TRUSTED_PROXIES` (regex) to the edge/LB addresses only; the edge MUST overwrite `X-Forwarded-For`, and the app must be unreachable except through the edge, otherwise OTP per-IP limits and `audit_log.ip` can be spoofed
+- [ ] Worker PIN: no per-IP/edge rate limit yet (the per-account lock is now atomic, with a hard cap of 30 cumulative failures that needs an OTP-verified PIN reset)
+- [ ] Analytics ask: the guard blocks count/measure columns inside CASE, unsafe division and computed functions, and data errors are opaque, but timing and result-shape side channels on small groups are not analysed
+- [ ] Voice transcripts: digit runs are masked for callers without `view_social_category` and `view_aadhaar_ref`, but free-text social category mentions are not detected; decide in the DPDP review whether transcripts should be withheld from techs
+- [ ] Read audit rows for claims, consents and enrollments carry counts only; there is no per-field PII level on those reads

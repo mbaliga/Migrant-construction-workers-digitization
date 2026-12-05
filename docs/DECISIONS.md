@@ -283,3 +283,15 @@ One line per decision, grouped by module. Newest decisions are appended to their
 - loadtest: fixtures (tokens, pre-signed single-use bundles) are regenerated per run; S3 is a moto stand-in because MinIO images could not be pulled in the sandbox
 - docs: `OpenApiExportTest` fails when docs/openapi.yaml differs from the served spec (regenerate with `./gradlew :api:exportOpenApi`); the test-only probe controller is excluded from the spec
 - docs: an OpenApiCustomizer adds the shared problem+json `Problem` schema, 401/403/default error responses to every operation and dedupes tags, instead of annotating each controller
+
+## Review fixes (security)
+
+- security: under profile `prod`, CryptoConfig refuses a blank or dev-default master/blind-index key and ProdSecretsGuard refuses blank or dev DB/S3 credentials (`bocw_app_dev`, `bocw_dev`, `minioadmin`); base application.yml no longer carries these defaults, application-dev.yml does, and non-prod falls back to the dev key when blank so tests keep working
+- security: client IP uses `forward-headers-strategy: native` with Tomcat RemoteIpValve and `internal-proxies` (env `TRUSTED_PROXIES`, default private ranges) — right-most untrusted hop, spoofed XFF from outside the proxy list is ignored
+- analytics: select list, GROUP BY and ORDER BY may not use count/measure columns inside CASE, a division/modulo whose divisor is not `nullif(x, 0)` or a non-zero literal, or any function outside aggregates/rounding/null handling (rule `branch_on_count`) — an error then cannot act as a count oracle; comparisons stay allowed because they cannot raise errors and their output is masked
+- analytics: runtime data exceptions (SQLSTATE class 22) return an opaque message and no SQLSTATE; syntax/name errors (class 42) keep Postgres text because they do not depend on data
+- identity: PIN login reserves the attempt in one UPDATE (increments, applies the lock at the threshold, returns the hash only if not locked) so parallel guesses cannot all be evaluated; a correct PIN resets the counter only when no concurrent attempt ran; 30 cumulative failures lock until an OTP-verified PIN reset
+- erasure: erase deletes the worker's scan, audio and photo S3 objects after the DB step (best effort, idempotent), audits counts and returns `objects_deleted`/`objects_failed`; the manifest column is not read because it is not an array of keys
+- capture: voice transcripts are returned with digit runs of 8 or more masked for callers lacking either restricted-field permission — techs still need to review the transcript, so it is redacted rather than withheld
+- jobs: MlJobService.claim runs recoverExpired and notifies onDead itself, so a job that dies by lease expiry on its last attempt sends the bundle to needs_review whichever node recovers it
+- audit: added `claim.read`, `claim.list`, `consent.list`, `enrollment.read`, `enrollment.list` (worker id or counts only), matching dependant.list/nominee.list

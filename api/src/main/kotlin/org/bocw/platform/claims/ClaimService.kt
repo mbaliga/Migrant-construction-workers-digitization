@@ -159,7 +159,9 @@ class ClaimService(
 
     fun get(id: UUID): ClaimView {
         CurrentActor.require()
-        return tx.runAsCurrent { find(id) } ?: throw NotFoundException("Claim not found", "claim_not_found")
+        val v = tx.runAsCurrent { find(id) } ?: throw NotFoundException("Claim not found", "claim_not_found")
+        audit.record("claim.read", "claim", id, detail = mapOf("worker_id" to v.workerId.toString()))
+        return v
     }
 
     private fun find(id: UUID, forUpdate: Boolean = false): ClaimView? =
@@ -174,6 +176,7 @@ class ClaimService(
                 MapSqlParameterSource().addValue("st", status).addValue("w", workerId).addValue("lim", limit + 1).addValue("off", offset),
             ) { rs, _ -> view(rs) }
         }
+        audit.record("claim.list", "claim", null, detail = mapOf("count" to rows.take(limit).size.toString()))
         return ClaimPage(rows.take(limit), limit, offset, rows.size > limit)
     }
 

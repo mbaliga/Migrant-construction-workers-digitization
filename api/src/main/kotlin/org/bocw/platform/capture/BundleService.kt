@@ -360,13 +360,19 @@ class BundleService(
                     suggestions += SuggestionDto(v.id, type, fact.get("value"), fact.get("confidence")?.takeIf { it.isNumber }?.asDouble(), MlJobService.VOICE_FIELD_KEYS[type])
                 }
             }
-            VoiceNoteDto(v.id, v.duration, v.upload, v.asr, v.engine, v.lang, v.conf, dec("transcript_orig_enc", v.origEnc), dec("transcript_en_enc", v.enEnc))
+            // free text can carry what the restricted fields protect: callers without both permissions get digit runs (Aadhaar-like) masked
+            val unrestricted = RESTRICTED_PERMS.all { it in actor.perms }
+            fun scrub(t: String?): String? = if (unrestricted) t else t?.replace(DIGIT_RUN, "[redacted]")
+            VoiceNoteDto(v.id, v.duration, v.upload, v.asr, v.engine, v.lang, v.conf, scrub(dec("transcript_orig_enc", v.origEnc)), scrub(dec("transcript_en_enc", v.enEnc)))
         }
         return BundleDetail(
             b.id, b.status, b.reviewStatus, b.version, b.techId, b.workerId, b.shiftId, b.capturedAt, b.receivedAt, b.sigVerified, threshold,
             scans, voiceDtos, fieldDtos, suggestions,
         )
     }
+
+    private val RESTRICTED_PERMS = listOf(Perms.VIEW_SOCIAL_CATEGORY, Perms.VIEW_AADHAAR_REF)
+    private val DIGIT_RUN = Regex("\\d(?:[\\s-]?\\d){7,}")
 
     private fun rank(source: String) = when (source) { "corrected" -> 3; "typed" -> 2; else -> 1 }
 

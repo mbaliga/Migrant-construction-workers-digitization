@@ -3,6 +3,10 @@ package org.bocw.platform.analytics
 import net.sf.jsqlparser.JSQLParserException
 import net.sf.jsqlparser.expression.Function
 import net.sf.jsqlparser.expression.Expression
+import net.sf.jsqlparser.expression.CaseExpression
+import net.sf.jsqlparser.expression.operators.arithmetic.Division
+import net.sf.jsqlparser.expression.operators.arithmetic.IntegerDivision
+import net.sf.jsqlparser.expression.operators.arithmetic.Modulo
 import net.sf.jsqlparser.parser.CCJSqlParserUtil
 import net.sf.jsqlparser.schema.Column
 import net.sf.jsqlparser.schema.Table
@@ -249,6 +253,48 @@ object SqlGuard {
         return f.names
     }
 
+    /**
+     * Columns used inside an expression that can branch on a value or fail depending on it: CASE, a division or modulo whose divisor is
+     * not provably non-zero (`nullif(x, 0)` or a non-zero literal) and any function other than plain aggregation/rounding/null handling.
+     * Applied to the select list, GROUP BY and ORDER BY. Suppression masks output cells only, so without this a count could be probed
+     * through an error (`CASE WHEN n = 3 THEN 1/0 END`) that is visible even when the cell is not.
+     */
+    private class RiskyColumns : TablesNamesFinder<Any?>() {
+        val names = LinkedHashSet<String>()
+        init { init(true) }
+        private fun take(e: Expression) { names += columnNames(e) }
+
+        private fun safeDivisor(d: Expression?): Boolean = when (d) {
+            is net.sf.jsqlparser.expression.LongValue -> d.value != 0L
+            is net.sf.jsqlparser.expression.DoubleValue -> d.value != 0.0
+            is Function -> d.name.lowercase() == "nullif" && (d.parameters?.size == 2) &&
+                (d.parameters[1] as? net.sf.jsqlparser.expression.LongValue)?.value == 0L
+            is net.sf.jsqlparser.expression.Parenthesis -> safeDivisor(d.expression)
+            else -> false
+        }
+
+        override fun <S> visit(e: CaseExpression, context: S): Any? { take(e); return super.visit(e, context) }
+        override fun <S> visit(e: Division, context: S): Any? { if (!safeDivisor(e.rightExpression)) take(e); return super.visit(e, context) }
+        override fun <S> visit(e: IntegerDivision, context: S): Any? { if (!safeDivisor(e.rightExpression)) take(e); return super.visit(e, context) }
+        override fun <S> visit(e: Modulo, context: S): Any? { if (!safeDivisor(e.rightExpression)) take(e); return super.visit(e, context) }
+        override fun <S> visit(function: Function, context: S): Any? {
+            val n = function.name.lowercase()
+            if (n !in PURE_FUNCTIONS && n !in AGGREGATES && n !in NULL_SAFE) take(function)
+            return super.visit(function, context)
+        }
+        override fun <S> visit(column: Column, context: S): Any? = null
+    }
+
+    private val NULL_SAFE = setOf("nullif", "greatest", "least")
+    private val AGGREGATES = setOf("count", "sum", "avg", "min", "max")
+
+    private fun riskyColumns(e: Expression?, into: MutableSet<String>) {
+        if (e == null) return
+        val f = RiskyColumns()
+        e.accept(f as net.sf.jsqlparser.expression.ExpressionVisitor<Any?>, null)
+        into += f.names
+    }
+
     /** Default output label of an unaliased select item, as Postgres names it. */
     private fun defaultLabel(e: Expression): String = when (e) {
         is Column -> e.columnName.lowercase().trim('"')
@@ -282,6 +328,7 @@ object SqlGuard {
         val functions = ArrayList<String>()
         val items = ArrayList<Item>()
         val filterColumns = LinkedHashSet<String>()
+        val riskyColumns = LinkedHashSet<String>()
         var unsupported: String? = null
         var unsupportedSchema = false
         init { init(true) }
@@ -311,7 +358,10 @@ object SqlGuard {
                 if (e is AllColumns || e is AllTableColumns) return@forEach
                 val label = si.alias?.name?.lowercase()?.trim('"') ?: defaultLabel(e)
                 items += Item(label, columnNames(e), derived = !isPure(e))
+                riskyColumns(e, riskyColumns)
             }
+            plain.groupBy?.groupByExpressionList?.forEach { riskyColumns(it as? Expression, riskyColumns) }
+            plain.orderByElements?.forEach { riskyColumns(it.expression, riskyColumns) }
             filterColumns += columnNames(plain.where)
             filterColumns += columnNames(plain.having)
             plain.joins?.forEach { j ->
@@ -408,6 +458,14 @@ object SqlGuard {
                 "filter_on_count",
                 "Rows may not be filtered, joined or grouped-filtered on count or measure columns (${filtered.sorted().joinToString(", ")}): " +
                     "this would reveal small groups. Select the counts and filter the result in your client instead.",
+            )
+        }
+        val probed = walker.riskyColumns.filter { n -> tainted[n].orEmpty().any { it == Semantic.COUNT || it == Semantic.MEASURE } }
+        if (probed.isNotEmpty()) {
+            reject(
+                "branch_on_count",
+                "Count or measure columns (${probed.sorted().joinToString(", ")}) may not be used inside CASE, a division by anything but nullif(x, 0) or a constant, or computed functions: " +
+                    "the outcome (or an error) would reveal small groups. Select the counts as they are and compute in your client.",
             )
         }
         val negative = tokens.any { (it.type == T.OP && (it.text == "<>" || it.text == "!=")) || (it.type == T.WORD && it.text == "not") }

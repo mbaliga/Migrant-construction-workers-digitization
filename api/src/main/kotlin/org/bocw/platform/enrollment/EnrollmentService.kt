@@ -74,14 +74,21 @@ class EnrollmentService(
     fun get(id: UUID): EnrollmentView =
         named.query("$select WHERE id = :id AND deleted_at IS NULL", mapOf("id" to id)) { rs, _ -> view(rs) }.firstOrNull() ?: throw NotFoundException("Enrollment not found", "enrollment_not_found")
 
-    fun getById(id: UUID): EnrollmentView { CurrentActor.require(); return tx.runAsCurrent { get(id) } }
+    fun getById(id: UUID): EnrollmentView {
+        CurrentActor.require()
+        val v = tx.runAsCurrent { get(id) }
+        audit.record("enrollment.read", "enrollment", id, detail = mapOf("worker_id" to v.workerId.toString()))
+        return v
+    }
 
     fun listForWorker(workerId: UUID): List<EnrollmentView> {
         CurrentActor.require()
-        return tx.runAsCurrent {
+        val out = tx.runAsCurrent {
             if (named.queryForObject("SELECT count(*) FROM worker WHERE id = :id AND deleted_at IS NULL", mapOf("id" to workerId), Int::class.java) == 0) throw NotFoundException("Worker not found", "worker_not_found")
             named.query("$select WHERE worker_id = :w AND deleted_at IS NULL ORDER BY created_at, id", mapOf("w" to workerId)) { rs, _ -> view(rs) }
         }
+        audit.record("enrollment.list", "worker", workerId, detail = mapOf("count" to out.size.toString()))
+        return out
     }
 
     // ================================================================== create

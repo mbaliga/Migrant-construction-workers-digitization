@@ -265,6 +265,21 @@ class BundleProcessingTest : CaptureTestBase() {
     }
 
     @Test
+    fun `a job whose lease expires on its last attempt sends the bundle to review through the ml claim endpoint`() {
+        val fx = fixture()
+        val spec = BundleSpec(scans = listOf(scan("bocw_form_page1")))
+        createBundle(fx, spec); uploadAll(spec); completeUploads(fx, spec.id)
+        val job = claimFor(spec.id).single()
+        val id = job["job_id"].asText()
+        owner.update("UPDATE job SET attempts = max_attempts WHERE id = ?::uuid", id)
+        clock.now = clock.now.plusSeconds(3600)   // lease long expired
+        assertTrue(claimFor(spec.id).isEmpty())
+        assertEquals("dead", owner.queryForObject("SELECT status FROM job WHERE id = ?::uuid", String::class.java, id))
+        assertEquals("failed", owner.queryForObject("SELECT ocr_status FROM document_scan WHERE id = ?", String::class.java, spec.scans[0].id))
+        assertEquals("needs_review", json(getBundle(spec.id, techTok(fx)))["status"].asText())
+    }
+
+    @Test
     fun `invalid results are rejected without touching the bundle`() {
         val fx = fixture()
         val spec = BundleSpec(scans = listOf(scan("bocw_form_page1")), voices = listOf(voice()))
@@ -396,6 +411,23 @@ class BundleProcessingTest : CaptureTestBase() {
         val f = field(gone, "worker.full_name")!!
         assertNull(f["value"]); assertTrue(f["erased"].asBoolean())
         assertNotNull(gone["id"])
+    }
+
+    @Test
+    fun `erasing a worker deletes the scan photo and audio objects and reports the count`() {
+        val fx = fixture()
+        val worker = newWorker(region = fx.region)
+        val spec = BundleSpec(workerId = worker, scans = listOf(scan()))
+        createBundle(fx, spec); uploadAll(spec)
+        val keys = owner.queryForList("SELECT object_key FROM document_scan WHERE bundle_id = ?", String::class.java, spec.id)
+        assertTrue(keys.isNotEmpty() && keys.all { s3.get(it) != null }, "objects were uploaded")
+        val res = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/v1/admin/workers/$worker/erase")
+            .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("""{"reason":"DPDP erasure request"}""")
+            .header("Authorization", "Bearer ${superToken()}")).andReturn()
+        assertEquals(200, res.response.status, res.response.contentAsString)
+        val body = json(res)
+        assertEquals(keys.size, body["objects_deleted"].asInt()); assertEquals(0, body["objects_failed"].asInt())
+        assertTrue(keys.all { s3.get(it) == null }, "the plaintext objects are gone")
     }
 
     @org.springframework.beans.factory.annotation.Autowired lateinit var keyService: org.bocw.platform.crypto.KeyService

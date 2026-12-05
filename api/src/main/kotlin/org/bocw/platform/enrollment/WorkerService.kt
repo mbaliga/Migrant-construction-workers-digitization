@@ -52,6 +52,7 @@ class WorkerService(
     private val named: NamedParameterJdbcTemplate,
     private val keys: KeyService,
     private val tokens: TokenService,
+    private val storage: org.bocw.platform.capture.storage.S3Storage,
 ) {
     // ================================================================== create
 
@@ -367,8 +368,15 @@ class WorkerService(
         val why = PiiAccess.requireReason(reason)
         // audited first: the intent is on record even if a later step fails (erase is idempotent and can be retried)
         audit.record("worker.erase", "worker", id, why)
+        var objectKeys: List<String> = emptyList()
         tx.runAsCurrent {
             if (named.queryForObject("SELECT count(*) FROM worker WHERE id = :id", mapOf("id" to id), Int::class.java) == 0) throw NotFoundException("Worker not found", "worker_not_found")
+            // scans, audio and photo are plaintext objects (not covered by the key destruction): collect their keys before the references go
+            objectKeys = (
+                named.query("SELECT s.object_key FROM document_scan s JOIN capture_bundle b ON b.id = s.bundle_id WHERE b.worker_id = :id", mapOf("id" to id)) { rs, _ -> rs.getString(1) } +
+                    named.query("SELECT v.audio_object_key FROM voice_note v JOIN capture_bundle b ON b.id = v.bundle_id WHERE b.worker_id = :id", mapOf("id" to id)) { rs, _ -> rs.getString(1) } +
+                    named.query("SELECT photo_object_key FROM worker WHERE id = :id AND photo_object_key IS NOT NULL", mapOf("id" to id)) { rs, _ -> rs.getString(1) }
+                ).filterNotNull().filter { it.isNotBlank() }.distinct()
             named.update(
                 """UPDATE worker SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, :r), version = version + 1,
                           phone_bidx = NULL, name_bidx = NULL, ration_card_bidx = NULL, aadhaar_last4 = NULL, photo_object_key = NULL, current_site_id = NULL,
@@ -383,7 +391,11 @@ class WorkerService(
         }
         tokens.revokeForSubject("worker", id, "erased")
         val destroyed = keys.destroyKeys(id)
-        return EraseResponse(id, destroyed)
+        // best effort and idempotent (delete of a missing object succeeds); failures are counted, never logged with keys, and a retry re-deletes
+        var failed = 0
+        objectKeys.forEach { k -> runCatching { storage.delete(k) }.onFailure { failed++ } }
+        audit.record("worker.erase.objects", "worker", id, detail = mapOf("objects" to objectKeys.size.toString(), "failed" to failed.toString()))
+        return EraseResponse(id, destroyed, objectsDeleted = objectKeys.size - failed, objectsFailed = failed)
     }
 
     companion object {

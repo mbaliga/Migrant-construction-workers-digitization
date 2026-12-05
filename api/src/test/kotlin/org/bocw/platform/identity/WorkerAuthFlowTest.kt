@@ -147,6 +147,21 @@ class WorkerAuthFlowTest : IdentityTestBase() {
     }
 
     @Test
+    fun `a burst of parallel wrong pins is cut off by the atomic lock`() {
+        val phone = randomPhone(); val worker = newWorker(phone)
+        val token = workerLogin(phone)["access_token"].asText()
+        mvc.perform(postJson("/v1/auth/worker/pin/set", mapOf("pin" to "4821"), token)).andExpect(status().isNoContent)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(24)
+        try {
+            val futures = (1..48).map { pool.submit<Int> { mvc.perform(postJson("/v1/auth/worker/pin/login", mapOf("phone" to phone, "pin" to "1357"))).andReturn().response.status } }
+            futures.forEach { assertEquals(401, it.get()) }
+        } finally { pool.shutdown() }
+        // only the attempts that won the reservation before the lock was written were evaluated: no more than the threshold
+        assertEquals(5, owner.queryForObject("SELECT failed_attempts FROM worker_pin WHERE worker_id = ?", Int::class.java, worker))
+        assertEquals(401, mvc.perform(postJson("/v1/auth/worker/pin/login", mapOf("phone" to phone, "pin" to "4821"))).andReturn().response.status)
+    }
+
+    @Test
     fun `pin set needs a worker token and rejects weak or malformed pins`() {
         mvc.perform(postJson("/v1/auth/worker/pin/set", mapOf("pin" to "4821"))).andExpect(status().isUnauthorized)
         val phone = randomPhone(); newWorker(phone)

@@ -47,37 +47,42 @@ class WorkerAuthService(
     fun login(rawPhone: String, pin: String): UUID {
         val phone = Phone.normaliseE164(rawPhone)
         val workerId = phone?.let(subjects::workerIdByPhone)
-        class Row(val hash: String, val lockedUntil: java.time.Instant?)
-        val row = workerId?.let {
-            jdbc.query("SELECT pin_hash, locked_until FROM worker_pin WHERE worker_id = ? AND deleted_at IS NULL",
-                { rs, _ -> Row(rs.getString(1), rs.getTimestamp(2)?.toInstant()) }, it).firstOrNull()
+        // Atomic attempt reservation: one statement counts the attempt, applies the lock when the threshold is reached and returns
+        // the hash only if the row was not already locked. Concurrent guesses therefore cannot all be evaluated against an unlocked row.
+        class Attempt(val hash: String, val failedAttempts: Int)
+        val now = clock.instant()
+        val attempt = workerId?.let {
+            jdbc.query(
+                """UPDATE worker_pin SET failed_attempts = failed_attempts + 1, updated_at = ?,
+                       locked_until = CASE
+                           WHEN failed_attempts + 1 >= ? THEN ?::timestamptz + make_interval(mins => LEAST(60, 1 << LEAST(failed_attempts + 1 - ?, 6)))
+                           ELSE locked_until END
+                   WHERE worker_id = ? AND deleted_at IS NULL AND (locked_until IS NULL OR locked_until <= ?)
+                   RETURNING pin_hash, failed_attempts""",
+                { rs, _ -> Attempt(rs.getString(1), rs.getInt(2)) }, ts(now), cfg.pinMaxFailures, ts(now), cfg.pinMaxFailures, it, ts(now),
+            ).firstOrNull()
         }
-        if (workerId == null || row == null) {
-            encoder.matches(pin, dummyHash)   // equalise timing
+        if (workerId == null || attempt == null) {
+            encoder.matches(pin, dummyHash)   // equalise timing (also taken when locked, with no feedback)
             throw bad()
         }
-        val now = clock.instant()
-        val locked = row.lockedUntil != null && row.lockedUntil.isAfter(now)
-        val matches = encoder.matches(pin, row.hash)
-        if (locked) throw bad()
-        if (!matches) {
-            val failures = jdbc.queryForObject(
-                "UPDATE worker_pin SET failed_attempts = failed_attempts + 1, updated_at = ? WHERE worker_id = ? RETURNING failed_attempts",
-                Int::class.java, ts(now), workerId,
-            )!!
-            if (failures >= cfg.pinMaxFailures) {
-                val minutes = minOf(60L, 1L shl minOf(failures - cfg.pinMaxFailures, 6))
-                jdbc.update("UPDATE worker_pin SET locked_until = ? WHERE worker_id = ?", ts(now.plus(Duration.ofMinutes(minutes))), workerId)
+        if (!encoder.matches(pin, attempt.hash)) {
+            if (attempt.failedAttempts >= PIN_HARD_CAP) {
+                // cumulative failures: locked until the PIN is reset through OTP (setPin clears the lock)
+                jdbc.update("UPDATE worker_pin SET locked_until = ? WHERE worker_id = ?", ts(now.plus(Duration.ofDays(36500))), workerId)
             }
             throw bad()
         }
-        jdbc.update("UPDATE worker_pin SET failed_attempts = 0, locked_until = NULL WHERE worker_id = ? AND (failed_attempts <> 0 OR locked_until IS NOT NULL)", workerId)
+        // reset only when no other guess ran concurrently, so a parallel burst cannot be cleared by one correct PIN
+        jdbc.update("UPDATE worker_pin SET failed_attempts = 0, locked_until = NULL WHERE worker_id = ? AND failed_attempts = ?", workerId, attempt.failedAttempts)
         return workerId
     }
 
     private fun bad() = UnauthorizedException("Invalid credentials", "invalid_credentials")
 
     companion object {
+        /** Cumulative failed attempts after which only an OTP-verified PIN reset unlocks the account. */
+        const val PIN_HARD_CAP = 30
         private val WEAK = setOf("0000", "1111", "2222", "3333", "4444", "5555", "6666", "7777", "8888", "9999", "1234", "4321", "0123", "3210")
 
         fun validatePin(pin: String) {

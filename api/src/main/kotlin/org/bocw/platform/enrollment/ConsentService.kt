@@ -66,10 +66,12 @@ class ConsentService(
 
     fun list(workerId: UUID): List<ConsentView> {
         CurrentActor.require()
-        return tx.runAsCurrent {
+        val out = tx.runAsCurrent {
             requireWorker(workerId)
             named.query("$select WHERE worker_id = :w AND deleted_at IS NULL ORDER BY given_at, id", mapOf("w" to workerId)) { rs, _ -> view(rs) }
         }
+        audit.record("consent.list", "worker", workerId, detail = mapOf("count" to out.size.toString()))
+        return out
     }
 
     private fun requireWorker(id: UUID) {

@@ -40,7 +40,7 @@ class SqlGuardTest {
             "SELECT date_trunc('month', day) AS m, avg(hours_on_site) FROM analytics.tech_daily_metrics GROUP BY 1",
             "SELECT district, round(100.0 * paid / nullif(met, 0), 1) AS pct FROM analytics.claims_funnel",
             "SELECT district, percentile_cont(0.5) WITHIN GROUP (ORDER BY enrollments) FROM analytics.enrollments_by_district_month GROUP BY district",
-            "SELECT district, CASE WHEN sum(met) > 100 THEN 'big' ELSE 'small' END AS size FROM analytics.claims_funnel GROUP BY district",
+            "SELECT district, CASE WHEN district = 'x' THEN 'big' ELSE 'small' END AS size FROM analytics.claims_funnel GROUP BY district",
             "SELECT district, enrollments::numeric / 2 FROM analytics.enrollments_by_district_month",
             "SELECT a.district, a.enrollments, b.met FROM analytics.enrollments_by_district_month a JOIN analytics.claims_funnel b ON a.district = b.district AND a.month = b.month",
             "SELECT 1",

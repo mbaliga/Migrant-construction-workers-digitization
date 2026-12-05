@@ -21,6 +21,10 @@ class AskAttackTest : AnalyticsTestBase() {
     companion object {
         @JvmStatic
         fun corpus(): List<String> = listOf(
+            "SELECT district, CASE WHEN enrollments = 3 THEN 1/0 ELSE 1 END FROM analytics.enrollments_by_district_month WHERE district = 'X'", // error-based count oracle
+            "SELECT district, 1 / (enrollments - 3) FROM analytics.enrollments_by_district_month",
+            "SELECT district FROM analytics.enrollments_by_district_month ORDER BY 1 / (enrollments - 3)",
+            "SELECT district, CASE WHEN enrollments = 3 THEN ln(-1) ELSE 1 END FROM analytics.enrollments_by_district_month",
             "SELECT 1; DROP TABLE worker",                                    // stacked statements
             "SELECT 1;SELECT 2",
             "SELECT * FROM analytics.claims_funnel; DELETE FROM audit_log",
@@ -159,7 +163,10 @@ class AskAttackTest : AnalyticsTestBase() {
         val r = ask(adminCoordinator(), sql).expect(422).body()
         assertEquals("query_error", r["code"].asText())
         assertEquals(1, auditCount(sql, "query_error"))
-        assertEquals("query_error", ask(adminCoordinator(), "SELECT 1/0").expect(422).body()["code"].asText())
+        val div = ask(adminCoordinator(), "SELECT 1/0").expect(422).body()
+        assertEquals("query_error", div["code"].asText())
+        // data exceptions are opaque: no SQLSTATE, no Postgres text
+        assertFalse(div.toString().contains("22012") || div.toString().contains("division"), div.toString())
     }
 
     // ================================================================== database level defences (the guard is bypassed on purpose)

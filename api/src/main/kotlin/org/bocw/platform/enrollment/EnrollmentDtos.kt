@@ -60,7 +60,7 @@ data class SocialCategoryResponse(val workerId: UUID, val socialCategory: String
 data class EraseRequest(val reason: String = "")
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
-data class EraseResponse(val workerId: UUID, val keysDestroyed: Int, val erased: Boolean = true)
+data class EraseResponse(val workerId: UUID, val keysDestroyed: Int, val erased: Boolean = true, val objectsDeleted: Int = 0, val objectsFailed: Int = 0)
 
 // ------------------------------------------------------------------ dependants
 

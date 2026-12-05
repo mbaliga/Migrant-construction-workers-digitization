@@ -57,6 +57,8 @@ class MlJobService(
         if (kinds.isEmpty() && errors.isEmpty()) errors += "kinds" to "required"
         if (errors.isNotEmpty()) throw ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "validation_failed", "Request validation failed", mapOf("errors" to errors.map { mapOf("field" to it.first, "code" to it.second) }))
         val ttl = Duration.ofSeconds(app.storage.presignTtlSeconds)
+        // jobs whose lease expired on their last attempt die inside recovery: close their bundles here, not only in the in-process poller
+        queue.recoverExpired().forEach { onDead(it) }
         return queue.claim(kinds, req.workerId, req.max).map { job ->
             val p = job.payload
             val out = json.createObjectNode()
