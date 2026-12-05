@@ -87,3 +87,16 @@
 - [ ] Consent notice texts and versions have no registry: `notice_version` is free text; add a versioned notice table with translations
 - [ ] Duplicate detection only sees the caller's region (RLS); cross-region duplicates surface only as a phone unique violation. Add a privileged, audited cross-region check
 - [ ] No periodic job lapses workers/enrollments whose `valid_until` has passed; add a scheduled lapse and renewal-reminder job
+
+## Eligibility (milestone 8)
+- PLACEHOLDER scheme amounts (11111), names, waiting periods, age limits, class ranges, claim limits and membership years in `V40__eligibility_module.sql`: every scheme and rule has `needs_verification = true`; an NGO owner must verify each against the current TS BOCW notification, then clear the flags and set `amount_verified` (there is no admin endpoint for schemes yet, only for rules)
+- Telugu and Hindi scheme names and the notification SMS texts are machine-written placeholders: translator review, DLT template registration for the SMS provider, language coverage beyond en/te/hi
+- `reason` is English only; apps localise through `reason_code` (no translation table exists yet)
+- Renewal grace (30 days between registrations keeps the waiting period) and "membership years" counting are assumptions, to be confirmed with the board
+- Historical as-of queries use the CURRENT family, registration and claim data with the rules of that date; a full temporal history (who was a nominee on the accident date) needs versioned family data
+- `claimed` is derived from `paid` claims only; the claims module (milestone 10) must publish `eligibility_recompute` on claim create/status changes and decide per-claimant rules
+- Fan-out after a rule change touches every worker (batch 500); at 30 crore rows it must be narrowed to the workers of the scheme's board/state and partitioned by state, and `eligibility` partitioned as the architecture says
+- Nightly job: no metrics/alerting on failure or on a skipped run (lock held for long); the cron is a single daily trigger per instance group
+- `eligibility` read path has no cache layer or read replica yet (single indexed lookup; add when monitoring asks)
+- No worker push notifications, only SMS; field-tech copy of the "renewal due" alert is not sent yet (only the worker is notified)
+- `worker.deceased_on` is stamped by a trigger when the status changes; there is no API to correct it and no proof-of-death workflow

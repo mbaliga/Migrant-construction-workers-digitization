@@ -15,6 +15,9 @@ tags:
 - name: Enrollment
   description: "Form XXVII enrollments with the board, office numbers, approval and\
     \ the receipt SMS."
+- name: Eligibility
+  description: Scheme eligibility computed from rules stored as data; PLACEHOLDER
+    amounts until the NGO verifies them.
 - name: Field tech devices
   description: "Device enrolment with a one-time admin-issued code, device revocation\
     \ and signature-based tech login."
@@ -161,6 +164,60 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/BundleSummary"
+      security:
+      - bearerAuth: []
+  /v1/admin/scheme-rules/{id}:
+    put:
+      tags:
+      - Eligibility
+      summary: "Replace a scheme rule (super_admin, state_admin)"
+      description: Full replacement; `version` is required (409 `version_conflict`
+        when stale). `scheme_code` cannot change. Queues a recompute of all workers.
+      operationId: update
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SchemeRuleRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/SchemeRuleView"
+      security:
+      - bearerAuth: []
+    delete:
+      tags:
+      - Eligibility
+      summary: "Soft-delete a scheme rule (super_admin, state_admin)"
+      description: '`reason` (3-200 chars) is required. Queues a recompute of all
+        workers.'
+      operationId: delete
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: reason
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "204":
+          description: No Content
       security:
       - bearerAuth: []
   /v1/workers:
@@ -1050,6 +1107,54 @@ paths:
                 $ref: "#/components/schemas/EnrollmentCodeResponse"
       security:
       - bearerAuth: []
+  /v1/admin/scheme-rules:
+    get:
+      tags:
+      - Eligibility
+      summary: List the scheme rules (admins)
+      description: "Optional `scheme_code` filter. Conditions schema: see docs/eligibility.md."
+      operationId: list_4
+      parameters:
+      - name: scheme_code
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SchemeRuleView"
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Eligibility
+      summary: "Create a scheme rule (super_admin, state_admin)"
+      description: "`scheme_code`, `applies_to` (worker | dependant | nominee), `effective_from`\
+        \ required; `waiting_days` defaults to 365; `conditions` follows the documented\
+        \ schema (unknown keys are rejected with 422). Queues a recompute of ALL workers\
+        \ (fan-out in batches) in the same transaction. Audit logged."
+      operationId: create_3
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SchemeRuleRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/SchemeRuleView"
+      security:
+      - bearerAuth: []
   /v1/admin/devices/{id}/revoke:
     post:
       tags:
@@ -1135,7 +1240,7 @@ paths:
       summary: Soft delete a worker (reason required)
       description: A field tech may delete only `draft` workers. The row is kept (encrypted);
         the phone number is released. For erasure use the admin endpoint.
-      operationId: delete
+      operationId: delete_1
       parameters:
       - name: id
         in: path
@@ -1433,6 +1538,48 @@ paths:
                 $ref: "#/components/schemas/SocialCategoryResponse"
       security:
       - bearerAuth: []
+  /v1/workers/{id}/schemes:
+    get:
+      tags:
+      - Eligibility
+      summary: A worker's schemes (staff)
+      description: Same content as /v1/me/schemes for a worker the caller can see
+        (region scoped by RLS; 404 otherwise). Nominee names are masked for admins
+        unless `reason` is given and the admin holds `view_pii`. Audit logged.
+      operationId: forWorker
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: reason
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: Accept-Language
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: If-None-Match
+        in: header
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SchemeChip"
+      security:
+      - bearerAuth: []
   /v1/shifts/current:
     get:
       tags:
@@ -1447,6 +1594,43 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/ShiftDto"
+      security:
+      - bearerAuth: []
+  /v1/me/schemes:
+    get:
+      tags:
+      - Eligibility
+      summary: My schemes (worker home screen)
+      description: "Precomputed eligibility joined with the scheme: one indexed lookup,\
+        \ no rule evaluation per request. `state_chip`: active | unlocks_on | claim_in_progress\
+        \ | renewal_due | not_eligible | claimed. `name` follows Accept-Language (te,\
+        \ hi, ... via `names_i18n`), English otherwise. `amount_is_placeholder` /\
+        \ `needs_verification` stay true until the NGO verified the scheme. `nominee_display`\
+        \ (name, relation, share) is present only for nominee benefits (death benefit)\
+        \ and the read is audit logged. Cache-Control private, no-cache with an ETag;\
+        \ send `If-None-Match` to get 304 with no body."
+      operationId: mine
+      parameters:
+      - name: Accept-Language
+        in: header
+        description: "Preferred languages, e.g. te,en;q=0.5"
+        required: false
+        schema:
+          type: string
+      - name: If-None-Match
+        in: header
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SchemeChip"
       security:
       - bearerAuth: []
   /v1/bundles/{id}:
@@ -1490,6 +1674,39 @@ paths:
                 $ref: "#/components/schemas/MeResponse"
       security:
       - bearerAuth: []
+  /v1/admin/workers/{id}/eligibility:
+    get:
+      tags:
+      - Eligibility
+      summary: Eligibility as of a date (admin)
+      description: "Runs the engine live for `as_of` (default today) with the rules\
+        \ in force on that date, e.g. the date of an accident. Uses the worker's CURRENT\
+        \ registration, family and claims data. Nothing is stored. 404 for a worker\
+        \ outside the admin's region. Audit logged."
+      operationId: asOf
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: as_of
+        in: query
+        description: "ISO date, default today (India)"
+        required: false
+        schema:
+          type: string
+          format: date
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AdminEligibilityResponse"
+      security:
+      - bearerAuth: []
   /v1/admin/shifts:
     get:
       tags:
@@ -1499,7 +1716,7 @@ paths:
         \ only shifts whose region is in their token. `from`/`to` filter on server\
         \ check-in time (from inclusive, to exclusive). `flagged=true` = at least\
         \ one integrity flag. Every call is audit logged."
-      operationId: list_4
+      operationId: list_5
       parameters:
       - name: tech_id
         in: query
@@ -1773,6 +1990,91 @@ components:
       - status
       - version
       - voice_note_count
+    SchemeRuleRequest:
+      type: object
+      properties:
+        scheme_code:
+          type: string
+        waiting_days:
+          type: integer
+          format: int32
+        min_age:
+          type: integer
+          format: int32
+        max_age:
+          type: integer
+          format: int32
+        applies_to:
+          type: string
+        conditions:
+          type:
+          - object
+          - "null"
+          additionalProperties: {}
+        effective_from:
+          type: string
+          format: date
+        effective_to:
+          type: string
+          format: date
+        needs_verification:
+          type: boolean
+        description:
+          type:
+          - string
+          - "null"
+        version:
+          type:
+          - integer
+          - "null"
+          format: int32
+    SchemeRuleView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        scheme_code:
+          type: string
+        waiting_days:
+          type: integer
+          format: int32
+        min_age:
+          type: integer
+          format: int32
+        max_age:
+          type: integer
+          format: int32
+        applies_to:
+          type: string
+        conditions:
+          type:
+          - object
+          - "null"
+          additionalProperties: {}
+        effective_from:
+          type: string
+          format: date
+        effective_to:
+          type: string
+          format: date
+        needs_verification:
+          type: boolean
+        description:
+          type:
+          - string
+          - "null"
+        version:
+          type: integer
+          format: int32
+      required:
+      - applies_to
+      - effective_from
+      - id
+      - needs_verification
+      - scheme_code
+      - version
+      - waiting_days
     WorkerFields:
       type: object
       properties:
@@ -3266,6 +3568,86 @@ components:
           type: string
       required:
       - worker_id
+    NomineeDisplay:
+      type: object
+      properties:
+        name:
+          type: string
+        relation:
+          type: string
+        share_percent:
+          type: number
+      required:
+      - name
+      - relation
+      - share_percent
+    SchemeChip:
+      type: object
+      properties:
+        scheme_code:
+          type: string
+        name:
+          type: string
+          description: "Name in the requested language (Accept-Language, `names_i18n`),\
+            \ English otherwise"
+        benefit_type:
+          type: string
+          description: cash | insurance | in-kind
+        amount_inr:
+          type: integer
+          format: int32
+        amount_is_placeholder:
+          type: boolean
+          description: true until the NGO verified the amount against the board notification
+        needs_verification:
+          type: boolean
+          description: true while the scheme and its rules still await NGO verification
+            (PLACEHOLDER)
+        state_chip:
+          type: string
+          description: active | unlocks_on | claim_in_progress | renewal_due | not_eligible
+            | claimed
+        state:
+          type: string
+          description: "The stored engine state: active | unlocks_on | not_eligible\
+            \ | claimed"
+        unlocks_on:
+          type: string
+          format: date
+        reason:
+          type: string
+          description: Plain English explanation; `reason_code` is the stable code
+            to localise it
+        reason_code:
+          type: string
+        claim_in_progress:
+          type: boolean
+        renewal_due:
+          type: boolean
+          description: true when the registration ends within 30 days (renewal_due_on
+            <= today <= valid_until)
+        renewal_due_on:
+          type: string
+          format: date
+        valid_until:
+          type: string
+          format: date
+        nominee_display:
+          type: array
+          description: "Only for nominee benefits (death benefit): who the money goes\
+            \ to. Audit logged because it is personal data."
+          items:
+            $ref: "#/components/schemas/NomineeDisplay"
+      required:
+      - amount_is_placeholder
+      - claim_in_progress
+      - name
+      - needs_verification
+      - reason
+      - renewal_due
+      - scheme_code
+      - state
+      - state_chip
     BundlePage:
       type: object
       properties:
@@ -3509,6 +3891,48 @@ components:
       - region_ids
       - role
       - sub
+    AdminEligibilityItem:
+      type: object
+      properties:
+        scheme_code:
+          type: string
+        state:
+          type: string
+        unlocks_on:
+          type: string
+          format: date
+        reason:
+          type: string
+        reason_code:
+          type: string
+        rule_id:
+          type: string
+          format: uuid
+        valid_until:
+          type: string
+          format: date
+        renewal_due_on:
+          type: string
+          format: date
+      required:
+      - reason
+      - reason_code
+      - scheme_code
+      - state
+    AdminEligibilityResponse:
+      type: object
+      properties:
+        as_of:
+          type: string
+          format: date
+          description: The evaluated date
+        schemes:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminEligibilityItem"
+      required:
+      - as_of
+      - schemes
     ShiftPage:
       type: object
       properties:
