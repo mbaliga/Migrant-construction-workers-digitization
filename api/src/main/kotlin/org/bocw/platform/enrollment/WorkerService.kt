@@ -1,0 +1,398 @@
+package org.bocw.platform.enrollment
+
+import com.fasterxml.jackson.databind.node.ObjectNode
+import java.time.Clock
+import java.util.UUID
+import org.bocw.platform.audit.AuditService
+import org.bocw.platform.common.ApiException
+import org.bocw.platform.common.AuthenticatedPrincipal
+import org.bocw.platform.common.ConflictException
+import org.bocw.platform.common.CurrentActor
+import org.bocw.platform.common.ForbiddenException
+import org.bocw.platform.common.NotFoundException
+import org.bocw.platform.common.Perms
+import org.bocw.platform.common.RlsTransactions
+import org.bocw.platform.common.Role
+import org.bocw.platform.crypto.CryptoException
+import org.bocw.platform.crypto.EncryptedColumns
+import org.bocw.platform.crypto.KeyService
+import org.bocw.platform.identity.TokenService
+import org.bocw.shared.date.LocalDate
+import org.bocw.shared.draft.FormXXVIIMapper
+import org.bocw.shared.draft.MapperContext
+import org.bocw.shared.draft.WorkerDraft
+import org.bocw.shared.form.FormXXVIIValidator
+import org.bocw.shared.id.Uuid7
+import org.bocw.shared.validation.AgeRules
+import org.bocw.shared.validation.ValidationIssue
+import org.bocw.shared.validation.hasErrors
+import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.dao.DuplicateKeyException
+import org.springframework.http.HttpStatus
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
+import org.springframework.stereotype.Service
+
+private val WRITERS = arrayOf(Role.FIELD_TECH, Role.SUPER_ADMIN)
+
+/**
+ * Workers: create (flat fields or Form XXVII), read (masked / full, audited), version-checked patch, list, social category,
+ * soft delete and erasure. Personal columns are encrypted by [WorkerRepository]; every disclosure is audited here.
+ */
+@Service
+class WorkerService(
+    private val repo: WorkerRepository,
+    private val tx: RlsTransactions,
+    private val audit: AuditService,
+    private val columns: EncryptedColumns,
+    private val clock: Clock,
+    private val events: DomainEvents,
+    private val consents: ConsentService,
+    private val family: FamilyService,
+    private val enrollments: EnrollmentService,
+    private val named: NamedParameterJdbcTemplate,
+    private val keys: KeyService,
+    private val tokens: TokenService,
+) {
+    // ================================================================== create
+
+    fun create(body: ObjectNode): WorkerWriteResponse {
+        val actor = CurrentActor.require(*WRITERS)
+        val today = Biz.today(clock)
+        val parsed = WorkerFields.parse(body, creating = true, today = today, ignore = setOf("region_id"))
+        val issues = parsed.issues.toMutableList()
+        issues += AgeRules.validateWorker(parsed.values["dob"] as LocalDate?, parsed.values["age_declared"] as Int?, today).issues
+        if (issues.hasErrors()) throw validationFailed(issues)
+        val values = LinkedHashMap(parsed.values)
+        if (values["is_migrant"] == null) values["is_migrant"] = false
+        WorkerFields.birthYear(values["dob"] as LocalDate?, values["age_declared"] as Int?, today)?.let { values["birth_year"] = it }
+        val regionId = resolveRegion(actor, body.get("region_id")?.takeIf { !it.isNull }?.asText())
+        val id = UUID.fromString(Uuid7.generate())
+        val dupWarnings = try {
+            tx.runAsCurrent { insertWorker(actor, id, regionId, values) }
+        } catch (e: DuplicateKeyException) {
+            throw duplicatePhone(null)
+        }
+        audit.record("worker.create", "worker", id, detail = mapOf("source" to "fields"))
+        val detail = readBack(actor, id)
+        return WorkerWriteResponse(detail, issues.filter { it.severity == org.bocw.shared.validation.Severity.WARNING }.map { IssueDto.of(it) } + dupWarnings)
+    }
+
+    /** Insert + dedupe + outbox event in the caller's transaction. Returns duplicate warnings; throws 409 on an exact phone match. */
+    private fun insertWorker(actor: AuthenticatedPrincipal, id: UUID, regionId: UUID, values: Map<String, Any?>): List<IssueDto> {
+        val warnings = dedupe(null, values)
+        val site = values["current_site_id"] as String?
+        if (site != null && !repo.siteVisibleInRegion(UUID.fromString(site), regionId)) throw PiiAccess.validation("worker.current_site_id", "site.not_found")
+        repo.insert(id, regionId, actor.subject, repo.columnsFor(id, values))
+        events.eligibilityRecompute(id, "worker.created")
+        return warnings
+    }
+
+    /** Exact phone match -> 409 with the existing id; ration card or name + date of birth matches -> warnings. All lookups run under the caller's RLS. */
+    private fun dedupe(self: UUID?, values: Map<String, Any?>): List<IssueDto> {
+        val warnings = mutableListOf<IssueDto>()
+        (values["phone"] as String?)?.let { phone ->
+            val existing = columns.blind.phone(phone)?.let(repo::findByPhoneBidx)
+            if (existing != null && existing != self) throw duplicatePhone(existing)
+        }
+        (values["ration_card_no"] as String?)?.let { rc ->
+            columns.blind.rationCard(rc)?.let { repo.findByRationBidx(it, self) }.orEmpty().forEach {
+                warnings += IssueDto("worker.ration_card_no", "duplicate.ration_card", "warning", "Another worker has the same ration card number.", it)
+            }
+        }
+        (values["full_name"] as String?)?.let { name ->
+            val bidx = columns.blind.name(name) ?: return@let
+            val dob = (values["dob"] as LocalDate?)?.toString()
+            val birthYear = values["birth_year"] as Int?
+            repo.findByNameBidx(bidx, self).forEach { c ->
+                val theirDob = c.dobEnc?.let { runCatching { columns.forRow("worker", c.id, c.id).dec("dob_enc", it) }.getOrNull() }
+                val same = if (dob != null && theirDob != null) dob == theirDob else birthYear != null && birthYear == c.birthYear
+                if (same) warnings += IssueDto("worker.full_name", "duplicate.name_dob", "warning", "A worker with the same name and date of birth already exists.", c.id)
+            }
+        }
+        return warnings
+    }
+
+    private fun duplicatePhone(existing: UUID?) = ConflictException(
+        "A worker with this phone number already exists", "duplicate_phone",
+        if (existing != null) mapOf("existing_worker_id" to existing.toString()) else emptyMap(),
+    )
+
+    /** Region of a new worker: a tech's assigned region (or one inside their regions); an admin must name an existing region. */
+    private fun resolveRegion(actor: AuthenticatedPrincipal, requested: String?): UUID {
+        val asked = requested?.let { runCatching { UUID.fromString(it) }.getOrNull() ?: throw PiiAccess.validation("region_id", "invalid_format") }
+        return when (actor.role) {
+            Role.FIELD_TECH -> {
+                val region = asked ?: tx.runAsCurrent { repo.techRegion(actor.subject) } ?: throw ApiException(HttpStatus.FORBIDDEN, "no_region_assigned", "The field tech has no assigned region")
+                if (region !in actor.regionIds) throw ForbiddenException("Region not permitted", "region_not_permitted")
+                region
+            }
+            else -> {
+                val region = asked ?: throw PiiAccess.validation("region_id", "region_id.required")
+                if (!tx.runAsCurrent { repo.regionExists(region) }) throw PiiAccess.validation("region_id", "region.not_found")
+                region
+            }
+        }
+    }
+
+    // ================================================================== from Form XXVII
+
+    fun createFromForm(rawForm: String, captureBundleId: UUID?, regionId: UUID?, siteId: UUID?): WorkerWriteResponse {
+        val actor = CurrentActor.require(*WRITERS)
+        val form = FormJson.parse(rawForm)
+        val today = Biz.today(clock)
+        val issues = FormXXVIIValidator.validate(form, today)
+        if (issues.hasErrors()) throw validationFailed(issues)
+        val mapping = FormXXVIIMapper().map(form, MapperContext(capturedOn = today, captureBundleId = captureBundleId?.toString(), currentSiteId = siteId?.toString()))
+        val region = resolveRegion(actor, regionId?.toString())
+        val id = UUID.fromString(mapping.worker.id)
+        val values = draftValues(mapping.worker)
+        val result = try {
+            tx.runAsCurrent {
+                val warnings = insertWorker(actor, id, region, values)
+                mapping.dependants.forEach { family.insertDependantDraft(actor, id, it) }
+                mapping.nominees.forEach { family.insertNomineeDraft(actor, id, it) }
+                enrollments.insertDraft(actor, mapping.enrollment)
+                events.eligibilityRecompute(id, "worker.created")
+                warnings
+            }
+        } catch (e: DuplicateKeyException) {
+            if (isApplicationNoViolation(e)) throw ConflictException("Application number already in use", "application_no_in_use") else throw duplicatePhone(null)
+        }
+        val dupWarnings = result
+        audit.record("worker.create", "worker", id, detail = mapOf("source" to "form_xxvii"))
+        val detail = readBack(actor, id)
+        val level = PiiAccess.level(actor, null)
+        val deps = tx.runAsCurrent { family.listDependants(id, level) }
+        val noms = tx.runAsCurrent { family.listNominees(id, level) }
+        val enrollment = tx.runAsCurrent { enrollments.get(UUID.fromString(mapping.enrollment.id)) }
+        return WorkerWriteResponse(
+            detail, issues.filter { it.severity == org.bocw.shared.validation.Severity.WARNING }.map { IssueDto.of(it) } + dupWarnings,
+            deps, noms, enrollment,
+        )
+    }
+
+    private fun isApplicationNoViolation(e: DuplicateKeyException) = e.message?.contains("enrollment_application_no_uq") == true
+
+    private fun draftValues(d: WorkerDraft): Map<String, Any?> {
+        val v = LinkedHashMap<String, Any?>()
+        fun put(k: String, x: Any?) { if (x != null) v[k] = x }
+        put("full_name", d.fullName); put("phone", d.phone); put("aadhaar_no", d.aadhaarRef); put("ration_card_no", d.rationCardNo)
+        put("voter_id", d.voterId); put("eshram_uan", d.eshramUan); put("social_category", d.socialCategory?.code); put("dob", d.dob)
+        put("age_declared", d.ageDeclared); put("birth_year", d.birthYear); put("gender", d.gender?.code); put("father_or_husband", d.fatherOrHusband)
+        put("permanent_address", d.permanentAddress); put("present_address", d.presentAddress); put("present_district", d.presentDistrict)
+        put("current_site_id", d.currentSiteId); put("employer_name", d.employerName); put("employer_address", d.employerAddress)
+        put("trade", d.trade?.code); put("work_duration_value", d.workDurationValue); put("work_duration_unit", d.workDurationUnit?.code)
+        put("bank_account", d.bankAccount); put("bank_name", d.bankName); put("bank_branch", d.bankBranch); put("bank_village_town", d.bankVillageTown)
+        put("ifsc", d.ifsc); put("has_janashree_bima", d.hasJanashreeBima); put("has_aam_aadmi_bima", d.hasAamAadmiBima); put("has_aarogyasri", d.hasAarogyasri)
+        v["is_migrant"] = d.isMigrant
+        put("origin_village_town", d.originVillageTown); put("origin_district", d.originDistrict); put("origin_state", d.originState)
+        put("migration_notes_en", d.migrationNotesEn); put("preferred_language", d.preferredLanguage); put("photo_object_key", d.photoObjectKey)
+        return v
+    }
+
+    private fun readBack(actor: AuthenticatedPrincipal, id: UUID): WorkerDetail {
+        val level = PiiAccess.level(actor, null)
+        return tx.runAsCurrent { detail(repo.find(id) ?: throw NotFoundException("Worker not found", "worker_not_found"), level) }
+    }
+
+    // ================================================================== read
+
+    fun get(id: UUID, reason: String?): WorkerDetail {
+        val actor = CurrentActor.require()
+        val level = PiiAccess.level(actor, reason)
+        val result = tx.runAsCurrent { detail(repo.find(id) ?: throw NotFoundException("Worker not found", "worker_not_found"), level) }
+        audit.record("worker.read", "worker", id, reason?.trim()?.takeIf { it.isNotEmpty() }, mapOf("pii" to level.name.lowercase()))
+        return result
+    }
+
+    private fun detail(raw: RawWorker, level: PiiLevel): WorkerDetail {
+        val rc = columns.forRow("worker", raw.id, raw.id)
+        val full = level == PiiLevel.FULL
+        val name = rc.dec("full_name_enc", raw.fullNameEnc)!!
+        val phone = rc.dec("phone_enc", raw.phoneEnc)
+        val ration = rc.dec("ration_card_no_enc", raw.rationCardEnc)
+        val bank = rc.dec("bank_account_enc", raw.bankAccountEnc)
+        return WorkerDetail(
+            id = raw.id, regionId = raw.regionId, status = raw.status, version = raw.version, masked = !full,
+            fullName = if (full) name else Masking.name(name),
+            phone = phone?.let { if (full) it else Masking.phone(it) },
+            aadhaarLast4 = raw.aadhaarLast4,
+            rationCardNo = ration?.let { if (full) it else Masking.tail(it) },
+            dob = if (full) rc.dec("dob_enc", raw.dobEnc)?.let { java.time.LocalDate.parse(it) } else null,
+            ageDeclared = raw.ageDeclared, birthYear = raw.birthYear, gender = raw.gender,
+            fatherOrHusband = if (full) rc.dec("father_or_husband_enc", raw.fatherEnc) else null,
+            permanentAddress = if (full) rc.dec("permanent_address_enc", raw.permanentAddressEnc) else null,
+            presentAddress = if (full) rc.dec("present_address_enc", raw.presentAddressEnc) else null,
+            presentDistrict = raw.presentDistrict, currentSiteId = raw.currentSiteId,
+            employerName = raw.employerName, employerAddress = raw.employerAddress, trade = raw.trade,
+            workDurationValue = raw.workDurationValue, workDurationUnit = raw.workDurationUnit,
+            bankAccount = bank?.let { Masking.tail(it) }, bankName = raw.bankName, bankBranch = raw.bankBranch, bankVillageTown = raw.bankVillageTown, ifsc = raw.ifsc,
+            hasJanashreeBima = raw.hasJanashreeBima, hasAamAadmiBima = raw.hasAamAadmiBima, hasAarogyasri = raw.hasAarogyasri, isMigrant = raw.isMigrant,
+            originVillageTown = raw.originVillageTown, originDistrict = raw.originDistrict, originState = raw.originState, migrationNotesEn = raw.migrationNotesEn,
+            preferredLanguage = raw.preferredLanguage, photoObjectKey = raw.photoObjectKey,
+            consents = consents.activePurposes(raw.id), createdAt = raw.createdAt, updatedAt = raw.updatedAt,
+        )
+    }
+
+    fun list(
+        status: String?, trade: String?, district: String?, regionId: UUID?, phone: String?, rationCard: String?, name: String?, limit: Int, offset: Int,
+    ): WorkerPage {
+        val actor = CurrentActor.require()
+        val phoneBidx = phone?.let { columns.blind.phone(it) ?: return emptyPage(limit, offset) }
+        val rationBidx = rationCard?.let { columns.blind.rationCard(it) ?: return emptyPage(limit, offset) }
+        val nameBidx = name?.let { columns.blind.name(it) ?: return emptyPage(limit, offset) }
+        val rows = tx.runAsCurrent { repo.list(status, trade, district, regionId, phoneBidx, rationBidx, nameBidx, limit + 1, offset) }
+        val items = rows.take(limit).map { r ->
+            val display = try {
+                Masking.name(columns.forRow("worker", r.id, r.id).dec("full_name_enc", r.fullNameEnc)!!)
+            } catch (e: CryptoException) { "(unreadable)" }
+            WorkerListItem(r.id, r.regionId, display, r.presentDistrict, r.status, r.trade, r.aadhaarLast4, r.version, r.createdAt)
+        }
+        audit.record("worker.list", "worker", null, detail = mapOf("count" to items.size.toString(), "role" to actor.role.wire))
+        return WorkerPage(items, limit, offset, rows.size > limit)
+    }
+
+    private fun emptyPage(limit: Int, offset: Int) = WorkerPage(emptyList(), limit, offset, false)
+
+    fun socialCategory(id: UUID, reason: String?): SocialCategoryResponse {
+        val actor = CurrentActor.requirePerm(Perms.VIEW_SOCIAL_CATEGORY)
+        // the attempted disclosure is recorded first (like @Audited): even a failed read leaves a trace
+        audit.record("social_category.read", "worker", id, reason?.trim()?.takeIf { it.isNotEmpty() }, mapOf("role" to actor.role.wire))
+        return tx.runAsCurrent {
+            val raw = repo.find(id) ?: throw NotFoundException("Worker not found", "worker_not_found")
+            SocialCategoryResponse(id, columns.forRow("worker", id, id).dec("social_category_enc", raw.socialCategoryEnc))
+        }
+    }
+
+    // ================================================================== patch
+
+    fun patch(id: UUID, body: ObjectNode): WorkerWriteResponse {
+        val actor = CurrentActor.require(Role.FIELD_TECH, Role.SUPER_ADMIN, Role.WORKER)
+        val version = body.get("version")?.takeIf { it.isInt || it.isLong }?.asInt() ?: throw PiiAccess.validation("version", "version.required")
+        val statusNode = body.get("status")
+        val fieldNames = body.fieldNames().asSequence().filter { it != "version" && it != "status" }.toSet()
+        if (actor.role == Role.WORKER) {
+            val denied = fieldNames.filter { it in WorkerFields.ALL && it !in WorkerFields.WORKER_SELF_EDITABLE } + (if (statusNode != null) listOf("status") else emptyList())
+            if (denied.isNotEmpty()) throw ApiException(HttpStatus.FORBIDDEN, "field_not_permitted", "These fields cannot be changed by the worker",
+                mapOf("errors" to denied.map { mapOf("field" to "worker.$it", "code" to "not_permitted") }))
+        }
+        val today = Biz.today(clock)
+        val parsed = WorkerFields.parse(body, creating = false, today = today, ignore = setOf("version", "status"))
+        val issues = parsed.issues.toMutableList()
+        val newStatus = statusNode?.let { if (it.isTextual) it.asText() else null.also { issues += ValidationIssue.error("worker.status", "invalid_type", "Must be text.") } }
+        if (newStatus != null && newStatus !in STATUSES) issues += ValidationIssue.error("worker.status", "status.invalid", "Not a valid status.")
+        if (issues.hasErrors()) throw validationFailed(issues)
+        val values = LinkedHashMap(parsed.values)
+
+        val outcome = try {
+            tx.runAsCurrent {
+                val raw = repo.find(id) ?: throw NotFoundException("Worker not found", "worker_not_found")
+                if (raw.version != version) throw staleVersion(raw.version)
+                val rc = columns.forRow("worker", id, id)
+                val extra = mutableListOf<ValidationIssue>()
+                if ("dob" in values || "age_declared" in values) {
+                    val dob = if ("dob" in values) values["dob"] as LocalDate? else rc.dec("dob_enc", raw.dobEnc)?.let { LocalDate.parseIsoOrNull(it) }
+                    val age = if ("age_declared" in values) values["age_declared"] as Int? else raw.ageDeclared
+                    extra += AgeRules.validateWorker(dob, age, today).issues
+                    values["birth_year"] = WorkerFields.birthYear(dob, age, today)
+                }
+                if (extra.hasErrors()) throw validationFailed(issues + extra)
+                val dedupeIn = LinkedHashMap<String, Any?>()
+                values["phone"]?.let { dedupeIn["phone"] = it }
+                values["ration_card_no"]?.let { dedupeIn["ration_card_no"] = it }
+                if ("full_name" in values || "dob" in values) {
+                    dedupeIn["full_name"] = values["full_name"] ?: rc.dec("full_name_enc", raw.fullNameEnc)
+                    dedupeIn["dob"] = if ("dob" in values) values["dob"] else rc.dec("dob_enc", raw.dobEnc)?.let { LocalDate.parseIsoOrNull(it) }
+                    dedupeIn["birth_year"] = if ("birth_year" in values) values["birth_year"] else raw.birthYear
+                }
+                val dupWarnings = dedupe(id, dedupeIn)
+                (values["current_site_id"] as String?)?.let { if (!repo.siteVisibleInRegion(UUID.fromString(it), raw.regionId)) throw PiiAccess.validation("worker.current_site_id", "site.not_found") }
+                val cols = repo.columnsFor(id, values)
+                if (newStatus != null && newStatus != raw.status) {
+                    checkTransition(raw.status, newStatus)
+                    if (newStatus == "active") consents.requireForActivation(id)
+                    cols["status"] = newStatus
+                }
+                if (cols.isEmpty()) return@runAsCurrent Triple(extra, dupWarnings, false)
+                if (!repo.update(id, version, cols)) throw staleVersion(repo.currentVersion(id))
+                events.eligibilityRecompute(id, if ("status" in cols) "worker.status_changed" else "worker.updated")
+                Triple(extra, dupWarnings, true)
+            }
+        } catch (e: DuplicateKeyException) {
+            throw duplicatePhone(null)
+        } catch (e: DataIntegrityViolationException) {
+            if (e.message?.contains("consent_required") == true) throw consentRequired(emptyList()) else throw e
+        }
+        if (outcome.third) audit.record("worker.update", "worker", id, detail = mapOf("fields" to (fieldNames.sorted() + listOfNotNull(newStatus?.let { "status" })).joinToString(",")))
+        val detail = readBack(actor, id)
+        val warnings = (issues + outcome.first).filter { it.severity == org.bocw.shared.validation.Severity.WARNING }.map { IssueDto.of(it) } + outcome.second
+        return WorkerWriteResponse(detail, warnings)
+    }
+
+    private fun checkTransition(from: String, to: String) {
+        val allowed = TRANSITIONS[from].orEmpty()
+        if (to !in allowed) throw ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "invalid_transition", "Status cannot change from $from to $to",
+            mapOf("errors" to listOf(mapOf("field" to "worker.status", "code" to "status.invalid_transition"))))
+    }
+
+    private fun staleVersion(current: Int?) = ConflictException(
+        "The record was changed by someone else; re-read it and retry", "version_conflict", current?.let { mapOf("current_version" to it) } ?: emptyMap(),
+    )
+
+    // ================================================================== delete / erase
+
+    fun softDelete(id: UUID, reason: String?): Unit {
+        val actor = CurrentActor.require(Role.FIELD_TECH, Role.SUPER_ADMIN, Role.STATE_ADMIN)
+        val why = PiiAccess.requireReason(reason)
+        tx.runAsCurrent {
+            val raw = repo.findForUpdate(id) ?: throw NotFoundException("Worker not found", "worker_not_found")
+            if (actor.role == Role.FIELD_TECH && raw.status != "draft") throw ForbiddenException("Only draft workers can be deleted by a field tech", "delete_not_permitted")
+            // the phone index is released so the number can be registered again; the encrypted row stays for the audit trail
+            named.update(
+                "UPDATE worker SET deleted_at = now(), deleted_reason = :r, phone_bidx = NULL, version = version + 1 WHERE id = :id",
+                mapOf("r" to why, "id" to id),
+            )
+            events.eligibilityRecompute(id, "worker.deleted")
+        }
+        audit.record("worker.delete", "worker", id, why)
+    }
+
+    /**
+     * Erasure (super_admin): soft delete + crypto-shred + audit. Blind indexes and clear-text identifiers are removed, the web/refresh
+     * sessions are revoked, and the worker's data keys (all purposes; dependants and nominees are encrypted under the same worker key)
+     * are destroyed, so the remaining ciphertext, including copies in backups, can never be read again.
+     */
+    fun erase(id: UUID, reason: String?): EraseResponse {
+        CurrentActor.require(Role.SUPER_ADMIN)
+        val why = PiiAccess.requireReason(reason)
+        // audited first: the intent is on record even if a later step fails (erase is idempotent and can be retried)
+        audit.record("worker.erase", "worker", id, why)
+        tx.runAsCurrent {
+            if (named.queryForObject("SELECT count(*) FROM worker WHERE id = :id", mapOf("id" to id), Int::class.java) == 0) throw NotFoundException("Worker not found", "worker_not_found")
+            named.update(
+                """UPDATE worker SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, :r), version = version + 1,
+                          phone_bidx = NULL, name_bidx = NULL, ration_card_bidx = NULL, aadhaar_last4 = NULL, photo_object_key = NULL, current_site_id = NULL,
+                          present_district = NULL, employer_name = NULL, employer_address = NULL, bank_name = NULL, bank_branch = NULL, bank_village_town = NULL,
+                          ifsc = NULL, origin_village_town = NULL, origin_district = NULL, origin_state = NULL, migration_notes_en = NULL
+                   WHERE id = :id""", mapOf("r" to "erasure: $why", "id" to id),
+            )
+            named.update("UPDATE dependant SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), version = version + 1 WHERE worker_id = :id", mapOf("id" to id))
+            named.update("UPDATE nominee SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), version = version + 1, ifsc = NULL WHERE worker_id = :id", mapOf("id" to id))
+            named.update("UPDATE worker_pin SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure') WHERE worker_id = :id", mapOf("id" to id))
+            events.eligibilityRecompute(id, "worker.erased")
+        }
+        tokens.revokeForSubject("worker", id, "erased")
+        val destroyed = keys.destroyKeys(id)
+        return EraseResponse(id, destroyed)
+    }
+
+    companion object {
+        val STATUSES = setOf("draft", "active", "lapsed", "deceased")
+        private val TRANSITIONS = mapOf(
+            "draft" to setOf("active", "deceased"),
+            "active" to setOf("lapsed", "deceased"),
+            "lapsed" to setOf("active", "deceased"),
+            "deceased" to emptySet(),
+        )
+    }
+}

@@ -10,15 +10,27 @@ servers:
 tags:
 - name: "Auth: session"
   description: "Token refresh (rotating, single use), logout and caller introspection."
+- name: Dependants and nominees
+  description: Item 5 (dependants) and item 6 (nominees) of Form XXVII.
+- name: Enrollment
+  description: "Form XXVII enrollments with the board, office numbers, approval and\
+    \ the receipt SMS."
 - name: Field tech devices
   description: "Device enrolment with a one-time admin-issued code, device revocation\
     \ and signature-based tech login."
 - name: "Auth: worker"
   description: Phone OTP login with a 4-digit PIN fallback. Workers must already exist
     (created by field techs during enrollment).
+- name: Workers
+  description: "Workers (Form XXVII applicants): create, read, patch, list, social\
+    \ category, soft delete."
+- name: Admin
+  description: Administrative worker operations.
 - name: "Auth: admin"
   description: Back-office login. Production uses the external OIDC provider; the
     password login exists in the dev profile only.
+- name: Consent
+  description: Consent per purpose; required before a worker can be active.
 - name: Field operations
   description: Device-signed shift check-in / check-out with geofence and integrity
     checks.
@@ -26,6 +38,100 @@ tags:
   description: "Signed capture bundles: scans and voice notes uploaded to presigned\
     \ URLs, OCR/ASR results as reviewable field values."
 paths:
+  /v1/workers/{id}/nominees:
+    get:
+      tags:
+      - Dependants and nominees
+      summary: List nominees (audit logged)
+      description: "Personal data is returned in full to the field tech who captured\
+        \ it and to the worker (own record). Admins get masked values (initials, last\
+        \ 4 digits) unless they pass a `reason` (3-200 characters) and hold `view_pii`;\
+        \ that read is audit logged with the reason."
+      operationId: listNominees
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: reason
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/NomineesResponse"
+      security:
+      - bearerAuth: []
+    put:
+      tags:
+      - Dependants and nominees
+      summary: "Replace all nominees (commit point: shares must add up to exactly\
+        \ 100)"
+      description: "Validates the whole list (name, relation, shares > 0 summing to\
+        \ 100, guardian for minors, dependant links) and replaces the worker's nominees\
+        \ atomically; the old rows are soft deleted. A single nominee without `share_percent`\
+        \ holds 100. `warnings` carries `nominee.not_spouse` when a spouse dependant\
+        \ exists but the nominee is someone else (never blocking)."
+      operationId: replaceNominees
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NomineesReplaceRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/NomineesResponse"
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Dependants and nominees
+      summary: Add one nominee
+      description: The share defaults to 100 for the first nominee; shares may not
+        add up to more than 100 (the exact-100 rule is enforced by PUT replace-all
+        and when the enrollment is submitted).
+      operationId: createNominee
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NomineeRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/NomineeResponse"
+      security:
+      - bearerAuth: []
   /v1/bundles/{id}/worker:
     put:
       tags:
@@ -55,6 +161,394 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/BundleSummary"
+      security:
+      - bearerAuth: []
+  /v1/workers:
+    get:
+      tags:
+      - Workers
+      summary: "List workers (paginated, no phone, no social category, Aadhaar last\
+        \ 4 only)"
+      description: "Items hold id, masked display name (initials), district, status,\
+        \ trade, Aadhaar last 4. Region scoping is enforced by row-level security.\
+        \ Exact-match lookups: `phone`, `ration_card`, `name` (blind indexes). `limit`\
+        \ 1-200 (default 50), `offset`; `has_more` tells whether another page exists.\
+        \ Every call is audit logged."
+      operationId: list
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: trade
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: district
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: region_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: phone
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: ration_card
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: name
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WorkerPage"
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Workers
+      summary: "Create a worker (field tech, within their region)"
+      description: "Body: worker fields in snake_case (`full_name`, `phone`, `aadhaar_no`,\
+        \ `ration_card_no`, `social_category`, `dob` or `age_declared`, `trade`, ...;\
+        \ unknown fields are rejected). The worker starts as `draft`. `region_id`\
+        \ is optional for a field tech (their assigned region) and required for a\
+        \ super_admin. Aadhaar is stored as last 4 digits plus an encrypted reference\
+        \ under its own key; the social category under its own key. Errors: 422 `validation_failed`\
+        \ with `errors` (field + code, never the value) and `warnings`; 409 `duplicate_phone`\
+        \ (+ `existing_worker_id` when visible to the caller). Possible duplicates\
+        \ (same ration card, same name + date of birth) come back as `warnings` with\
+        \ `related_id`; they never block."
+      operationId: create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkerFields"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WorkerWriteResponse"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/nominees/validate:
+    post:
+      tags:
+      - Dependants and nominees
+      summary: Validate a nominee list without saving
+      description: "Same rules as the replace-all endpoint; always 200 with `valid`,\
+        \ `errors`, `warnings`."
+      operationId: validateNominees
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NomineesReplaceRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/NomineeValidationResponse"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/enrollments:
+    get:
+      tags:
+      - Enrollment
+      summary: List the worker's enrollments
+      operationId: list_1
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EnrollmentView"
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Enrollment
+      summary: Create an enrollment (status captured)
+      description: '`board` TS-BOCWWB and `form_code` TS-FORM-XXVII (defaults). `membership_term`
+        1y | 5y; fees 50 + 12 or 50 + 60 are validated by `MembershipPolicy` (defaults
+        from the term). 409 `enrollment_exists` while another one is open.'
+      operationId: create_1
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EnrollmentCreateRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EnrollmentResponse"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/dependants:
+    get:
+      tags:
+      - Dependants and nominees
+      summary: List dependants (audit logged)
+      description: "Personal data is returned in full to the field tech who captured\
+        \ it and to the worker (own record). Admins get masked values (initials, last\
+        \ 4 digits) unless they pass a `reason` (3-200 characters) and hold `view_pii`;\
+        \ that read is audit logged with the reason."
+      operationId: listDependants
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: reason
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DependantView"
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Dependants and nominees
+      summary: Add a dependant (field tech)
+      operationId: createDependant
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DependantRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DependantResponse"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/consents:
+    get:
+      tags:
+      - Consent
+      summary: List the worker's consents
+      operationId: list_2
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ConsentView"
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Consent
+      summary: Record a consent
+      description: "`purpose`: enrollment | benefit_tracking | research. `method`:\
+        \ thumbprint_on_form | voice_recorded | app_tap. `given_at` defaults to now.\
+        \ With `dependant_id` (a dependant under 18) the consent is recorded as given\
+        \ by a guardian (`given_by = guardian_for_minor`); it does not count towards\
+        \ activation. 201 when recorded, 200 with the existing consent when the same\
+        \ purpose and notice version is already active."
+      operationId: give
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConsentRequest"
+        required: true
+      responses:
+        "201":
+          description: Recorded
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ConsentView"
+        "200":
+          description: Already recorded
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ConsentView"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/consents/{consentId}/withdraw:
+    post:
+      tags:
+      - Consent
+      summary: Withdraw a consent
+      description: "`research`: no further effect. `benefit_tracking`: an active worker\
+        \ returns to `draft` (re-consent to re-activate). `enrollment` cannot be withdrawn\
+        \ (409 `withdrawal_not_supported`; request erasure). Idempotent."
+      operationId: withdraw
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: consentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WithdrawResponse"
+      security:
+      - bearerAuth: []
+  /v1/workers/from-form:
+    post:
+      tags:
+      - Workers
+      summary: Create worker + dependants + nominee + enrollment draft from a Form
+        XXVII payload (atomic)
+      description: "The body is the shared-model `FormXXVII` JSON (snake_case properties,\
+        \ enums by code, ISO dates; unknown properties rejected). It is validated\
+        \ by `FormXXVIIValidator` (ERROR findings give 422, WARNING findings are returned\
+        \ in `warnings`) and mapped by `FormXXVIIMapper`. The result is a `draft`\
+        \ worker with an enrollment in status `captured`. Consents are recorded separately\
+        \ (`POST /v1/workers/{id}/consents`); the worker cannot become `active` without\
+        \ them. Query: `capture_bundle_id`, `region_id`, `site_id` (optional)."
+      operationId: fromForm
+      parameters:
+      - name: capture_bundle_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: region_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: site_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: string
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WorkerWriteResponse"
       security:
       - bearerAuth: []
   /v1/shifts/check-out:
@@ -120,6 +614,35 @@ paths:
                 $ref: "#/components/schemas/ShiftEventResponse"
       security:
       - bearerAuth: []
+  /v1/enrollments/{id}/receipt:
+    post:
+      tags:
+      - Enrollment
+      summary: Send the acknowledgement SMS to the worker
+      description: "The SMS holds the acknowledgement (else application) number and\
+        \ the date, in the worker's preferred language (en, te, hi; English otherwise)\
+        \ and nothing else personal. 409 `no_acknowledgement_yet` before the office\
+        \ numbers exist; 422 `phone_missing`, `consent_required`; the same reference\
+        \ within 10 minutes is answered with `replayed: true` and not sent again;\
+        \ 429 `receipt_rate_limited` after 5 per day. Audit logged without the phone\
+        \ number."
+      operationId: receipt
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ReceiptResult"
+      security:
+      - bearerAuth: []
   /v1/devices/enroll:
     post:
       tags:
@@ -149,7 +672,7 @@ paths:
       - Capture
       summary: "List bundles (a tech's own; admins: their regions). Never contains\
         \ field values."
-      operationId: list
+      operationId: list_3
       parameters:
       - name: status
         in: query
@@ -193,7 +716,7 @@ paths:
         \ `bundle_id_in_use`; 422 `validation_failed`, `payload_hash_invalid`, `invalid_signature`\
         \ (nothing is stored; an audit entry is written); 403 `device_required`, `device_revoked`,\
         \ `device_not_owned`, `no_region_assigned`."
-      operationId: create
+      operationId: create_2
       requestBody:
         content:
           application/json:
@@ -469,6 +992,38 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/AuthTokens"
+  /v1/admin/workers/{id}/erase:
+    post:
+      tags:
+      - Admin
+      summary: "Erase a worker (super_admin): soft delete + crypto-shred + audit"
+      description: "Soft deletes the worker, dependants and nominees, removes blind\
+        \ indexes and clear-text identifiers, revokes sessions and destroys the worker's\
+        \ data keys (all purposes): the remaining ciphertext can never be decrypted\
+        \ again. Needs a `reason`. Idempotent."
+      operationId: erase
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EraseRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EraseResponse"
+      security:
+      - bearerAuth: []
   /v1/admin/techs/{id}/enrollment-code:
     post:
       tags:
@@ -541,6 +1096,281 @@ paths:
                 $ref: "#/components/schemas/DeviceRevokedResponse"
       security:
       - bearerAuth: []
+  /v1/workers/{id}:
+    get:
+      tags:
+      - Workers
+      summary: Get a worker (audit logged)
+      description: "Personal data is returned in full to the field tech who captured\
+        \ it and to the worker (own record). Admins get masked values (initials, last\
+        \ 4 digits) unless they pass a `reason` (3-200 characters) and hold `view_pii`;\
+        \ that read is audit logged with the reason. The social category and the full\
+        \ Aadhaar number are never part of this response."
+      operationId: get
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: reason
+        in: query
+        description: Why the unmasked data is needed (admins)
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WorkerDetail"
+      security:
+      - bearerAuth: []
+    delete:
+      tags:
+      - Workers
+      summary: Soft delete a worker (reason required)
+      description: A field tech may delete only `draft` workers. The row is kept (encrypted);
+        the phone number is released. For erasure use the admin endpoint.
+      operationId: delete
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: reason
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "204":
+          description: No Content
+      security:
+      - bearerAuth: []
+    patch:
+      tags:
+      - Workers
+      summary: Update a worker (version checked)
+      description: "`version` is required (409 `version_conflict` with `current_version`\
+        \ when stale: re-read and retry). Only the fields present are changed; `null`\
+        \ or blank clears a clearable field. `status` follows draft -> active -> lapsed,\
+        \ anything -> deceased; `draft -> active` needs the worker's own `enrollment`\
+        \ and `benefit_tracking` consents (422 `consent_required`, also enforced by\
+        \ a database trigger). A worker may change only: preferred_language, present/permanent\
+        \ address, present_district, bank fields (never phone, ids, status)."
+      operationId: patch
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkerFields"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WorkerWriteResponse"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/nominees/{nomineeId}:
+    delete:
+      tags:
+      - Dependants and nominees
+      summary: Soft delete a nominee (reason required)
+      operationId: deleteNominee
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: nomineeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: reason
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "204":
+          description: No Content
+      security:
+      - bearerAuth: []
+    patch:
+      tags:
+      - Dependants and nominees
+      summary: Update a nominee (version checked; absent fields are unchanged)
+      description: "`version` is required (409 `version_conflict` with `current_version`\
+        \ when stale: re-read and retry)."
+      operationId: patchNominee
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: nomineeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NomineeRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/NomineeResponse"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/dependants/{dependantId}:
+    delete:
+      tags:
+      - Dependants and nominees
+      summary: Soft delete a dependant (reason required)
+      operationId: deleteDependant
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: dependantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: reason
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "204":
+          description: No Content
+      security:
+      - bearerAuth: []
+    patch:
+      tags:
+      - Dependants and nominees
+      summary: Update a dependant (version checked; absent fields are unchanged)
+      description: "`version` is required (409 `version_conflict` with `current_version`\
+        \ when stale: re-read and retry)."
+      operationId: patchDependant
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: dependantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DependantRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DependantResponse"
+      security:
+      - bearerAuth: []
+  /v1/enrollments/{id}:
+    get:
+      tags:
+      - Enrollment
+      summary: Get an enrollment
+      operationId: get_1
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EnrollmentView"
+      security:
+      - bearerAuth: []
+    patch:
+      tags:
+      - Enrollment
+      summary: Record office numbers and move the status (version checked)
+      description: "`version` is required (409 `version_conflict` with `current_version`\
+        \ when stale: re-read and retry). Transitions: captured -> submitted (nominee\
+        \ shares must add up to 100) -> approved | rejected; approved -> lapsed. `approved`\
+        \ needs an application or registration number, sets `enrolled_on` (default\
+        \ today), `valid_until = enrolled_on + term`, `renewal_due_on = valid_until\
+        \ - 30 days` and queues an `eligibility_recompute` job in the same transaction.\
+        \ 409 `invalid_transition`, `application_no_in_use`."
+      operationId: patch_1
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EnrollmentPatchRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EnrollmentResponse"
+      security:
+      - bearerAuth: []
   /v1/bundles/{id}/fields:
     patch:
       tags:
@@ -550,7 +1380,7 @@ paths:
         \ `confirm: true` confirms the current value. `version` must be the bundle\
         \ version last read (409 `version_conflict`). `accept: true` marks the bundle\
         \ accepted when nothing is pending or unconfirmed (409 `not_ready_for_acceptance`)."
-      operationId: patch
+      operationId: patch_2
       parameters:
       - name: id
         in: path
@@ -571,6 +1401,36 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/FieldsPatchResponse"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/social-category:
+    get:
+      tags:
+      - Workers
+      summary: Read the (restricted) social category
+      description: "Requires the `view_social_category` permission (super_admin, state_admin,\
+        \ the worker for their own record); 403 otherwise. Every call is audit logged\
+        \ as `social_category.read`."
+      operationId: socialCategory
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: reason
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/SocialCategoryResponse"
       security:
       - bearerAuth: []
   /v1/shifts/current:
@@ -598,7 +1458,7 @@ paths:
         \ is returned as `value: null, restricted: true` unless the caller has `view_social_category`.\
         \ `needs_confirmation` marks values below the confidence threshold that nobody\
         \ confirmed yet."
-      operationId: get
+      operationId: get_2
       parameters:
       - name: id
         in: path
@@ -639,7 +1499,7 @@ paths:
         \ only shifts whose region is in their token. `from`/`to` filter on server\
         \ check-in time (from inclusive, to exclusive). `flagged=true` = at least\
         \ one integrity flag. Every call is audit logged."
-      operationId: list_1
+      operationId: list_4
       parameters:
       - name: tech_id
         in: query
@@ -724,6 +1584,144 @@ paths:
                   type: string
 components:
   schemas:
+    NomineeRequest:
+      type: object
+      properties:
+        dependant_id:
+          type: string
+          format: uuid
+        full_name:
+          type: string
+        father_or_husband:
+          type: string
+        age:
+          type:
+          - integer
+          - "null"
+          format: int32
+        relation:
+          type:
+          - string
+          - "null"
+        phone:
+          type:
+          - string
+          - "null"
+        share_percent:
+          type: number
+          description: "Share in percent, at most 2 decimals; defaults to 100 for\
+            \ the only nominee"
+        is_minor:
+          type: boolean
+        guardian_name:
+          type: string
+        bank_account:
+          type: string
+        ifsc:
+          type:
+          - string
+          - "null"
+        version:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: "Required on PATCH: the version last read"
+    NomineesReplaceRequest:
+      type: object
+      properties:
+        nominees:
+          type: array
+          items:
+            $ref: "#/components/schemas/NomineeRequest"
+      required:
+      - nominees
+    IssueDto:
+      type: object
+      properties:
+        field:
+          type: string
+        code:
+          type: string
+        severity:
+          type: string
+        message:
+          type: string
+        related_id:
+          type: string
+          format: uuid
+      required:
+      - code
+      - field
+      - message
+      - severity
+    NomineeView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        worker_id:
+          type: string
+          format: uuid
+        dependant_id:
+          type: string
+          format: uuid
+        full_name:
+          type: string
+        father_or_husband:
+          type: string
+        age:
+          type:
+          - integer
+          - "null"
+          format: int32
+        relation:
+          type: string
+        phone:
+          type:
+          - string
+          - "null"
+        share_percent:
+          type: number
+        is_minor:
+          type: boolean
+        guardian_name:
+          type: string
+        bank_account:
+          type: string
+        ifsc:
+          type:
+          - string
+          - "null"
+        version:
+          type: integer
+          format: int32
+        masked:
+          type: boolean
+      required:
+      - full_name
+      - id
+      - is_minor
+      - masked
+      - relation
+      - share_percent
+      - version
+      - worker_id
+    NomineesResponse:
+      type: object
+      properties:
+        nominees:
+          type: array
+          items:
+            $ref: "#/components/schemas/NomineeView"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/IssueDto"
+      required:
+      - nominees
+      - warnings
     AttachWorkerRequest:
       type: object
       properties:
@@ -775,6 +1773,621 @@ components:
       - status
       - version
       - voice_note_count
+    WorkerFields:
+      type: object
+      properties:
+        region_id:
+          type: string
+          format: uuid
+        full_name:
+          type: string
+        phone:
+          type:
+          - string
+          - "null"
+        aadhaar_no:
+          type: string
+        ration_card_no:
+          type: string
+        voter_id:
+          type: string
+        eshram_uan:
+          type: string
+        social_category:
+          type: string
+        dob:
+          type:
+          - string
+          - "null"
+        age_declared:
+          type: integer
+          format: int32
+        gender:
+          type:
+          - string
+          - "null"
+        father_or_husband:
+          type: string
+        permanent_address:
+          type: string
+        present_address:
+          type: string
+        present_district:
+          type: string
+        current_site_id:
+          type: string
+          format: uuid
+        employer_name:
+          type: string
+        employer_address:
+          type: string
+        trade:
+          type:
+          - string
+          - "null"
+        work_duration_value:
+          type: integer
+          format: int32
+        work_duration_unit:
+          type: string
+        bank_account:
+          type: string
+        bank_name:
+          type: string
+        bank_branch:
+          type: string
+        bank_village_town:
+          type: string
+        ifsc:
+          type:
+          - string
+          - "null"
+        has_janashree_bima:
+          type: boolean
+        has_aam_aadmi_bima:
+          type: boolean
+        has_aarogyasri:
+          type: boolean
+        is_migrant:
+          type: boolean
+        origin_village_town:
+          type: string
+        origin_district:
+          type: string
+        origin_state:
+          type: string
+        migration_notes_en:
+          type: string
+        preferred_language:
+          type: string
+        photo_object_key:
+          type: string
+        version:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: "PATCH only: required"
+        status:
+          type:
+          - string
+          - "null"
+          description: PATCH only
+          enum:
+          - draft
+          - active
+          - lapsed
+          - deceased
+    DependantView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        worker_id:
+          type: string
+          format: uuid
+        full_name:
+          type: string
+        relation:
+          type: string
+        age_at_capture:
+          type: integer
+          format: int32
+        captured_on:
+          type: string
+          format: date
+        dob:
+          type:
+          - string
+          - "null"
+          format: date
+        gender:
+          type:
+          - string
+          - "null"
+        is_student:
+          type: boolean
+        school_class:
+          type: string
+        disability:
+          type:
+          - boolean
+          - "null"
+        is_minor:
+          type: boolean
+          description: Under 18 today (age at capture rolled forward); a guardian
+            consent is recorded for minors
+        version:
+          type: integer
+          format: int32
+        masked:
+          type: boolean
+      required:
+      - captured_on
+      - full_name
+      - id
+      - masked
+      - relation
+      - version
+      - worker_id
+    EnrollmentView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        worker_id:
+          type: string
+          format: uuid
+        board:
+          type: string
+        form_code:
+          type: string
+        application_no:
+          type: string
+        registration_no:
+          type: string
+        acknowledgement_no:
+          type: string
+        membership_term:
+          type: string
+        registration_fee_inr:
+          type: integer
+          format: int32
+        membership_fee_inr:
+          type: integer
+          format: int32
+        fee_paid_on:
+          type: string
+          format: date
+        declared_on:
+          type: string
+          format: date
+        declared_place:
+          type: string
+        signature_type:
+          type: string
+        documents_attached:
+          type: array
+          items:
+            type: string
+        enrolled_on:
+          type: string
+          format: date
+        valid_until:
+          type: string
+          format: date
+        renewal_due_on:
+          type: string
+          format: date
+        capture_bundle_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+        version:
+          type: integer
+          format: int32
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - board
+      - created_at
+      - documents_attached
+      - form_code
+      - id
+      - membership_term
+      - status
+      - version
+      - worker_id
+    WorkerDetail:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        region_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+        version:
+          type: integer
+          format: int32
+        masked:
+          type: boolean
+          description: "true: personal values are masked (admin view without `reason`)"
+        full_name:
+          type: string
+        phone:
+          type:
+          - string
+          - "null"
+        aadhaar_last4:
+          type: string
+        ration_card_no:
+          type: string
+        dob:
+          type:
+          - string
+          - "null"
+          format: date
+        age_declared:
+          type: integer
+          format: int32
+        birth_year:
+          type: integer
+          format: int32
+        gender:
+          type:
+          - string
+          - "null"
+        father_or_husband:
+          type: string
+        permanent_address:
+          type: string
+        present_address:
+          type: string
+        present_district:
+          type: string
+        current_site_id:
+          type: string
+          format: uuid
+        employer_name:
+          type: string
+        employer_address:
+          type: string
+        trade:
+          type:
+          - string
+          - "null"
+        work_duration_value:
+          type: integer
+          format: int32
+        work_duration_unit:
+          type: string
+        bank_account:
+          type: string
+        bank_name:
+          type: string
+        bank_branch:
+          type: string
+        bank_village_town:
+          type: string
+        ifsc:
+          type:
+          - string
+          - "null"
+        has_janashree_bima:
+          type: boolean
+        has_aam_aadmi_bima:
+          type: boolean
+        has_aarogyasri:
+          type: boolean
+        is_migrant:
+          type: boolean
+        origin_village_town:
+          type: string
+        origin_district:
+          type: string
+        origin_state:
+          type: string
+        migration_notes_en:
+          type: string
+        preferred_language:
+          type: string
+        photo_object_key:
+          type: string
+        consents:
+          type: array
+          description: Purposes with an active (not withdrawn) consent of the worker
+          items:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+      - consents
+      - created_at
+      - full_name
+      - id
+      - is_migrant
+      - masked
+      - region_id
+      - status
+      - updated_at
+      - version
+    WorkerWriteResponse:
+      type: object
+      properties:
+        worker:
+          $ref: "#/components/schemas/WorkerDetail"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/IssueDto"
+        dependants:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/DependantView"
+        nominees:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/NomineeView"
+        enrollment:
+          oneOf:
+          - $ref: "#/components/schemas/EnrollmentView"
+          - type: "null"
+      required:
+      - warnings
+      - worker
+    NomineeResponse:
+      type: object
+      properties:
+        nominee:
+          $ref: "#/components/schemas/NomineeView"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/IssueDto"
+      required:
+      - nominee
+      - warnings
+    NomineeValidationResponse:
+      type: object
+      properties:
+        valid:
+          type: boolean
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/IssueDto"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/IssueDto"
+      required:
+      - errors
+      - valid
+      - warnings
+    EnrollmentCreateRequest:
+      type: object
+      properties:
+        board:
+          type:
+          - string
+          - "null"
+        form_code:
+          type: string
+        membership_term:
+          type: string
+          enum:
+          - 1y
+          - 5y
+        registration_fee_inr:
+          type: integer
+          format: int32
+          description: Defaults to 50; only 50 is accepted
+        membership_fee_inr:
+          type: integer
+          format: int32
+          description: "Defaults from the term: 12 (1y) or 60 (5y)"
+        fee_paid_on:
+          type: string
+          format: date
+        declared_on:
+          type: string
+          format: date
+        declared_place:
+          type: string
+        signature_type:
+          type: string
+          enum:
+          - signature
+          - thumb_impression
+        documents_attached:
+          type: array
+          enum:
+          - photos
+          - ration
+          - voter_id
+          - aadhaar
+          - other_id
+          items:
+            type: string
+        capture_bundle_id:
+          type: string
+          format: uuid
+        application_no:
+          type: string
+        acknowledgement_no:
+          type: string
+    EnrollmentResponse:
+      type: object
+      properties:
+        enrollment:
+          $ref: "#/components/schemas/EnrollmentView"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/IssueDto"
+      required:
+      - enrollment
+      - warnings
+    DependantRequest:
+      type: object
+      properties:
+        full_name:
+          type: string
+        relation:
+          type:
+          - string
+          - "null"
+        age:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: "Age on `captured_on` (the form records age, not date of birth)"
+        captured_on:
+          type: string
+          format: date
+        dob:
+          type:
+          - string
+          - "null"
+          format: date
+        gender:
+          type:
+          - string
+          - "null"
+        is_student:
+          type: boolean
+        school_class:
+          type: string
+        disability:
+          type:
+          - boolean
+          - "null"
+        version:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: "Required on PATCH: the version last read"
+    DependantResponse:
+      type: object
+      properties:
+        dependant:
+          $ref: "#/components/schemas/DependantView"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/IssueDto"
+      required:
+      - dependant
+      - warnings
+    ConsentRequest:
+      type: object
+      properties:
+        purpose:
+          type:
+          - string
+          - "null"
+          enum:
+          - enrollment
+          - benefit_tracking
+          - research
+        notice_version:
+          type: string
+        language:
+          type:
+          - string
+          - "null"
+        method:
+          type:
+          - string
+          - "null"
+          enum:
+          - thumbprint_on_form
+          - voice_recorded
+          - app_tap
+        evidence_key:
+          type: string
+        given_at:
+          type: string
+          format: date-time
+          description: "When the consent was given (device time, ISO-8601); defaults\
+            \ to now; not in the future"
+        dependant_id:
+          type: string
+          format: uuid
+          description: Set when a guardian consents on behalf of a dependant under
+            18 (`given_by` becomes `guardian_for_minor`)
+    ConsentView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        worker_id:
+          type: string
+          format: uuid
+        purpose:
+          type: string
+        notice_version:
+          type: string
+        language:
+          type: string
+        given_at:
+          type: string
+          format: date-time
+        method:
+          type: string
+        evidence_key:
+          type: string
+        withdrawn_at:
+          type: string
+          format: date-time
+        given_by:
+          type: string
+        dependant_id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int32
+      required:
+      - given_at
+      - given_by
+      - id
+      - language
+      - method
+      - notice_version
+      - purpose
+      - version
+      - worker_id
+    WithdrawResponse:
+      type: object
+      properties:
+        consent:
+          $ref: "#/components/schemas/ConsentView"
+        worker_status:
+          type: string
+          description: Worker status after the withdrawal (benefit_tracking withdrawal
+            moves an active worker to draft)
+      required:
+      - consent
+      - worker_status
     ShiftEventPayload:
       type: object
       description: Signed payload. Unknown fields are rejected. Numbers are plain
@@ -950,6 +2563,33 @@ components:
       - kind
       - received_at
       - replayed
+    ReceiptResult:
+      type: object
+      properties:
+        enrollment_id:
+          type: string
+          format: uuid
+        reference_no:
+          type: string
+        language:
+          type: string
+        sms_sent:
+          type: boolean
+          description: true when an SMS was handed to the sender by this call
+        replayed:
+          type: boolean
+          description: "true when the same reference was already sent recently: nothing\
+            \ was sent again"
+        sent_at:
+          type: string
+          format: date-time
+      required:
+      - enrollment_id
+      - language
+      - reference_no
+      - replayed
+      - sent_at
+      - sms_sent
     EnrollDeviceBody:
       type: object
       properties:
@@ -1401,6 +3041,28 @@ components:
       required:
       - password
       - username
+    EraseRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+      required:
+      - reason
+    EraseResponse:
+      type: object
+      properties:
+        worker_id:
+          type: string
+          format: uuid
+        keys_destroyed:
+          type: integer
+          format: int32
+        erased:
+          type: boolean
+      required:
+      - erased
+      - keys_destroyed
+      - worker_id
     EnrollmentCodeResponse:
       type: object
       properties:
@@ -1430,6 +3092,51 @@ components:
       - device_id
       - revoked_at
       - tokens_revoked
+    EnrollmentPatchRequest:
+      type: object
+      properties:
+        version:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: The version last read (409 `version_conflict` when stale)
+        status:
+          type:
+          - string
+          - "null"
+          enum:
+          - captured
+          - submitted
+          - approved
+          - rejected
+          - lapsed
+        application_no:
+          type: string
+        registration_no:
+          type: string
+        acknowledgement_no:
+          type: string
+        enrolled_on:
+          type: string
+          format: date
+          description: Approval date; defaults to today when approving
+        membership_term:
+          type: string
+        fee_paid_on:
+          type: string
+          format: date
+        declared_on:
+          type: string
+          format: date
+        declared_place:
+          type: string
+        signature_type:
+          type: string
+        documents_attached:
+          type: array
+          items:
+            type: string
     FieldPatchItem:
       type: object
       properties:
@@ -1495,6 +3202,70 @@ components:
       - unconfirmed_count
       - updated_field_keys
       - version
+    WorkerListItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        region_id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+        present_district:
+          type: string
+        status:
+          type: string
+        trade:
+          type:
+          - string
+          - "null"
+        aadhaar_last4:
+          type: string
+        version:
+          type: integer
+          format: int32
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - created_at
+      - display_name
+      - id
+      - region_id
+      - status
+      - version
+    WorkerPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkerListItem"
+        limit:
+          type: integer
+          format: int32
+        offset:
+          type: integer
+          format: int32
+        has_more:
+          type: boolean
+      required:
+      - has_more
+      - items
+      - limit
+      - offset
+    SocialCategoryResponse:
+      type: object
+      properties:
+        worker_id:
+          type: string
+          format: uuid
+        social_category:
+          type: string
+      required:
+      - worker_id
     BundlePage:
       type: object
       properties:

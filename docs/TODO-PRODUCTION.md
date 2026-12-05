@@ -80,3 +80,10 @@
 - [ ] The in-process `JobRunner` has no handlers yet (eligibility/notification/analytics register theirs later); backoff has no jitter, queue depth/age/dead-job metrics and alerts are missing, and dead ocr/asr jobs need an operator UI/requeue endpoint
 - [ ] Upload completion issues one HEAD per file sequentially (a few files per bundle); batch or parallelise if bundles grow
 - [ ] `capture_bundle.signed_payload_enc` keeps the signed envelope for later verification but no tool re-verifies signatures in bulk, and there is no check that the tech was on an open shift at `captured_at` (shift_id is optional and only checked for ownership)
+- [ ] Receipt SMS is sent inside the request transaction through the mock sender; send it via the job queue with a real provider and DLT-registered template ids, and get the en/te/hi wording signed off
+- [ ] `eligibility_recompute` events coalesce into a still-running job (dedupe key); the milestone 8 consumer must recompute from the current DB state, never from the payload
+- [ ] No endpoint to read the Aadhaar reference (`aadhaar_ref_enc`) and no Aadhaar verification/vault integration yet
+- [ ] Erasure destroys the keys but does not delete S3 objects (photos, evidence, bundle files); add object deletion and a retention sweep
+- [ ] Consent notice texts and versions have no registry: `notice_version` is free text; add a versioned notice table with translations
+- [ ] Duplicate detection only sees the caller's region (RLS); cross-region duplicates surface only as a phone unique violation. Add a privileged, audited cross-region check
+- [ ] No periodic job lapses workers/enrollments whose `valid_until` has passed; add a scheduled lapse and renewal-reminder job

@@ -150,3 +150,19 @@
 - capture: unreadable (crypto-shredded) values come back as `value: null, erased: true` instead of failing the whole read
 - internal: `/internal/**` is authenticated by `X-Service-Token` only (SHA-256 both sides then `MessageDigest.isEqual`); `ServiceTokenFilter` drops any user authentication for those paths so user JWTs of every role get 401, and the service token authorises nothing outside `/internal/`; the app refuses to start under profile `prod` with the dev default token
 - internal: result ingestion runs as the `system` RLS context and audits as the SYSTEM actor (`bundle.ocr_result`, `bundle.asr_result`, `bundle.job_dead`); `claim` returns `[]` when idle and `result` answers 204
+- enrollment: migration is V30 (next free number) — it adds consent `given_by`/`dependant_id`, the activation trigger and `enrollment_receipt`
+- enrollment: guardian consent for a dependant under 18 is stored with `given_by = guardian_for_minor` + `dependant_id` — it is explicit and never counts towards the worker's own activation consents
+- enrollment: activation (status `active`) needs the worker's own `enrollment` + `benefit_tracking` consents, enforced in the API (422 `consent_required`) and by a DB trigger (23514) — no code path can bypass it; a constraint trigger guards withdrawals
+- enrollment: withdrawing `benefit_tracking` moves an active worker back to `draft` and queues an eligibility recompute — no tracking without consent; a new consent re-activates
+- enrollment: the `enrollment` consent cannot be withdrawn (409 `withdrawal_not_supported`) — it is the legal basis of the record; the worker asks for erasure instead; `research` withdrawal has no further effect
+- enrollment: admin reads of PII are masked unless `reason` is given, which is audited (`view_pii`) — least privilege by default; lists show masked names and are themselves audited
+- enrollment: dedupe — exact phone is 409 `duplicate_phone` (with `existing_worker_id` only for rows the caller can see), ration card and name+dob are non-blocking warnings — phone is the login identity, the others are often shared or mistyped
+- enrollment: soft delete (with reason) frees `phone_bidx` so the number can be re-registered; erase nulls the blind indexes and clear identifiers and destroys the worker's keys (crypto-shred)
+- enrollment: the eligibility outbox event goes through `JobQueue` with dedupe key `eligibility:<worker_id>` in the same transaction — an event that is already queued coalesces; the consumer must recompute from DB state
+- enrollment: worker status transitions are draft→active|deceased, active→lapsed|deceased, lapsed→active|deceased; lapsing an approved enrollment also lapses the worker
+- enrollment: approval needs an office registration number and sets enrolled_on, valid_until and renewal_due_on from the term (1y/5y) — dates are computed on the server in IST
+- enrollment: submit requires nominee shares to total exactly 100 — a partial split must not reach the board
+- enrollment: Form XXVII JSON uses a dedicated snake_case mapper with `Coded` enums by code and ISO dates — stable wire format independent of the Spring mapper
+- enrollment: a worker may self-edit only a whitelist of fields (contact, address, language, photo) — identity and status fields stay with staff
+- enrollment: receipt SMS is replay-safe for 10 minutes (same reference not resent), limited to 5 per enrollment per day (429 `receipt_rate_limited`), templates in en/te/hi with fallback to en; wording is PLACEHOLDER pending sign-off; the phone is never logged or audited
+- tests: `bocw.jobs.runner-enabled=false` for all Spring contexts in tests — cached contexts outlive their class and their pollers recovered/claimed jobs of other tests in the shared database (flaky Job tests)

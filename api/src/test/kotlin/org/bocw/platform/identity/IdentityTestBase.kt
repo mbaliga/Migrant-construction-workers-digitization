@@ -46,8 +46,19 @@ abstract class IdentityTestBase : PostgresTestBase() {
     fun newWorker(phone: String = randomPhone(), region: UUID = newRegion(), status: String = "active"): UUID {
         val id = UUID.randomUUID()
         workers.insert(id, region, "Test Worker", phone, null, null)
+        // the database refuses 'active' without the worker's own enrollment + benefit_tracking consents (V30)
+        if (status == "active") giveRequiredConsents(id)
         owner.update("UPDATE worker SET status = ? WHERE id = ?", status, id)
         return id
+    }
+
+    fun giveRequiredConsents(workerId: UUID) {
+        listOf("enrollment", "benefit_tracking").forEach {
+            owner.update(
+                "INSERT INTO consent (id, worker_id, purpose, notice_version, language, given_at, method) VALUES (?, ?, ?, 'v1', 'en', now(), 'app_tap')",
+                UUID.randomUUID(), workerId, it,
+            )
+        }
     }
 
     fun newTech(code: String = "T-" + UUID.randomUUID().toString().take(8), region: UUID? = null, status: String = "active"): Pair<UUID, String> {

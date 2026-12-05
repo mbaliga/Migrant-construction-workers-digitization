@@ -100,6 +100,8 @@ abstract class PostgresTestBase {
             registry.add("spring.flyway.user") { OWNER_USER }
             registry.add("spring.flyway.password") { OWNER_PASSWORD }
             registry.add("spring.flyway.placeholders.app_db_password") { APP_PASSWORD }
+            // Cached Spring contexts outlive their test class; their pollers would otherwise recover/claim jobs of other tests in the shared database.
+            registry.add("bocw.jobs.runner-enabled") { "false" }
         }
     }
 }
