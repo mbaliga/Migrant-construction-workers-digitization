@@ -9,3 +9,5 @@ __pycache__/
 *.log
 node_modules/
 .kotlin/
+seed-output/
+loadtest/data/

@@ -122,17 +122,8 @@ class LocalKeyService(
         return DataKey(id, owner, purpose, material)
     }
 
-    private fun aad(id: UUID, ownerType: String, ownerId: UUID, purpose: String): ByteArray =
-        "bocw-key-wrap/v1|$id|$ownerType|$ownerId|$purpose".toByteArray(Charsets.UTF_8)
-
-    private fun wrap(id: UUID, owner: KeyOwner, purpose: KeyPurpose, material: ByteArray): ByteArray {
-        val iv = ByteArray(12).also(random::nextBytes)
-        val c = Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(Cipher.ENCRYPT_MODE, master, GCMParameterSpec(128, iv))
-        c.updateAAD(aad(id, owner.type.wire, owner.id, purpose.wire))
-        val ct = c.doFinal(material)
-        return ByteBuffer.allocate(1 + iv.size + ct.size).put(WRAP_VERSION).put(iv).put(ct).array()
-    }
+    private fun wrap(id: UUID, owner: KeyOwner, purpose: KeyPurpose, material: ByteArray): ByteArray =
+        wrapKey(master, random, id, owner, purpose, material)
 
     private fun open(id: UUID, row: Row): DataKey {
         val w = row.wrapped ?: throw KeyDestroyedException(id)
@@ -150,5 +141,18 @@ class LocalKeyService(
 
     companion object {
         const val WRAP_VERSION: Byte = 1
+
+        private fun aad(id: UUID, ownerType: String, ownerId: UUID, purpose: String): ByteArray =
+            "bocw-key-wrap/v1|$id|$ownerType|$ownerId|$purpose".toByteArray(Charsets.UTF_8)
+
+        /** Wraps [material] under [master] (AES-256-GCM, AAD binds id + owner + purpose). Also used by the bulk seed tool. */
+        fun wrapKey(master: SecretKeySpec, random: SecureRandom, id: UUID, owner: KeyOwner, purpose: KeyPurpose, material: ByteArray): ByteArray {
+            val iv = ByteArray(12).also(random::nextBytes)
+            val c = Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(Cipher.ENCRYPT_MODE, master, GCMParameterSpec(128, iv))
+            c.updateAAD(aad(id, owner.type.wire, owner.id, purpose.wire))
+            val ct = c.doFinal(material)
+            return ByteBuffer.allocate(1 + iv.size + ct.size).put(WRAP_VERSION).put(iv).put(ct).array()
+        }
     }
 }

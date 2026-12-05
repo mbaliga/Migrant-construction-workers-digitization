@@ -13,6 +13,7 @@ import java.util.Date
 import java.util.UUID
 import org.bocw.platform.common.AuthenticatedPrincipal
 import org.bocw.platform.common.Role
+import org.bocw.platform.crypto.TtlCache
 
 class InvalidTokenException(message: String) : RuntimeException(message)
 
@@ -31,6 +32,14 @@ class JwtService(
 ) {
     private val signer = ECDSASigner(keys.privateKey)
     private val verifier = ECDSAVerifier(keys.publicKey)
+
+    /**
+     * Successful verifications are remembered for a few minutes: ES256 verification is pure-Java P-256 maths (hundreds of microseconds) and every
+     * request of a session carries the same token, so it showed up in the load-test CPU profile (docs/LOADTEST.md). A hit is only honoured while the
+     * token's own expiry (plus skew) has not passed; failures are never cached, and a tampered token is a different string, so it always misses.
+     */
+    private class Verified(val principal: AuthenticatedPrincipal, val validUntil: Instant)
+    private val verified = TtlCache<String, Verified>(clock, 5 * 60_000L, 20_000)
 
     fun issue(p: AuthenticatedPrincipal): IssuedAccessToken {
         require(p.role != Role.SYSTEM) { "system principals never get tokens" }
@@ -51,6 +60,7 @@ class JwtService(
 
     /** Verifies signature, algorithm, issuer and time window; returns the principal. Message never echoes token content. */
     fun verify(token: String): AuthenticatedPrincipal {
+        verified.get(token)?.let { if (clock.instant().isBefore(it.validUntil)) return it.principal }
         try {
             val jwt = SignedJWT.parse(token)
             if (jwt.header.algorithm != JWSAlgorithm.ES256) throw InvalidTokenException("bad algorithm")
@@ -63,13 +73,15 @@ class JwtService(
             c.notBeforeTime?.toInstant()?.let { if (now.isBefore(it.minus(skew))) throw InvalidTokenException("not yet valid") }
             val role = Role.entries.firstOrNull { it.wire == c.getStringClaim("role") } ?: throw InvalidTokenException("bad role")
             if (role == Role.SYSTEM) throw InvalidTokenException("bad role")
-            return AuthenticatedPrincipal(
+            val principal = AuthenticatedPrincipal(
                 subject = UUID.fromString(c.subject),
                 role = role,
                 regionIds = (c.getStringListClaim("region_ids") ?: emptyList()).map(UUID::fromString),
                 perms = (c.getStringListClaim("perms") ?: emptyList()).toSet(),
                 deviceId = c.getStringClaim("device_id")?.let(UUID::fromString),
             )
+            verified.put(token, Verified(principal, exp.plus(skew)))
+            return principal
         } catch (e: InvalidTokenException) {
             throw e
         } catch (e: Exception) {

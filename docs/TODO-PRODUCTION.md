@@ -120,3 +120,37 @@
 - [ ] Drop `SELECT` for bocw_app on analytics views if exports move to a separate role; schedule archival of `audit_log` `ai_query` rows (SQL text) per retention policy.
 - [ ] SQL guard hardening: fuzz the lexer/parser pair (differential test against Postgres' own parser), pin JSqlParser upgrades behind the attack corpus tests.
 - [ ] LLM prompt injection: the endpoint trusts the SQL, not the model; the NL-to-SQL service (not built) must treat catalog text and results as data.
+
+## Production readiness checklist (milestone 12)
+
+Consolidated list of everything that stands between this build and a real deployment. Section-specific items above remain the detail.
+
+- [ ] Real KMS: replace `LocalKeyService` (master key from env) with a cloud/HSM KMS wrapping per-worker data keys; the `KeyService` seam and wrap AAD are ready.
+- [ ] Real OTP/SMS: integrate an India DLT-registered SMS gateway; the dev OTP is fixed and logged only in the dev profile.
+- [ ] Sub-AUA onboarding: UIDAI Sub-AUA/KUA registration before any real Aadhaar eKYC or authentication; seeded Aadhaar values are synthetic (prefix 9999).
+- [ ] Real form OCR templates: calibrate `ts_form_xxvii.yaml` zones against real scans; the mock engine is what compose and smoke.sh use.
+- [ ] Verified scheme amounts and rules: all `scheme`/`scheme_rule` amounts and ages are placeholders until confirmed with the Board.
+- [ ] Security audit and penetration test (API, RLS, crypto design, signed-bundle protocol, presigned URLs).
+- [ ] DPDP Act review: consent notices, purpose limitation, children's data (dependants), cross-border rules, breach process, DPO.
+- [ ] Backups and PITR: managed Postgres with WAL archiving and restore drills; S3 versioning and lifecycle.
+- [ ] Monitoring and alerting: metrics, dashboards, on-call alerts (audit-chain verify failures, job backlog, sync lag, error rate); load-test SLOs.
+- [ ] Certificate pinning and Play Integrity / device attestation in the Android apps; the server currently trusts device ECDSA keys only.
+- [ ] Aadhaar vault: tokenise Aadhaar in a separate vault (only the last four digits and a reference outside it) as UIDAI requires; today it is envelope-encrypted with a blind index in the main database.
+- [ ] Edge rate limiting and WAF (login, OTP, presign, sync); application rate limits are minimal.
+- [ ] Secrets management: JWT private key, master keys, DB and S3 credentials from a secret store, not env defaults; compose defaults are dev-only.
+- [ ] Data retention jobs: purge/anonymise per DPDP and board rules (captures, voice notes, audit payloads, change_log tombstones).
+- [ ] Translation quality: human review of Telugu/Hindi/Urdu strings and the transliterated demo names; machine translation is a mock.
+- [ ] Key rotation: master-key and per-worker key re-wrap job, JWT key rotation with `kid` overlap, blind-index key rotation (needs re-index).
+- [ ] DR region: second-region replica, runbook, RPO/RTO targets; keep data in India regions only.
+- [ ] Multi-board support: other states and boards (rules, forms, regions, tenant isolation) are out of scope; the pilot is one board.
+- [ ] PgBouncer / connection management: transaction-local `app.*` RLS settings are compatible with transaction pooling; verify under load and size pools.
+- [ ] Partition maintenance: automate creation and archival of time-partitioned tables (shift_event, audit, change_log) and monitor default partitions.
+- [ ] Audit chain is still a single serialized writer (group commit raised throughput, not removed the lock); consider per-partition chains with periodic anchoring and partition-wise verify.
+- [ ] Sync `xmin` hold-back: long-running transactions delay change visibility to pollers; add a lag alert and a transaction-age limit.
+- [ ] JWT verify cache means access tokens cannot be revoked before expiry (up to 5 minutes of cache plus token TTL); add a revocation list if immediate logout is required.
+- [ ] Docker compose: `docker compose config` validates, but image builds and the MinIO images could not be pulled/built in the sandbox (proxy TLS); run `docker compose up --build` and smoke.sh against it before release.
+- [ ] k6 scripts in `loadtest/k6` were never executed here; run them, and run a fixed-arrival-rate test on production-like hardware.
+- [ ] 1,000,000-worker scale: seed run and load test at that size not performed (extrapolated about 11 to 12 minutes to seed); validate sync snapshot paging, RLS plans and VACUUM behaviour at scale.
+- [ ] `me/schemes` and sync read scaling: read replica and/or short-TTL cache; snapshot pages are the slowest endpoint (p95 about 380 ms on 4 shared cores).
+- [ ] The seed tool ships in the production jar (`org.bocw.platform.seed`, run only via JavaExec); remove it from the deployable or guard it, and never run it against a real database (`--reset` truncates).
+- [ ] Seeded bundles have placeholder signatures and no S3 objects; the demo-credentials file contains device private keys: generate only in dev.

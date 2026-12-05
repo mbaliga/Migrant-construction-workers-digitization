@@ -9,6 +9,12 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.TreeMap
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.locks.ReentrantLock
 import org.bocw.platform.common.AuthenticatedPrincipal
 import org.bocw.platform.common.RequestIdFilter
 import org.bocw.platform.common.Role
@@ -51,6 +57,8 @@ class AuditService(
     private val jdbc: JdbcTemplate,
     txManager: PlatformTransactionManager,
     private val clock: Clock,
+    /** Rows per commit; 1 = the original one-commit-per-row behaviour (kept switchable to reproduce docs/LOADTEST.md "before"). */
+    @org.springframework.beans.factory.annotation.Value("\${bocw.audit.max-batch:200}") private val maxBatch: Int = 200,
 ) {
     /** Audit rows commit independently of the caller: an access is recorded even if the caller's transaction rolls back. */
     private val newTx = TransactionTemplate(txManager).apply { propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW }
@@ -63,22 +71,86 @@ class AuditService(
     fun recordAs(actor: AuditActor, action: String, entity: String, entityId: UUID? = null, reason: String? = null, detail: Map<String, String> = emptyMap()) =
         append(actor, action, entity, entityId, reason, detail, currentIp(), RequestIdFilter.current())
 
+    /** One audit row waiting for its batch. Context (actor, ip, request id) is captured on the caller's thread. */
+    private class Pending(
+        val at: Instant, val actor: AuditActor, val action: String, val entity: String, val entityId: UUID?, val reason: String?,
+        val ip: String?, val requestId: String?, val detailJson: String,
+    ) {
+        val done = CompletableFuture<Unit>()
+    }
+
+    private val queue = ConcurrentLinkedQueue<Pending>()
+    private val flushLock = ReentrantLock()
+
+    /**
+     * Group commit. Every append must be durable before the caller continues, but the chain is serialised by one advisory lock, so
+     * one commit (fsync) per row capped the whole platform at a few hundred audited requests per second (see docs/LOADTEST.md).
+     * Callers now enqueue their row and whoever gets [flushLock] first writes everything queued so far in ONE transaction (one lock
+     * acquisition, one chain read, one commit); the others wait for their row's future. Semantics are unchanged: the call returns
+     * only after its row committed, rows still commit independently of the caller's transaction, chain order equals id order, and a
+     * failed batch fails every caller in it.
+     */
     private fun append(
         actor: AuditActor, action: String, entity: String, entityId: UUID?, reason: String?,
         detail: Map<String, String>, ip: String?, requestId: String?,
     ) {
-        val at = Instant.now(clock).truncatedTo(ChronoUnit.MICROS)
-        newTx.executeWithoutResult {
-            jdbc.query("SELECT pg_advisory_xact_lock(?)", org.springframework.jdbc.core.RowCallbackHandler { }, LOCK_KEY)
-            val prev = jdbc.query("SELECT row_hash FROM audit_log ORDER BY id DESC LIMIT 1", { rs, _ -> rs.getBytes(1) })
-                .firstOrNull() ?: GENESIS
-            val detailJson = canonicalDetail(detail)
-            val hash = rowHash(prev, at, actor.type, actor.id?.toString(), actor.role, action, entity, entityId?.toString(), reason, ip, requestId, detailJson)
-            jdbc.update(
-                """INSERT INTO audit_log (at, actor_type, actor_id, actor_role, action, entity, entity_id, reason, ip, request_id, detail, prev_hash, row_hash)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::inet, ?, ?::jsonb, ?, ?)""",
-                java.sql.Timestamp.from(at), actor.type, actor.id, actor.role, action, entity, entityId, reason, ip, requestId, detailJson, prev, hash,
-            )
+        val p = Pending(Instant.now(clock).truncatedTo(ChronoUnit.MICROS), actor, action, entity, entityId, reason, ip, requestId, canonicalDetail(detail))
+        queue.add(p)
+        while (!p.done.isDone) {
+            if (flushLock.tryLock()) {
+                try {
+                    flushBatch()
+                } finally {
+                    flushLock.unlock()
+                }
+            } else {
+                try {
+                    p.done.get(2, TimeUnit.MILLISECONDS)
+                } catch (_: TimeoutException) {
+                    // the current leader is still committing: try to lead the next batch (or find our row done)
+                } catch (_: ExecutionException) {
+                    break
+                }
+            }
+        }
+        try {
+            p.done.get()
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        }
+    }
+
+    private fun flushBatch() {
+        val batch = ArrayList<Pending>()
+        while (batch.size < maxBatch) batch.add(queue.poll() ?: break)
+        if (batch.isEmpty()) return
+        try {
+            newTx.executeWithoutResult {
+                jdbc.query("SELECT pg_advisory_xact_lock(?)", org.springframework.jdbc.core.RowCallbackHandler { }, LOCK_KEY)
+                val initial = jdbc.query("SELECT row_hash FROM audit_log ORDER BY id DESC LIMIT 1", { rs, _ -> rs.getBytes(1) }).firstOrNull() ?: GENESIS
+                val prevs = ArrayList<ByteArray>(batch.size)
+                val hashes = ArrayList<ByteArray>(batch.size)
+                var prev = initial
+                for (p in batch) {
+                    prevs += prev
+                    prev = rowHash(prev, p.at, p.actor.type, p.actor.id?.toString(), p.actor.role, p.action, p.entity, p.entityId?.toString(), p.reason, p.ip, p.requestId, p.detailJson)
+                    hashes += prev
+                }
+                jdbc.batchUpdate(
+                    """INSERT INTO audit_log (at, actor_type, actor_id, actor_role, action, entity, entity_id, reason, ip, request_id, detail, prev_hash, row_hash)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::inet, ?, ?::jsonb, ?, ?)""",
+                    batch.indices.toList(), maxBatch,
+                ) { ps, i ->
+                    val p = batch[i]
+                    ps.setTimestamp(1, java.sql.Timestamp.from(p.at)); ps.setString(2, p.actor.type); ps.setObject(3, p.actor.id); ps.setString(4, p.actor.role)
+                    ps.setString(5, p.action); ps.setString(6, p.entity); ps.setObject(7, p.entityId); ps.setString(8, p.reason); ps.setString(9, p.ip)
+                    ps.setString(10, p.requestId); ps.setString(11, p.detailJson)
+                    ps.setBytes(12, prevs[i]); ps.setBytes(13, hashes[i])
+                }
+            }
+            batch.forEach { it.done.complete(Unit) }
+        } catch (e: Throwable) {
+            batch.forEach { it.done.completeExceptionally(e) }
         }
     }
 

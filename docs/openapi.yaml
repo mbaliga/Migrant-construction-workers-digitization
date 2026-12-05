@@ -2,55 +2,56 @@ openapi: 3.1.0
 info:
   title: BOCW Welfare Platform API
   description: "Backend for the worker app, field tech app and admin console. Errors\
-    \ are RFC 7807 problem+json."
+    \ are RFC 7807 `application/problem+json` (schema `Problem`). Authentication is\
+    \ a bearer JWT (ES256) from the `Auth:` endpoints; device-signed requests are\
+    \ described in docs/signing.md, offline sync in docs/sync.md. Schemes and amounts\
+    \ in responses marked placeholder are NOT verified."
   version: 0.1.0
 servers:
 - url: http://localhost:8080
   description: Local development
 tags:
+- name: Admin
+  description: Back-office operations that do not belong to one entity.
 - name: Analytics
   description: "De-identified semantic layer, AI query endpoint and audited exports.\
     \ Admin roles only (super_admin, state_admin, district_coordinator)."
+- name: "Auth: admin"
+  description: Back-office login. Production uses the external OIDC provider; the
+    password login exists in the dev profile only.
 - name: "Auth: session"
   description: "Token refresh (rotating, single use), logout and caller introspection."
-- name: Sync
-  description: "Offline sync for field techs: change feed and batch push of the offline\
-    \ write queue."
-- name: Enrollment
-  description: "Form XXVII enrollments with the board, office numbers, approval and\
-    \ the receipt SMS."
-- name: Field tech devices
-  description: "Device enrolment with a one-time admin-issued code, device revocation\
-    \ and signature-based tech login."
-- name: Consent
-  description: Consent per purpose; required before a worker can be active.
+- name: "Auth: worker"
+  description: Phone OTP login with a 4-digit PIN fallback. Workers must already exist
+    (created by field techs during enrollment).
 - name: Capture
   description: "Signed capture bundles: scans and voice notes uploaded to presigned\
     \ URLs, OCR/ASR results as reviewable field values."
+- name: Claims
+  description: "Claims against schemes: create, status machine, follow-ups, stale\
+    \ list. Region scoped by row-level security."
+- name: Consent
+  description: Consent per purpose; required before a worker can be active.
 - name: Dependants and nominees
   description: Item 5 (dependants) and item 6 (nominees) of Form XXVII.
 - name: Eligibility
   description: Scheme eligibility computed from rules stored as data; PLACEHOLDER
     amounts until the NGO verifies them.
-- name: Claims
-  description: "Claims against schemes: create, status machine, follow-ups, stale\
-    \ list. Region scoped by row-level security."
-- name: Sync
-  description: Conflict review for offline writes that met a newer server version.
-- name: "Auth: worker"
-  description: Phone OTP login with a 4-digit PIN fallback. Workers must already exist
-    (created by field techs during enrollment).
-- name: Workers
-  description: "Workers (Form XXVII applicants): create, read, patch, list, social\
-    \ category, soft delete."
-- name: Admin
-  description: Administrative worker operations.
-- name: "Auth: admin"
-  description: Back-office login. Production uses the external OIDC provider; the
-    password login exists in the dev profile only.
+- name: Enrollment
+  description: "Form XXVII enrollments with the board, office numbers, approval and\
+    \ the receipt SMS."
 - name: Field operations
   description: Device-signed shift check-in / check-out with geofence and integrity
     checks.
+- name: Field tech devices
+  description: "Device enrolment with a one-time admin-issued code, device revocation\
+    \ and signature-based tech login."
+- name: Sync
+  description: "Offline sync for field techs: change feed and batch push of the offline\
+    \ write queue."
+- name: Workers
+  description: "Workers (Form XXVII applicants): create, read, patch, list, social\
+    \ category, soft delete."
 paths:
   /v1/workers/{id}/nominees:
     get:
@@ -81,6 +82,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/NomineesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
     put:
@@ -123,6 +130,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/NomineesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
     post:
@@ -153,6 +166,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/NomineeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/bundles/{id}/worker:
@@ -184,6 +203,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/BundleSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/admin/scheme-rules/{id}:
@@ -214,6 +239,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/SchemeRuleView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
     delete:
@@ -238,6 +269,12 @@ paths:
       responses:
         "204":
           description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/workers:
@@ -310,6 +347,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/WorkerPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
     post:
@@ -340,6 +383,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/WorkerWriteResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/workers/{id}/nominees/validate:
@@ -370,6 +419,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/NomineeValidationResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/workers/{id}/enrollments:
@@ -394,6 +449,12 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/EnrollmentView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
     post:
@@ -424,6 +485,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/EnrollmentResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/workers/{id}/dependants:
@@ -457,6 +524,12 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/DependantView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
     post:
@@ -484,6 +557,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/DependantResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/workers/{id}/consents:
@@ -508,6 +587,12 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/ConsentView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
     post:
@@ -547,6 +632,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/ConsentView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/workers/{id}/consents/{consentId}/withdraw:
@@ -578,6 +669,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/WithdrawResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/workers/from-form:
@@ -626,6 +723,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/WorkerWriteResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/sync/push:
@@ -655,6 +758,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/PushResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/shifts/check-out:
@@ -683,6 +792,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/ShiftEventResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/shifts/check-in:
@@ -718,6 +833,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/ShiftEventResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/enrollments/{id}/receipt:
@@ -747,6 +868,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/ReceiptResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/devices/enroll:
@@ -772,6 +899,8 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/EnrollDeviceResponse"
+        default:
+          $ref: "#/components/responses/Error"
   /v1/claims:
     get:
       tags:
@@ -813,6 +942,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/ClaimPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
     post:
@@ -841,6 +976,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/ClaimView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/claims/{id}/followups:
@@ -872,6 +1013,12 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/FollowupView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
     post:
@@ -908,6 +1055,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/FollowupResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/bundles:
@@ -944,6 +1097,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/BundlePage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
     post:
@@ -980,6 +1139,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/BundleCreatedResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/bundles/{id}/uploads/complete:
@@ -1007,6 +1172,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/UploadsCompleteResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/auth/worker/pin/set:
@@ -1024,6 +1195,12 @@ paths:
       responses:
         "204":
           description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/auth/worker/pin/reset:
@@ -1043,6 +1220,8 @@ paths:
       responses:
         "204":
           description: No Content
+        default:
+          $ref: "#/components/responses/Error"
   /v1/auth/worker/pin/login:
     post:
       tags:
@@ -1065,6 +1244,8 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/AuthTokens"
+        default:
+          $ref: "#/components/responses/Error"
   /v1/auth/worker/otp/verify:
     post:
       tags:
@@ -1086,6 +1267,8 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/AuthTokens"
+        default:
+          $ref: "#/components/responses/Error"
   /v1/auth/worker/otp/request:
     post:
       tags:
@@ -1109,6 +1292,8 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/OtpAccepted"
+        default:
+          $ref: "#/components/responses/Error"
   /v1/auth/tech/login:
     post:
       tags:
@@ -1133,6 +1318,8 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/AuthTokens"
+        default:
+          $ref: "#/components/responses/Error"
   /v1/auth/tech/challenge:
     post:
       tags:
@@ -1154,6 +1341,8 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/TechChallengeResponse"
+        default:
+          $ref: "#/components/responses/Error"
   /v1/auth/refresh:
     post:
       tags:
@@ -1177,6 +1366,8 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/AuthTokens"
+        default:
+          $ref: "#/components/responses/Error"
   /v1/auth/logout:
     post:
       tags:
@@ -1192,6 +1383,12 @@ paths:
       responses:
         "204":
           description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/auth/admin/oidc:
@@ -1216,6 +1413,8 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/AuthTokens"
+        default:
+          $ref: "#/components/responses/Error"
   /v1/auth/admin/login:
     post:
       tags:
@@ -1236,6 +1435,8 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/AuthTokens"
+        default:
+          $ref: "#/components/responses/Error"
   /v1/admin/workers/{id}/erase:
     post:
       tags:
@@ -1266,6 +1467,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/EraseResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/admin/techs/{id}/enrollment-code:
@@ -1292,6 +1499,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/EnrollmentCodeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/admin/scheme-rules:
@@ -1316,6 +1529,12 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/SchemeRuleView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
     post:
@@ -1340,6 +1559,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/SchemeRuleView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/admin/devices/{id}/revoke:
@@ -1365,6 +1590,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/DeviceRevokedResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
     delete:
@@ -1386,6 +1617,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/DeviceRevokedResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/admin/conflicts/{id}/resolve:
@@ -1419,6 +1656,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/ResolveResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/admin/ask:
@@ -1452,6 +1695,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/AskResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/workers/{id}:
@@ -1485,6 +1734,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/WorkerDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
     delete:
@@ -1509,6 +1764,12 @@ paths:
       responses:
         "204":
           description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
     patch:
@@ -1551,6 +1812,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/WorkerWriteResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/workers/{id}/nominees/{nomineeId}:
@@ -1580,6 +1847,12 @@ paths:
       responses:
         "204":
           description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
     patch:
@@ -1622,6 +1895,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/NomineeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/workers/{id}/dependants/{dependantId}:
@@ -1651,6 +1930,12 @@ paths:
       responses:
         "204":
           description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
     patch:
@@ -1693,6 +1978,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/DependantResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/enrollments/{id}:
@@ -1715,6 +2006,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/EnrollmentView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
     patch:
@@ -1756,6 +2053,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/EnrollmentResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/claims/{id}:
@@ -1778,6 +2081,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/ClaimView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
     patch:
@@ -1816,6 +2125,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/ClaimView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/claims/{id}/status:
@@ -1857,6 +2172,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/ClaimView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/bundles/{id}/fields:
@@ -1889,6 +2210,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/FieldsPatchResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/workers/{id}/social-category:
@@ -1919,6 +2246,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/SocialCategoryResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/workers/{id}/schemes:
@@ -1961,6 +2294,12 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/SchemeChip"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/sync:
@@ -2000,6 +2339,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/SyncPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/shifts/current:
@@ -2016,6 +2361,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/ShiftDto"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/me/schemes:
@@ -2053,6 +2404,12 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/SchemeChip"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/claims/stale:
@@ -2093,6 +2450,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/StaleClaimPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/bundles/{id}:
@@ -2119,6 +2482,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/BundleDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/auth/me:
@@ -2134,6 +2503,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/MeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/admin/workers/{id}/eligibility:
@@ -2167,6 +2542,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/AdminEligibilityResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/admin/shifts:
@@ -2224,6 +2605,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/ShiftPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/admin/exports/enrollments.csv:
@@ -2264,6 +2651,12 @@ paths:
             text/csv:
               schema:
                 type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/admin/conflicts:
@@ -2308,6 +2701,12 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/ConflictPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/admin/conflicts/{id}:
@@ -2337,12 +2736,23 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/ConflictDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
   /v1/admin/audit/verify:
     get:
       tags:
-      - audit-controller
+      - Admin
+      summary: Verify the audit-log hash chain (super_admin)
+      description: "Recomputes every row hash in id order and checks the prev_hash\
+        \ links. `ok=false` names the first broken row. The verification itself is\
+        \ audited. Cost grows with the table: run it off-peak (see docs/TODO-PRODUCTION.md\
+        \ for partition-wise verification)."
       operationId: verify
       responses:
         "200":
@@ -2351,6 +2761,14 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/AuditVerifyResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/admin/analytics/catalog:
     get:
       tags:
@@ -2370,31 +2788,14 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/CatalogResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
-  /test-probe/worker-regions:
-    get:
-      tags:
-      - rls-probe-controller
-      operationId: regions
-      parameters:
-      - name: ids
-        in: query
-        required: true
-        schema:
-          type: array
-          items:
-            type: string
-            format: uuid
-      responses:
-        "200":
-          description: OK
-          content:
-            '*/*':
-              schema:
-                type: array
-                items:
-                  type: string
 components:
   schemas:
     NomineeRequest:
@@ -5244,8 +5645,77 @@ components:
       - relations
       - rules
       - schema
+    ProblemFieldError:
+      type: object
+      description: One invalid field. Never echoes the submitted value.
+      properties:
+        field:
+          type: string
+          example: worker.phone
+        code:
+          type: string
+          example: phone.format
+    Problem:
+      type: object
+      description: RFC 7807 problem details with this API's extensions.
+      properties:
+        type:
+          type: string
+          example: https://bocw.example/problems/validation_failed
+        title:
+          type: string
+          example: Unprocessable Entity
+        status:
+          example: 422
+        detail:
+          type: string
+          example: Request validation failed
+        code:
+          type: string
+          description: Stable machine-readable error code (see docs/api-overview.md)
+          example: validation_failed
+        request_id:
+          type: string
+          description: Correlates with server logs and the audit log; quote it in
+            support requests
+        errors:
+          type: array
+          description: "Present on 422: one entry per invalid field"
+          items:
+            $ref: "#/components/schemas/ProblemFieldError"
+  responses:
+    Unauthorized:
+      description: "Missing, expired or invalid bearer token (`unauthorized` / `invalid_token`)"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Forbidden:
+      description: "Authenticated but not allowed: wrong role, missing permission\
+        \ or outside the caller's regions"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Error:
+      description: "Any other error: 400 malformed request, 404 not found (also for\
+        \ rows hidden by region), 409 conflict or state error, 422 validation, 429\
+        \ throttled, 5xx server error"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    InternalError:
+      description: Unexpected server error (`internal_error`); the body never contains
+        stack traces or personal data
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
   securitySchemes:
     bearerAuth:
       type: http
+      description: "Access token from /v1/auth/worker/*, /v1/auth/tech/login or /v1/auth/admin/*;\
+        \ claims: sub, role, region_ids, perms, device_id."
       scheme: bearer
       bearerFormat: JWT

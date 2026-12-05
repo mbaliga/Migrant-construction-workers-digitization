@@ -1,41 +1,46 @@
-- ml-worker: package `ml_worker`, FastAPI + sync httpx + a poller thread (not asyncio) — engines (Pillow, vendor SDKs) are blocking; one job at a time per process, scale by replicas
-- ml-worker: OCR blank values (empty cells, unused dependant rows, office-use ids) are omitted from the result, and image zones (photo, signature) are skipped — nothing to write to field_value; crops are a later feature
-- ml-worker: checkbox fields return one field per group; booleans (item 12, is_migrant) emit "true"/"false", membership_term "1y"/"5y", multi-select (enclosures) a comma-joined list — maps 1:1 onto api columns
-- ml-worker: language detection is part of AsrEngine.transcribe (language_hint=None means detect); no separate detector interface — vendors detect and transcribe in one call
-- ml-worker: India guard is lexical only (allow-list: .in, AWS ap-south-1/2, Azure India regions, plus EXTRA_ALLOWED_ENDPOINT_HOSTS); IP literals need an explicit override; checked in each Bhashini adapter constructor so startup aborts (CLI exit 2)
-- ml-worker: failed-job `error` carries only vetted messages (JobError/ApiError) or the exception type name — arbitrary exception text can echo personal values
-- ml-worker: presigned object URLs are fetched without X-Service-Token; httpx logger is muted to WARNING because it logs full URLs
-- ml-worker: template keys with brackets (dependant[i].x, nominee[0].x) are expanded from table/zone specs; dependant table has 6 rows; extra keys beyond the brief: worker.ration_card_no, worker.aadhaar_no, worker.migration_details, worker.work_duration_*, enrollment.fee_paid_on/membership_term/documents_attached/signature_type/application_no/registration_no
-- ml-worker: /v1/process-once requires X-Service-Token and is disabled while ML_SERVICE_TOKEN is empty — it triggers real work and calls the api
+# Decisions
+
+One line per decision, grouped by module. Newest decisions are appended to their group.
+
+## Foundation and build
+
 - foundation: Spring Boot 3.5.16 + Kotlin 2.2.21 + springdoc 2.8.17, Testcontainers from the Boot BOM; versions pinned in `gradle/libs.versions.toml` — newest 3.x line available on Maven Central (Boot 4.x exists but the brief says 3.x)
 - foundation: Spring Data JDBC starter is used only for DataSource/JdbcClient/JdbcTemplate wiring; repositories are hand-written SQL, no JPA, no jOOQ codegen — per brief conventions
 - foundation: Flyway runs with its own owner credentials (`spring.flyway.*`) while `spring.datasource` is the restricted `bocw_app` role; bocw_app password reaches V1 through the Flyway placeholder `app_db_password` — keeps the secret out of SQL files
 - foundation: owner connections must not be superuser in production (superusers bypass RLS even with FORCE); local docker and Testcontainers use a superuser `bocw`, so RLS tests connect as bocw_app — only the app role is subject to policies
 - foundation: later migrations start at V9 (V1..V8 are foundation); every new table must `GRANT` to bocw_app explicitly if it needs DELETE or restricted access (default privileges already give SELECT/INSERT/UPDATE) and must add RLS if it holds region-scoped data
-- schema: added `system` as a sixth RLS role (background jobs, login lookups before identity is known, ml-worker ingestion); it sees all rows like super_admin but is never issued in a JWT
-- schema: RLS helpers live in schema `app` (role_name, region_ids, actor_id, user_id, is_privileged, region_visible); policies compare `region_id` with the already-expanded `app.region_ids` — the app must expand state-level region ids to descendants when it builds the context, to avoid a recursive query per row
-- schema: child tables (dependant, nominee, enrollment, claim, eligibility, consent) inherit visibility through `EXISTS (SELECT 1 FROM worker ...)`; document_scan/voice_note/field_value through capture_bundle — one source of truth for region scoping, parent RLS applies inside the subquery
-- schema: capture_bundle and shift carry a denormalised `region_id` (bundle: tech's region at capture; shift: site/tech region) because their worker/site link is optional; the worker role never sees capture evidence
-- schema: RLS also enabled on consent, change_log (read by region, insert by anyone since triggers write it) and conflict_review although the brief lists fewer tables — they derive from worker data
-- schema: Form XXVII columns follow architecture.md exactly; extras: worker.region_id, data_key table, capture_bundle.processing_status/manifest, document_scan page/template/ocr_status/ocr_raw_enc, voice_note asr_engine/asr_status/extracted_facts_enc, field_value value_en_enc/script/bbox/confirmed_at, shift check-in/out detail columns, scheme.amount_verified (false = PLACEHOLDER amount), eligibility.computed_at, job.bundle_id/dedupe_key/max_attempts, admin_user table
-- schema: PII from OCR/ASR never lands in jsonb: `ocr_raw`/`extracted_facts` hold only field keys, confidences and boxes, the full payload goes to `*_enc` columns — brief says the api encrypts ocr_raw; jsonb would otherwise store plaintext
-- schema: CHECK constraints on enumerations (status, trade list, membership_term '1y'/'5y', work_duration_unit, ifsc format, aadhaar_last4 digits); `relation` and `gender` stay free text because the doc lists examples only
-- schema: tables without the full common-column set (documented): audit_log and change_log (append-only), job and otp_challenge (transient), eligibility (recomputed), tech_daily_metrics (rollup, created_at/updated_at only); `version` is an integer incremented by the application, `updated_at` by trigger
-- schema: `data_key.wrapped_key` is nullable and a CHECK ties it to `destroyed_at`: crypto-shredding nulls the key material and stamps destroyed_at; partial unique index allows one live key per (owner_type, owner_id, purpose)
-- schema: audit_log is partitioned monthly by `at` (PK (id, at)), partitions pre-created 2026-01..2028-12 plus a DEFAULT partition; `audit_log_ensure_partition(date)` creates more and revokes UPDATE/DELETE from bocw_app — a scheduled job must call it monthly (see TODO)
-- schema: audit_log immutability is enforced three ways: REVOKE UPDATE/DELETE/TRUNCATE from bocw_app, BEFORE UPDATE/DELETE row trigger and BEFORE TRUNCATE statement trigger raising for everyone including the owner
-- schema: audit hash chain is computed by AuditService (row_hash = sha256(prev_hash || canonical fields)) under an advisory lock, not in a DB trigger — keeps the canonical form in one place that the verifier also uses
-- schema: change_log is fed by AFTER INSERT/UPDATE triggers on worker, dependant, nominee, enrollment, consent, claim (soft delete = update); `cursor` is an identity column and each row stores `txid`; sync readers must only serve rows with txid < pg_snapshot_xmin(pg_current_snapshot()) so slow commits are not skipped
-- schema: `analytics` schema is a stub plus NOLOGIN role `bocw_analyst` (granted to bocw_app for SET LOCAL ROLE); views must be security_invoker and expose no personal data — finished in the analytics milestone
-- schema: `otp_challenge` stores the phone blind index and a hash of the code, never the phone number; `worker_pin` stores only a slow salted hash; admin_user.region_ids is a uuid[] because admin region sets are small
+- openapi: `./gradlew :api:exportOpenApi` runs `OpenApiExportTest` against Testcontainers and writes docs/openapi.yaml; the OpenAPI server URL is fixed to http://localhost:8080 so the export is deterministic
+- build: shared-model has only kotlin-stdlib in main (JUnit/kotlin-test for tests only); api `bootJar` is renamed bocw-api.jar for the Dockerfile
+- tests: `bocw.jobs.runner-enabled=false` for all Spring contexts in tests — cached contexts outlive their class and their pollers recovered/claimed jobs of other tests in the shared database (flaky Job tests)
+- versions: `If-Match` (`"3"`, `W/"3"`, `3`) or body `version`, both given and different is 400 `version_mismatch`, none is 422 `version.required` — one `IfMatch.resolve` for worker, dependant, nominee, enrollment and claim
+- versions: a stale write is recorded by `ConflictService.guard` in a NEW (system-context) transaction after the write rolled back, so the review row survives and a worker patching their own record can also create one; the 409 carries `current_version` and `conflict_id`
+- versions: the nominee replace-all PUT is versioned by the nominee-set version (sum of `version` over all the worker's nominee rows incl. soft deleted — strictly increasing) returned by GET nominees; it is required on PUT (existing tests updated)
+- push: `op_id` must be UUIDv7; `sync_op` row is inserted before the work and updated after, repeats answer `duplicate` with the original result (conflict, rejected too — corrected content needs a new op_id); max 200 ops per call; pending rows are taken over after 5 minutes
+
+## Common, logging, jobs, S3
+
 - common: ProblemDetail handling is our own `GlobalExceptionHandler` (Spring's built-in problem details disabled) so every error carries `code` and `request_id`; unhandled exceptions log only the class name because exception messages can echo personal values
 - common: `SecurityConfig` exposes a `SecurityContributor` extension point for the identity module's JWT filter; until it exists everything except /docs, /v3/api-docs*, /actuator/health and /v1/auth/** answers 401 problem+json
 - common: `RlsTransactions.run(ctx)` / `runAsCurrent` is the single hook that opens the transaction and sets app.role/region_ids/actor_id/user_id with `set_config(..., true)`; the context is transaction-local so pooled connections never leak it
 - common: logs are JSON via logstash-logback-encoder with `request_id` from MDC; the log scrubber is not part of this foundation milestone
-- openapi: `./gradlew :api:exportOpenApi` runs `OpenApiExportTest` against Testcontainers and writes docs/openapi.yaml; the OpenAPI server URL is fixed to http://localhost:8080 so the export is deterministic
-- build: shared-model has only kotlin-stdlib in main (JUnit/kotlin-test for tests only); api `bootJar` is renamed bocw-api.jar for the Dockerfile
+- logging: scrubbing lives in a logstash `JsonGeneratorDecorator` so it covers message, MDC, structured args and stack traces in one place; field names with sensitive tokens are masked whole
+- logging: sensitive key matching is token-based (snake/camel/dash) with a small safe-list (`logger_name`, `hostname`, ...); it over-masks rather than under-masks
+- logging: digit-run and Aadhaar patterns skip digits touching letters or hyphens so UUIDs and ids stay readable; blobs are runs of >= 64 base64/url-safe chars
+- logging: `AccessLogFilter` logs method, path, status, duration only — no query string, headers or body
+- common: RlsContext/RlsTransactions already existed from the foundation; M2 adds `RlsContextTest` (principal mapping, fail-closed `runAsCurrent`, real RLS steering) instead of re-implementing it
+- jobs: `JobQueue` claims with one `UPDATE ... WHERE id IN (SELECT ... FOR UPDATE SKIP LOCKED) RETURNING`; `attempts` increments on claim, so `attempt` 1 is the first run — a single statement is atomic without an explicit transaction and concurrent claimers never block each other
+- jobs: failure backoff is `base * 2^(attempt-1)` capped (defaults 30 s / 1 h), computed in SQL from the stored attempts, no jitter (deterministic and testable; add jitter if herds appear); out of attempts = status `dead` (the schema's `failed` status is unused)
+- jobs: lease expiry is recovered inside every `claim` and by the runner's poll (expired `running` -> `queued`, or `dead` when out of attempts); dead ocr/asr jobs notify `DeadJobListener`s so the bundle goes to `needs_review`
+- jobs: `JobRunner` only claims kinds that have a registered `JobHandler` (none yet), so ocr/asr rows are never touched by the in-process poller; handlers run on virtual threads bounded by `bocw.jobs.max-concurrency`; a handler exception stores only the exception type unless it is a `JobFailure` (message vetted)
+- jobs: `enqueue` with a `dedupe_key` is `ON CONFLICT DO NOTHING` on the partial unique index and returns the live job's id; once the job is done a new one may be created, so callers that must be exactly-once also gate on their own state change (uploads/complete moves the file row first)
+- S3: presigned PUT signs content-type, content-length, `x-amz-checksum-sha256` (S3 verifies the body) and `x-amz-meta-sha256` (readable fallback on HEAD); the PUT URL host is `bocw.storage.public-endpoint` (what phones reach) while GET URLs for the ml-worker and HEAD use the internal endpoint
+- S3: `FakeS3Storage` lives in main (not test) so the seed script and other modules' tests can reuse it; it is never a bean outside tests; the MinIO Testcontainers test skips with a log line when the image cannot be pulled (it could not here, so real MinIO acceptance of the signed checksum header is unverified)
+- S3: the api copies `ml-worker/templates/*.yaml` onto its classpath at build time (Gradle `processResources`, Dockerfile copies the folder) and reads only keys and script hints from it, so the template stays the single source of truth for `script_hints` and `doc_type -> page`
+- internal: `/internal/**` is authenticated by `X-Service-Token` only (SHA-256 both sides then `MessageDigest.isEqual`); `ServiceTokenFilter` drops any user authentication for those paths so user JWTs of every role get 401, and the service token authorises nothing outside `/internal/`; the app refuses to start under profile `prod` with the dev default token
+- internal: result ingestion runs as the `system` RLS context and audits as the SYSTEM actor (`bundle.ocr_result`, `bundle.asr_result`, `bundle.job_dead`); `claim` returns `[]` when idle and `result` answers 204
 
 ## shared-model
+
 - shared-model: Gradle module stays on the Kotlin JVM plugin but is KMP-ready — main uses only common stdlib APIs (no java.*, System, String.format, threads), enforced by `NoJvmDependenciesGuardTest` and the `verifyNoExtraDependencies` task (runtime classpath may hold only kotlin-stdlib + its annotations jar, wired into `check` and `test`); to go KMP swap the plugin, add jvm()/androidTarget(), move src/main/kotlin to src/commonMain/kotlin and src/test/kotlin to src/commonTest/kotlin
 - shared-model: own tiny `org.bocw.shared.date.LocalDate` (epoch-day math, ISO and dd/MM/yyyy parsing, java.time-style Feb-29 clamping) instead of kotlinx-datetime — zero extra dependencies; the api converts to java.time.LocalDate at the edge and registers a Jackson (de)serializer for ISO strings
 - shared-model: Feb 29 + N years = Feb 28 in non-leap years (java.time plusYears convention); a Feb 29 birthday is reached on Mar 1 in non-leap years when computing age
@@ -58,7 +63,8 @@
 - shared-model: `FormXXVIIMapper.toForm` rebuilds a canonical form from drafts for round-trip tests and for pre-filling the tech app
 - shared-model: DTOs are limited to FieldErrorDto/ProblemDto/TokenResponse/OTP requests/SchemeEligibilityDto/ReceiptResponse/ValidationResponse, annotation-free; serialisation is the api's or apps' concern
 
-## crypto / audit / logging (milestone 2)
+## Crypto and audit
+
 - crypto: blind-index HMAC key is a dedicated key from env/KeyService (`BOCW_BLIND_INDEX_KEY`), NOT a worker data key — a phone/ration-card lookup must work before the worker row (and its data key) exists, and one global key keeps `_bidx` UNIQUE/equality joins possible across workers
 - crypto: each blind index type is domain-separated by a label inside the HMAC input (`phone`, `name`, `ration_card`, `aadhaar`) so equal strings in different columns never collide
 - crypto: master key env var is `BOCW_MASTER_KEY` (brief); the foundation's `CRYPTO_MASTER_KEY`/`CRYPTO_BLIND_INDEX_KEY` remain accepted as fallbacks so docker-compose and `.env.example` keep working
@@ -75,13 +81,29 @@
 - audit: `@Audited` is a Spring AOP aspect (adds spring-boot-starter-aop) that records BEFORE the method runs, since an attempted disclosure should be logged even if the method then fails
 - audit: `GET /v1/admin/audit/verify` checks `AuthenticatedPrincipal.role == SUPER_ADMIN` in the controller (identity's JWT filter is not built yet) and audits its own invocation
 - audit: tamper tests use `session_replication_role = replica` as superuser to get past the immutability triggers; in production no application role has that privilege
-- logging: scrubbing lives in a logstash `JsonGeneratorDecorator` so it covers message, MDC, structured args and stack traces in one place; field names with sensitive tokens are masked whole
-- logging: sensitive key matching is token-based (snake/camel/dash) with a small safe-list (`logger_name`, `hostname`, ...); it over-masks rather than under-masks
-- logging: digit-run and Aadhaar patterns skip digits touching letters or hyphens so UUIDs and ids stay readable; blobs are runs of >= 64 base64/url-safe chars
-- logging: `AccessLogFilter` logs method, path, status, duration only — no query string, headers or body
-- common: RlsContext/RlsTransactions already existed from the foundation; M2 adds `RlsContextTest` (principal mapping, fail-closed `runAsCurrent`, real RLS steering) instead of re-implementing it
+- audit: group commit (leader/follower batching, `bocw.audit.max-batch`, default 200) removes one-fsync-per-request on the global chain lock; durability before return and chain order are unchanged
 
-## identity (milestone 3)
+## Schema
+
+- schema: added `system` as a sixth RLS role (background jobs, login lookups before identity is known, ml-worker ingestion); it sees all rows like super_admin but is never issued in a JWT
+- schema: RLS helpers live in schema `app` (role_name, region_ids, actor_id, user_id, is_privileged, region_visible); policies compare `region_id` with the already-expanded `app.region_ids` — the app must expand state-level region ids to descendants when it builds the context, to avoid a recursive query per row
+- schema: child tables (dependant, nominee, enrollment, claim, eligibility, consent) inherit visibility through `EXISTS (SELECT 1 FROM worker ...)`; document_scan/voice_note/field_value through capture_bundle — one source of truth for region scoping, parent RLS applies inside the subquery
+- schema: capture_bundle and shift carry a denormalised `region_id` (bundle: tech's region at capture; shift: site/tech region) because their worker/site link is optional; the worker role never sees capture evidence
+- schema: RLS also enabled on consent, change_log (read by region, insert by anyone since triggers write it) and conflict_review although the brief lists fewer tables — they derive from worker data
+- schema: Form XXVII columns follow architecture.md exactly; extras: worker.region_id, data_key table, capture_bundle.processing_status/manifest, document_scan page/template/ocr_status/ocr_raw_enc, voice_note asr_engine/asr_status/extracted_facts_enc, field_value value_en_enc/script/bbox/confirmed_at, shift check-in/out detail columns, scheme.amount_verified (false = PLACEHOLDER amount), eligibility.computed_at, job.bundle_id/dedupe_key/max_attempts, admin_user table
+- schema: PII from OCR/ASR never lands in jsonb: `ocr_raw`/`extracted_facts` hold only field keys, confidences and boxes, the full payload goes to `*_enc` columns — brief says the api encrypts ocr_raw; jsonb would otherwise store plaintext
+- schema: CHECK constraints on enumerations (status, trade list, membership_term '1y'/'5y', work_duration_unit, ifsc format, aadhaar_last4 digits); `relation` and `gender` stay free text because the doc lists examples only
+- schema: tables without the full common-column set (documented): audit_log and change_log (append-only), job and otp_challenge (transient), eligibility (recomputed), tech_daily_metrics (rollup, created_at/updated_at only); `version` is an integer incremented by the application, `updated_at` by trigger
+- schema: `data_key.wrapped_key` is nullable and a CHECK ties it to `destroyed_at`: crypto-shredding nulls the key material and stamps destroyed_at; partial unique index allows one live key per (owner_type, owner_id, purpose)
+- schema: audit_log is partitioned monthly by `at` (PK (id, at)), partitions pre-created 2026-01..2028-12 plus a DEFAULT partition; `audit_log_ensure_partition(date)` creates more and revokes UPDATE/DELETE from bocw_app — a scheduled job must call it monthly (see TODO)
+- schema: audit_log immutability is enforced three ways: REVOKE UPDATE/DELETE/TRUNCATE from bocw_app, BEFORE UPDATE/DELETE row trigger and BEFORE TRUNCATE statement trigger raising for everyone including the owner
+- schema: audit hash chain is computed by AuditService (row_hash = sha256(prev_hash || canonical fields)) under an advisory lock, not in a DB trigger — keeps the canonical form in one place that the verifier also uses
+- schema: change_log is fed by AFTER INSERT/UPDATE triggers on worker, dependant, nominee, enrollment, consent, claim (soft delete = update); `cursor` is an identity column and each row stores `txid`; sync readers must only serve rows with txid < pg_snapshot_xmin(pg_current_snapshot()) so slow commits are not skipped
+- schema: `analytics` schema is a stub plus NOLOGIN role `bocw_analyst` (granted to bocw_app for SET LOCAL ROLE); views must be security_invoker and expose no personal data — finished in the analytics milestone
+- schema: `otp_challenge` stores the phone blind index and a hash of the code, never the phone number; `worker_pin` stores only a slow salted hash; admin_user.region_ids is a uuid[] because admin region sets are small
+
+## Identity
+
 - identity: access tokens are ES256 JWTs (Nimbus, algorithm pinned, `none`/HS256 rejected) from `BOCW_JWT_PRIVATE_KEY_PEM` (PKCS#8); blank = ephemeral key with a WARN, refused under profile `prod`; the public key is derived from the private scalar so only one secret is configured — brief asks for asymmetric signing; the foundation's HS256 `JWT_SECRET` is removed
 - identity: access TTL 15 min; refresh tokens are opaque 256-bit values stored as SHA-256, single use with rotation per family; replaying a rotated token revokes the whole family — short-lived bearer plus revocable sessions without a token blacklist
 - identity: refresh re-reads role/regions/perms/device state from the DB, so disabled admins, exited techs and revoked devices cannot refresh; refresh TTL 30 d worker / 7 d tech / 12 h admin
@@ -108,30 +130,28 @@
 - identity: `AadhaarAuthProvider` (requestFaceAuth/verify -> success, token, last4) + `MockAadhaarAuthProvider` with unit tests only; `POST /v1/workers/{id}/aadhaar/verify` is NOT exposed — it needs the consent check, encrypted ref storage and audit of the enrollment module, so it belongs there
 - identity: login, PIN set/reset, device enrolment/revocation and enrolment-code issue are written to the audit log; failed attempts are not (they would let anyone flood the global audit chain)
 - identity: V9 adds `refresh_token`, `tech_enrollment_code`, `device_login_challenge` (ephemeral/credential tables: exception to the common columns)
-- fieldops: canonical JSON lives in shared-model (`org.bocw.shared.canonical.CanonicalJson`, pure stdlib) so Android reuses it; numbers are normalised plain decimals instead of RFC 8785 ES6 doubles — no floating point on either side, documented in docs/signing.md with vectors
-- fieldops: the request body is read as raw text and parsed with the shared parser (duplicate keys rejected), then only the `payload` subtree is canonicalised and verified — the server never trusts a re-serialisation by Jackson
-- fieldops: unknown payload fields are rejected (422) — an unsigned-by-intent extra field could otherwise ride along; optional `event` field binds a signature to one endpoint
-- fieldops: flagged events (clock_skew, impossible_travel, mock_location, out_of_geofence) are accepted and flagged, only identity/signature/state failures reject — a tech with a bad GPS or clock must still be able to record attendance; admins review flags
-- fieldops: an identical signed event re-sent to the same endpoint is an idempotent success (200, `replayed=true`), anything else reusing a (device_id, nonce) or (device_id, device_timestamp) is 409 `replay_detected` — offline apps retry after lost responses
-- fieldops: bad signature is 401 `invalid_signature`; wrong tech / revoked / foreign device / unassigned site are 403 — the caller is authenticated but not allowed
-- fieldops: new migration V10 adds append-only `shift_event` (replay uniqueness, previous-event lookup, RLS by region) and a partial unique index allowing one open shift per tech (closes the double check-in race)
-- fieldops: geofence = ST_Covers OR ST_DWithin(min(accuracy,100 m)) on geography; null (not flagged) when the site has no polygon — an unfenced site cannot be judged
-- fieldops: impossible_travel subtracts both accuracy radii from the distance and floors elapsed time at 60 s, first event never flagged — avoids false positives from GPS jitter and ~0 s deltas
-- fieldops: previous event for travel is the latest accepted event with device time <= this one — out-of-order offline uploads are compared chronologically, not by arrival
-- fieldops: the site must be in the tech's assigned_region_id (403 `site_not_assigned`), check-out must use the shift's site and a device time not before check-in (422)
-- fieldops: `shift.check_in_at/check_out_at` hold server receipt time, `*_device_at` the signed device clock (never trust the phone clock alone, per architecture)
-- fieldops: GET /v1/shifts/current answers 404 `no_open_shift` when not checked in; GET /v1/admin/shifts is limit/offset paged (max 200), filtered on server check-in time, region scoping only via RLS, every call audited as `shift.list`
-- fieldops: successful events and every rejected attempt are audit logged (ids and reason codes only, no coordinates)
+- identity: verified JWTs are cached 5 minutes (max 20k, never past exp+skew, failures not cached) to avoid an ES256 verify per request; consequence: access-token revocation is not immediate
 
-## capture, jobs, S3 (milestone 5)
-- jobs: `JobQueue` claims with one `UPDATE ... WHERE id IN (SELECT ... FOR UPDATE SKIP LOCKED) RETURNING`; `attempts` increments on claim, so `attempt` 1 is the first run — a single statement is atomic without an explicit transaction and concurrent claimers never block each other
-- jobs: failure backoff is `base * 2^(attempt-1)` capped (defaults 30 s / 1 h), computed in SQL from the stored attempts, no jitter (deterministic and testable; add jitter if herds appear); out of attempts = status `dead` (the schema's `failed` status is unused)
-- jobs: lease expiry is recovered inside every `claim` and by the runner's poll (expired `running` -> `queued`, or `dead` when out of attempts); dead ocr/asr jobs notify `DeadJobListener`s so the bundle goes to `needs_review`
-- jobs: `JobRunner` only claims kinds that have a registered `JobHandler` (none yet), so ocr/asr rows are never touched by the in-process poller; handlers run on virtual threads bounded by `bocw.jobs.max-concurrency`; a handler exception stores only the exception type unless it is a `JobFailure` (message vetted)
-- jobs: `enqueue` with a `dedupe_key` is `ON CONFLICT DO NOTHING` on the partial unique index and returns the live job's id; once the job is done a new one may be created, so callers that must be exactly-once also gate on their own state change (uploads/complete moves the file row first)
-- S3: presigned PUT signs content-type, content-length, `x-amz-checksum-sha256` (S3 verifies the body) and `x-amz-meta-sha256` (readable fallback on HEAD); the PUT URL host is `bocw.storage.public-endpoint` (what phones reach) while GET URLs for the ml-worker and HEAD use the internal endpoint
-- S3: `FakeS3Storage` lives in main (not test) so the seed script and other modules' tests can reuse it; it is never a bean outside tests; the MinIO Testcontainers test skips with a log line when the image cannot be pulled (it could not here, so real MinIO acceptance of the signed checksum header is unverified)
-- S3: the api copies `ml-worker/templates/*.yaml` onto its classpath at build time (Gradle `processResources`, Dockerfile copies the folder) and reads only keys and script hints from it, so the template stays the single source of truth for `script_hints` and `doc_type -> page`
+## Enrollment
+
+- enrollment: migration is V30 (next free number) — it adds consent `given_by`/`dependant_id`, the activation trigger and `enrollment_receipt`
+- enrollment: guardian consent for a dependant under 18 is stored with `given_by = guardian_for_minor` + `dependant_id` — it is explicit and never counts towards the worker's own activation consents
+- enrollment: activation (status `active`) needs the worker's own `enrollment` + `benefit_tracking` consents, enforced in the API (422 `consent_required`) and by a DB trigger (23514) — no code path can bypass it; a constraint trigger guards withdrawals
+- enrollment: withdrawing `benefit_tracking` moves an active worker back to `draft` and queues an eligibility recompute — no tracking without consent; a new consent re-activates
+- enrollment: the `enrollment` consent cannot be withdrawn (409 `withdrawal_not_supported`) — it is the legal basis of the record; the worker asks for erasure instead; `research` withdrawal has no further effect
+- enrollment: admin reads of PII are masked unless `reason` is given, which is audited (`view_pii`) — least privilege by default; lists show masked names and are themselves audited
+- enrollment: dedupe — exact phone is 409 `duplicate_phone` (with `existing_worker_id` only for rows the caller can see), ration card and name+dob are non-blocking warnings — phone is the login identity, the others are often shared or mistyped
+- enrollment: soft delete (with reason) frees `phone_bidx` so the number can be re-registered; erase nulls the blind indexes and clear identifiers and destroys the worker's keys (crypto-shred)
+- enrollment: the eligibility outbox event goes through `JobQueue` with dedupe key `eligibility:<worker_id>` in the same transaction — an event that is already queued coalesces; the consumer must recompute from DB state
+- enrollment: worker status transitions are draft→active|deceased, active→lapsed|deceased, lapsed→active|deceased; lapsing an approved enrollment also lapses the worker
+- enrollment: approval needs an office registration number and sets enrolled_on, valid_until and renewal_due_on from the term (1y/5y) — dates are computed on the server in IST
+- enrollment: submit requires nominee shares to total exactly 100 — a partial split must not reach the board
+- enrollment: Form XXVII JSON uses a dedicated snake_case mapper with `Coded` enums by code and ISO dates — stable wire format independent of the Spring mapper
+- enrollment: a worker may self-edit only a whitelist of fields (contact, address, language, photo) — identity and status fields stay with staff
+- enrollment: receipt SMS is replay-safe for 10 minutes (same reference not resent), limited to 5 per enrollment per day (429 `receipt_rate_limited`), templates in en/te/hi with fallback to en; wording is PLACEHOLDER pending sign-off; the phone is never logged or audited
+
+## Capture
+
 - capture: `payload_hash` covers the whole request body minus `payload_hash`/`signature` (not only the manifest array), so capture time, GPS, shift and worker are signed too; the signature is over the raw 32 digest bytes; documented in docs/signing.md
 - capture: bad hash or signature is 422 (brief) while a reused id with another hash is 409; an identical retry is 200 and returns fresh presigned URLs for the files still missing, so a lost response never strands a bundle
 - capture: unknown JSON properties are rejected (422) and a bundle with no scan, voice note or field is refused (`empty_bundle`); limits (20 scans, 10 voice notes, 200 fields, 15 MB / 25 MB per file) are configurable under `bocw.capture`
@@ -148,24 +168,9 @@
 - capture: a token bound to a revoked device is already rejected at the JWT filter (401), so `device_revoked` can only occur for a device revoked between token check and upload
 - capture: results of a re-delivered job rewrite the same `field_value` rows (OCR rows a human already confirmed are kept); a result for a job that was re-queued after lease expiry is accepted and closes it
 - capture: unreadable (crypto-shredded) values come back as `value: null, erased: true` instead of failing the whole read
-- internal: `/internal/**` is authenticated by `X-Service-Token` only (SHA-256 both sides then `MessageDigest.isEqual`); `ServiceTokenFilter` drops any user authentication for those paths so user JWTs of every role get 401, and the service token authorises nothing outside `/internal/`; the app refuses to start under profile `prod` with the dev default token
-- internal: result ingestion runs as the `system` RLS context and audits as the SYSTEM actor (`bundle.ocr_result`, `bundle.asr_result`, `bundle.job_dead`); `claim` returns `[]` when idle and `result` answers 204
-- enrollment: migration is V30 (next free number) — it adds consent `given_by`/`dependant_id`, the activation trigger and `enrollment_receipt`
-- enrollment: guardian consent for a dependant under 18 is stored with `given_by = guardian_for_minor` + `dependant_id` — it is explicit and never counts towards the worker's own activation consents
-- enrollment: activation (status `active`) needs the worker's own `enrollment` + `benefit_tracking` consents, enforced in the API (422 `consent_required`) and by a DB trigger (23514) — no code path can bypass it; a constraint trigger guards withdrawals
-- enrollment: withdrawing `benefit_tracking` moves an active worker back to `draft` and queues an eligibility recompute — no tracking without consent; a new consent re-activates
-- enrollment: the `enrollment` consent cannot be withdrawn (409 `withdrawal_not_supported`) — it is the legal basis of the record; the worker asks for erasure instead; `research` withdrawal has no further effect
-- enrollment: admin reads of PII are masked unless `reason` is given, which is audited (`view_pii`) — least privilege by default; lists show masked names and are themselves audited
-- enrollment: dedupe — exact phone is 409 `duplicate_phone` (with `existing_worker_id` only for rows the caller can see), ration card and name+dob are non-blocking warnings — phone is the login identity, the others are often shared or mistyped
-- enrollment: soft delete (with reason) frees `phone_bidx` so the number can be re-registered; erase nulls the blind indexes and clear identifiers and destroys the worker's keys (crypto-shred)
-- enrollment: the eligibility outbox event goes through `JobQueue` with dedupe key `eligibility:<worker_id>` in the same transaction — an event that is already queued coalesces; the consumer must recompute from DB state
-- enrollment: worker status transitions are draft→active|deceased, active→lapsed|deceased, lapsed→active|deceased; lapsing an approved enrollment also lapses the worker
-- enrollment: approval needs an office registration number and sets enrolled_on, valid_until and renewal_due_on from the term (1y/5y) — dates are computed on the server in IST
-- enrollment: submit requires nominee shares to total exactly 100 — a partial split must not reach the board
-- enrollment: Form XXVII JSON uses a dedicated snake_case mapper with `Coded` enums by code and ISO dates — stable wire format independent of the Spring mapper
-- enrollment: a worker may self-edit only a whitelist of fields (contact, address, language, photo) — identity and status fields stay with staff
-- enrollment: receipt SMS is replay-safe for 10 minutes (same reference not resent), limited to 5 per enrollment per day (429 `receipt_rate_limited`), templates in en/te/hi with fallback to en; wording is PLACEHOLDER pending sign-off; the phone is never logged or audited
-- tests: `bocw.jobs.runner-enabled=false` for all Spring contexts in tests — cached contexts outlive their class and their pollers recovered/claimed jobs of other tests in the shared database (flaky Job tests)
+
+## Eligibility
+
 - eligibility: pure `EligibilityEngine` (no DB, no clock, `asOf` passed in) + `EligibilityRecomputeService` for IO; engine unit-tested on every boundary — keeps the rules testable and the as-of admin query identical to the stored rows
 - eligibility: waiting period counts days from `enrolled_on` (`unlocks_on = enrolled_on + waiting_days`, day 365 active) — matches "365 days" in the rules table; 365 is only labelled "1 year" in the reason text
 - eligibility: membership is decided by `enrolled_on <= date <= valid_until` on approved/lapsed enrollments, not by the stored status — "as of the accident date" must still see a registration that has lapsed since
@@ -190,24 +195,43 @@
 - eligibility: notification de-duplication through `eligibility_notice (worker, kind, ref_id, ref_date)`; "scheme unlocked" only for unlock dates within the last 3 days (catch-up after a missed night, no flood for back-filled data); "renewal due" once per registration when `renewal_due_on <= today <= valid_until`
 - eligibility: notification SMS carry only the scheme name or a date (en/te/hi, fallback en), wording PLACEHOLDER; one handler serves kind `notification` — another module adding a handler for the same kind must dispatch by payload `type`
 - eligibility: unknown notification type fails without retry (JobFailure retryable=false) — cannot loop
+
+## Field operations and sync
+
+- fieldops: canonical JSON lives in shared-model (`org.bocw.shared.canonical.CanonicalJson`, pure stdlib) so Android reuses it; numbers are normalised plain decimals instead of RFC 8785 ES6 doubles — no floating point on either side, documented in docs/signing.md with vectors
+- fieldops: the request body is read as raw text and parsed with the shared parser (duplicate keys rejected), then only the `payload` subtree is canonicalised and verified — the server never trusts a re-serialisation by Jackson
+- fieldops: unknown payload fields are rejected (422) — an unsigned-by-intent extra field could otherwise ride along; optional `event` field binds a signature to one endpoint
+- fieldops: flagged events (clock_skew, impossible_travel, mock_location, out_of_geofence) are accepted and flagged, only identity/signature/state failures reject — a tech with a bad GPS or clock must still be able to record attendance; admins review flags
+- fieldops: an identical signed event re-sent to the same endpoint is an idempotent success (200, `replayed=true`), anything else reusing a (device_id, nonce) or (device_id, device_timestamp) is 409 `replay_detected` — offline apps retry after lost responses
+- fieldops: bad signature is 401 `invalid_signature`; wrong tech / revoked / foreign device / unassigned site are 403 — the caller is authenticated but not allowed
+- fieldops: new migration V10 adds append-only `shift_event` (replay uniqueness, previous-event lookup, RLS by region) and a partial unique index allowing one open shift per tech (closes the double check-in race)
+- fieldops: geofence = ST_Covers OR ST_DWithin(min(accuracy,100 m)) on geography; null (not flagged) when the site has no polygon — an unfenced site cannot be judged
+- fieldops: impossible_travel subtracts both accuracy radii from the distance and floors elapsed time at 60 s, first event never flagged — avoids false positives from GPS jitter and ~0 s deltas
+- fieldops: previous event for travel is the latest accepted event with device time <= this one — out-of-order offline uploads are compared chronologically, not by arrival
+- fieldops: the site must be in the tech's assigned_region_id (403 `site_not_assigned`), check-out must use the shift's site and a device time not before check-in (422)
+- fieldops: `shift.check_in_at/check_out_at` hold server receipt time, `*_device_at` the signed device clock (never trust the phone clock alone, per architecture)
+- fieldops: GET /v1/shifts/current answers 404 `no_open_shift` when not checked in; GET /v1/admin/shifts is limit/offset paged (max 200), filtered on server check-in time, region scoping only via RLS, every call audited as `shift.list`
+- fieldops: successful events and every rejected attempt are audit logged (ids and reason codes only, no coordinates)
 - sync: cursor = `(txid, change_log.cursor)` ordered, served only below `pg_snapshot_xmin(pg_current_snapshot())` — a cursor-only (identity) scheme skips rows of transactions that commit late, and even txid-only ordering fails when a txid is taken first and the row written last; documented in docs/sync.md and proven by tests with real open transactions
 - sync: log rows are compacted at read time (a row is skipped when a later visible row exists for the entity) and payloads come from the current row — one row per entity per sync, tombstones for soft delete/erasure, no payload stored in change_log
 - sync: V55 adds triggers for site, scheme, scheme_rule (+ backfill) and lets all non-worker roles read region-less change_log rows — reference data and site assignments are part of the snapshot; consent changes stay in the log but are not served
 - sync: tech payload carries names and phones (needed on site) but no dob, addresses, ration card, bank data, social category or Aadhaar beyond last4 — PII minimisation, fuller records are fetched online on demand; each page writes a `sync.pull` audit entry with counts only
 - sync: initial sync (no `since`) is the same feed from the start with compaction, flagged `initial: true` — one code path, a snapshot without a second query path
 - sync: pull and push are field_tech only; admins use the REST endpoints and the conflict queue
-- versions: `If-Match` (`"3"`, `W/"3"`, `3`) or body `version`, both given and different is 400 `version_mismatch`, none is 422 `version.required` — one `IfMatch.resolve` for worker, dependant, nominee, enrollment and claim
-- versions: a stale write is recorded by `ConflictService.guard` in a NEW (system-context) transaction after the write rolled back, so the review row survives and a worker patching their own record can also create one; the 409 carries `current_version` and `conflict_id`
-- versions: the nominee replace-all PUT is versioned by the nominee-set version (sum of `version` over all the worker's nominee rows incl. soft deleted — strictly increasing) returned by GET nominees; it is required on PUT (existing tests updated)
 - conflicts: V55 narrows `conflict_review.status` to `open|resolved` (+ `resolution`), adds worker_id/submitted_by/patch_fields/op_id; the proposed patch is encrypted under the worker key, lists show field names only, the value needs `reason` + `view_pii`
 - conflicts: `apply_client`/`merge` apply through the entity services at the CURRENT version inside one transaction with the status change (a 422/409 leaves the item open); state/district admins apply as a region-scoped writer because the worker/dependant/nominee services accept techs and super_admin only — the admin stays the actor of `conflict.resolve`
-- push: `op_id` must be UUIDv7; `sync_op` row is inserted before the work and updated after, repeats answer `duplicate` with the original result (conflict, rejected too — corrected content needs a new op_id); max 200 ops per call; pending rows are taken over after 5 minutes
+
+## Claims
+
 - claims: transitions draft->filed (tech/admin, sets filed_on), filed->draft (recall), filed->under_review, filed|under_review->rejected (reason), under_review->paid (admin; needs amount_inr and board_ref_no), rejected->under_review (admin reopen with reason); paid is final (422 claim_closed) — board-side edges are admin-only
 - claims: creation needs eligibility `active` for the worker (422 `scheme_not_active`), admins may override with a reason (audited twice, `override_reason` stored); nominee-only schemes (death benefits) need a nominee claimant of a `deceased` worker; one open claim per worker and scheme enforced by a partial unique index (409 `claim_exists`)
 - claims: workers may create a draft for themselves and edit their own draft but never change the status; techs can file and recall; amounts are bounded to 1..100,000,000 and board_ref_no restricted to a safe character set
 - claims: every claim change enqueues `eligibility_recompute` (chip claim_in_progress is derived at read time, `claimed` after a paid death benefit on the next recompute)
 - claims: follow-ups are append-only `claim_followup` rows with an encrypted note under the worker key; `version` is optional there (checked when given) because a follow-up overwrites nothing, `last_followup_at` only moves forward and bumps the claim version
 - claims: "stale" = open (filed, under_review) and filed more than N days ago (default 30), oldest first, with days_open and days_since_followup — follow-ups do not hide a claim from the list, they only tell who chased it
+
+## Analytics
+
 - analytics: migrations are V60 (role, region_id + RLS on tech_daily_metrics, social_category_counts table) and V61 (views, comments, grants) — next free numbers, history stays append-only
 - analytics: views are owner-rights `security_barrier` views that filter with `app.region_visible(...)` themselves instead of `security_invoker` — the query role must not have any privilege on `public` tables, and the filter must also hold when the migration owner bypasses RLS (superuser in tests/compose)
 - analytics: `bocw_analytics_ro` is NOLOGIN, reached by `SET LOCAL ROLE` from bocw_app inside a READ ONLY transaction (search_path = analytics, statement_timeout 5s) — one pool, no new credentials; the guard blocks RESET/SET ROLE, a dedicated login pool is in TODO-PRODUCTION
@@ -233,3 +257,29 @@
 - analytics: renewals_due buckets are disjoint (0-30, 31-60, 61-90 days) for workers with an approved registration — sum them for cumulative figures
 - analytics: tech `median_capture_min` = minutes from bundle capture to the enrollment being saved; `bundles_rejected` = failed signature or failed processing (the bundle model has no `rejected` status); `km_travelled` = straight-line distance between consecutive shift events
 - analytics: export is a plain CSV (RFC 4180, formula-injection guard) built from the analytics view through the ask pipeline, row cap 20,000, district filter restricted to a safe character set
+
+## ml-worker
+
+- ml-worker: package `ml_worker`, FastAPI + sync httpx + a poller thread (not asyncio) — engines (Pillow, vendor SDKs) are blocking; one job at a time per process, scale by replicas
+- ml-worker: OCR blank values (empty cells, unused dependant rows, office-use ids) are omitted from the result, and image zones (photo, signature) are skipped — nothing to write to field_value; crops are a later feature
+- ml-worker: checkbox fields return one field per group; booleans (item 12, is_migrant) emit "true"/"false", membership_term "1y"/"5y", multi-select (enclosures) a comma-joined list — maps 1:1 onto api columns
+- ml-worker: language detection is part of AsrEngine.transcribe (language_hint=None means detect); no separate detector interface — vendors detect and transcribe in one call
+- ml-worker: India guard is lexical only (allow-list: .in, AWS ap-south-1/2, Azure India regions, plus EXTRA_ALLOWED_ENDPOINT_HOSTS); IP literals need an explicit override; checked in each Bhashini adapter constructor so startup aborts (CLI exit 2)
+- ml-worker: failed-job `error` carries only vetted messages (JobError/ApiError) or the exception type name — arbitrary exception text can echo personal values
+- ml-worker: presigned object URLs are fetched without X-Service-Token; httpx logger is muted to WARNING because it logs full URLs
+- ml-worker: template keys with brackets (dependant[i].x, nominee[0].x) are expanded from table/zone specs; dependant table has 6 rows; extra keys beyond the brief: worker.ration_card_no, worker.aadhaar_no, worker.migration_details, worker.work_duration_*, enrollment.fee_paid_on/membership_term/documents_attached/signature_type/application_no/registration_no
+- ml-worker: /v1/process-once requires X-Service-Token and is disabled while ML_SERVICE_TOKEN is empty — it triggers real work and calls the api
+
+## Seed, load test and API docs (milestone 12)
+
+- seed: plain-main JavaExec (`./gradlew :api:seed`) that reuses the real crypto classes (envelope keys, FieldCipher, BlindIndex) and loads via Postgres COPY in parallel chunks, so seeded rows are decryptable by the running API
+- seed: change_log triggers and the activation-consent trigger are disabled during load and change_log is rebuilt set-based afterwards; triggers are re-enabled before exit and a verify step checks consents, eligibility rows and nominee shares
+- seed: ids and plaintext are deterministic for a given `--seed`; keys and IVs are random, so ciphertext differs between runs
+- seed: synthetic Aadhaar numbers use prefix 9999 with a valid Verhoeff digit and phones use the reserved 60xxxxxxxx range, so no seeded value can be a real identifier
+- seed: only the 20 demo workers get a PIN (bcrypt cost makes 10k PINs slow); seeded bundles carry placeholder signatures and no S3 objects
+- seed: eligibility rows come from the real pure EligibilityEngine, so seeded state matches what the API would compute
+- loadtest: hot endpoints are GET /v1/me/schemes (every worker app open), GET /v1/sync (every tech poll, scales with changes) and POST /v1/bundles (the heaviest write: signature check, 3 inserts, audit); check-in is about 4k/day and not hot
+- loadtest: a multi-process Python httpx driver is the executed harness because the sandbox blocked running k6; the k6 scripts mirror it and are untested
+- loadtest: fixtures (tokens, pre-signed single-use bundles) are regenerated per run; S3 is a moto stand-in because MinIO images could not be pulled in the sandbox
+- docs: `OpenApiExportTest` fails when docs/openapi.yaml differs from the served spec (regenerate with `./gradlew :api:exportOpenApi`); the test-only probe controller is excluded from the spec
+- docs: an OpenApiCustomizer adds the shared problem+json `Problem` schema, 401/403/default error responses to every operation and dedupes tags, instead of annotating each controller
