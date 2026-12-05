@@ -7,6 +7,7 @@ COPY shared-model/build.gradle.kts shared-model/
 COPY api/build.gradle.kts api/
 RUN ./gradlew --no-daemon --console=plain :api:dependencies > /dev/null 2>&1 || true
 COPY shared-model shared-model
+COPY ml-worker/templates ml-worker/templates
 COPY api api
 RUN ./gradlew --no-daemon --console=plain :api:bootJar -x test
 

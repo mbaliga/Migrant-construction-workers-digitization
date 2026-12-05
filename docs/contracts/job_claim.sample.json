@@ -1,0 +1,33 @@
+[
+  {
+    "job_id": "01a24546-0000-7000-8000-000000000001",
+    "kind": "ocr",
+    "bundle_id": "01a24546-0000-7000-8000-0000000000b1",
+    "attempt": 1,
+    "payload": {
+      "scan_id": "5c1f0c0e-0000-4000-8000-000000000001",
+      "doc_type": "bocw_form_page1",
+      "template": "ts_form_xxvii",
+      "page": 1,
+      "object_url": "https://files.example.test/scan1.png?X-Amz-Signature=abc123",
+      "script_hints": {
+        "worker.full_name": "te",
+        "worker.phone": "en",
+        "worker.social_category": "en",
+        "dependant[0].name": "te",
+        "dependant[0].age": "en"
+      }
+    }
+  },
+  {
+    "job_id": "01a24546-0000-7000-8000-000000000002",
+    "kind": "asr",
+    "bundle_id": "01a24546-0000-7000-8000-0000000000b1",
+    "attempt": 2,
+    "payload": {
+      "voice_note_id": "5c1f0c0e-0000-4000-8000-000000000002",
+      "audio_url": "https://files.example.test/note1.wav?X-Amz-Signature=abc123",
+      "language_hint": null
+    }
+  }
+]

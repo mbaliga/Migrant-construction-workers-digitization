@@ -43,6 +43,8 @@ class SecurityConfig {
                     "/v1/auth/**",
                     "/v1/devices/enroll",     // authenticated by the one-time enrolment code, not a JWT
                 ).permitAll()
+                    // ml-worker: X-Service-Token only (capture.ServiceTokenFilter); no user JWT of any role qualifies
+                    .requestMatchers("/internal/**").hasAuthority("SERVICE_ML_WORKER")
                     .requestMatchers("/v1/admin/**").access { auth, _ ->
                         // decided from the principal's role (not granted authorities) so any authenticated admin principal works
                         val role = (auth.get().principal as? AuthenticatedPrincipal)?.role

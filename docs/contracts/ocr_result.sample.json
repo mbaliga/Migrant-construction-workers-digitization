@@ -1,0 +1,309 @@
+{
+  "status": "done",
+  "error": null,
+  "asr": null,
+  "ocr": {
+    "engine": "mock-ocr",
+    "fields": [
+      {
+        "field_key": "worker.ration_card_no",
+        "value": "WAP1234567",
+        "value_en": null,
+        "script": "en",
+        "confidence": 0.91,
+        "bbox": [
+          0.08,
+          0.08,
+          0.5,
+          0.11
+        ]
+      },
+      {
+        "field_key": "worker.aadhaar_no",
+        "value": "234123412346",
+        "value_en": null,
+        "script": "en",
+        "confidence": 0.89,
+        "bbox": [
+          0.08,
+          0.12,
+          0.5,
+          0.15
+        ]
+      },
+      {
+        "field_key": "worker.full_name",
+        "value": "కొండా రామయ్య",
+        "value_en": "Konda Ramayya",
+        "script": "te",
+        "confidence": 0.93,
+        "bbox": [
+          0.1,
+          0.18,
+          0.6,
+          0.22
+        ]
+      },
+      {
+        "field_key": "worker.phone",
+        "value": "9000000001",
+        "value_en": null,
+        "script": "en",
+        "confidence": 0.95,
+        "bbox": [
+          0.62,
+          0.18,
+          0.92,
+          0.22
+        ]
+      },
+      {
+        "field_key": "worker.dob",
+        "value": "15/08/1988",
+        "value_en": null,
+        "script": "en",
+        "confidence": 0.9,
+        "bbox": [
+          0.1,
+          0.3,
+          0.4,
+          0.33
+        ]
+      },
+      {
+        "field_key": "worker.father_or_husband",
+        "value": "కొండా వెంకయ్య",
+        "value_en": "Konda Venkayya",
+        "script": "te",
+        "confidence": 0.9,
+        "bbox": [
+          0.1,
+          0.34,
+          0.8,
+          0.38
+        ]
+      },
+      {
+        "field_key": "nominee[0].name",
+        "value": "కొండా సీతమ్మ",
+        "value_en": "Konda Seethamma",
+        "script": "te",
+        "confidence": 0.92,
+        "bbox": [
+          0.1,
+          0.56,
+          0.6,
+          0.59
+        ]
+      },
+      {
+        "field_key": "nominee[0].father_or_husband",
+        "value": "కొండా రామయ్య",
+        "value_en": "Konda Ramayya",
+        "script": "te",
+        "confidence": 0.89,
+        "bbox": [
+          0.1,
+          0.6,
+          0.6,
+          0.63
+        ]
+      },
+      {
+        "field_key": "nominee[0].age",
+        "value": "32",
+        "value_en": null,
+        "script": "en",
+        "confidence": 0.95,
+        "bbox": [
+          0.62,
+          0.56,
+          0.75,
+          0.59
+        ]
+      },
+      {
+        "field_key": "nominee[0].relation",
+        "value": "భార్య",
+        "value_en": "Wife",
+        "script": "te",
+        "confidence": 0.94,
+        "bbox": [
+          0.62,
+          0.6,
+          0.92,
+          0.63
+        ]
+      },
+      {
+        "field_key": "worker.permanent_address",
+        "value": "ఇంటి నెం 4-12, గాంధీ నగర్, ఖమ్మం",
+        "value_en": "H.No 4-12, Gandhi Nagar, Khammam",
+        "script": "te",
+        "confidence": 0.81,
+        "bbox": [
+          0.1,
+          0.66,
+          0.92,
+          0.74
+        ]
+      },
+      {
+        "field_key": "worker.present_address",
+        "value": "సైట్ క్యాంపు, మాదాపూర్, హైదరాబాద్",
+        "value_en": "Site Camp, Madhapur, Hyderabad",
+        "script": "te",
+        "confidence": 0.62,
+        "bbox": [
+          0.1,
+          0.75,
+          0.92,
+          0.83
+        ]
+      },
+      {
+        "field_key": "enrollment.acknowledgement_no",
+        "value": "ACK2026000123",
+        "value_en": null,
+        "script": "en",
+        "confidence": 0.92,
+        "bbox": [
+          0.55,
+          0.9,
+          0.92,
+          0.94
+        ]
+      },
+      {
+        "field_key": "worker.social_category",
+        "value": "BC",
+        "value_en": null,
+        "script": "en",
+        "confidence": 0.88,
+        "bbox": [
+          0.1,
+          0.25,
+          0.8,
+          0.27
+        ]
+      },
+      {
+        "field_key": "dependant[0].name",
+        "value": "కొండా సీతమ్మ",
+        "value_en": "Konda Seethamma",
+        "script": "te",
+        "confidence": 0.92,
+        "bbox": [
+          0.08,
+          0.4,
+          0.542,
+          0.4233
+        ]
+      },
+      {
+        "field_key": "dependant[0].relation",
+        "value": "భార్య",
+        "value_en": "Wife",
+        "script": "te",
+        "confidence": 0.94,
+        "bbox": [
+          0.542,
+          0.4,
+          0.794,
+          0.4233
+        ]
+      },
+      {
+        "field_key": "dependant[0].age",
+        "value": "32",
+        "value_en": null,
+        "script": "en",
+        "confidence": 0.96,
+        "bbox": [
+          0.794,
+          0.4,
+          0.92,
+          0.4233
+        ]
+      },
+      {
+        "field_key": "dependant[1].name",
+        "value": "కొండా అఖిల్",
+        "value_en": "Konda Akhil",
+        "script": "te",
+        "confidence": 0.86,
+        "bbox": [
+          0.08,
+          0.4233,
+          0.542,
+          0.4467
+        ]
+      },
+      {
+        "field_key": "dependant[1].relation",
+        "value": "కుమారుడు",
+        "value_en": "Son",
+        "script": "te",
+        "confidence": 0.9,
+        "bbox": [
+          0.542,
+          0.4233,
+          0.794,
+          0.4467
+        ]
+      },
+      {
+        "field_key": "dependant[1].age",
+        "value": "9",
+        "value_en": null,
+        "script": "en",
+        "confidence": 0.93,
+        "bbox": [
+          0.794,
+          0.4233,
+          0.92,
+          0.4467
+        ]
+      },
+      {
+        "field_key": "dependant[2].name",
+        "value": "కొండా లక్ష్మి",
+        "value_en": "Konda Lakshmi",
+        "script": "te",
+        "confidence": 0.58,
+        "bbox": [
+          0.08,
+          0.4467,
+          0.542,
+          0.47
+        ]
+      },
+      {
+        "field_key": "dependant[2].relation",
+        "value": "కుమార్తె",
+        "value_en": "Daughter",
+        "script": "te",
+        "confidence": 0.88,
+        "bbox": [
+          0.542,
+          0.4467,
+          0.794,
+          0.47
+        ]
+      },
+      {
+        "field_key": "dependant[2].age",
+        "value": "5",
+        "value_en": null,
+        "script": "en",
+        "confidence": 0.91,
+        "bbox": [
+          0.794,
+          0.4467,
+          0.92,
+          0.47
+        ]
+      }
+    ]
+  }
+}

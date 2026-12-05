@@ -48,6 +48,11 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+// The api reads the OCR form template (script hints per field) from the same file the ml-worker uses: single source of truth.
+tasks.processResources {
+    from(rootProject.layout.projectDirectory.dir("ml-worker/templates")) { into("capture/templates") }
+}
+
 tasks.withType<BootJar> {
     archiveFileName.set("bocw-api.jar")
 }

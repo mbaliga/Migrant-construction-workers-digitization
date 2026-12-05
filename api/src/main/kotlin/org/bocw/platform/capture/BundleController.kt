@@ -1,0 +1,78 @@
+package org.bocw.platform.capture
+
+import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.media.Content
+import io.swagger.v3.oas.annotations.media.Schema
+import io.swagger.v3.oas.annotations.responses.ApiResponse
+import io.swagger.v3.oas.annotations.security.SecurityRequirement
+import io.swagger.v3.oas.annotations.tags.Tag
+import java.util.UUID
+import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
+import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PatchMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+
+@RestController
+@Tag(name = "Capture", description = "Signed capture bundles: scans and voice notes uploaded to presigned URLs, OCR/ASR results as reviewable field values.")
+@SecurityRequirement(name = "bearerAuth")
+class BundleController(private val bundles: BundleService) {
+
+    @PostMapping("/v1/bundles", consumes = [MediaType.APPLICATION_JSON_VALUE])
+    @Operation(
+        summary = "Create a capture bundle (field tech, device-signed, idempotent on `id`)",
+        description = "`id` is a client-generated UUIDv7. `payload_hash` = SHA-256 (hex) of the canonical JSON of the body without `payload_hash` and `signature`; " +
+            "`signature` = base64 DER ECDSA (device key) over the 32 raw hash bytes (docs/signing.md). 201 on creation, 200 with the existing record when the same id and payload_hash " +
+            "are sent again (fresh upload URLs for files still missing). Errors: 400 `malformed_json`; 409 `payload_hash_mismatch` (same id, different payload), `bundle_id_in_use`; " +
+            "422 `validation_failed`, `payload_hash_invalid`, `invalid_signature` (nothing is stored; an audit entry is written); 403 `device_required`, `device_revoked`, `device_not_owned`, `no_region_assigned`.",
+        requestBody = io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, content = [Content(schema = Schema(implementation = BundleCreateRequest::class))]),
+        responses = [ApiResponse(responseCode = "201", description = "Created"), ApiResponse(responseCode = "200", description = "Already existed (idempotent retry)")],
+    )
+    fun create(@RequestBody raw: String): ResponseEntity<BundleCreatedResponse> =
+        bundles.create(raw).let { (body, created) -> ResponseEntity.status(if (created) HttpStatus.CREATED else HttpStatus.OK).body(body) }
+
+    @PostMapping("/v1/bundles/{id}/uploads/complete")
+    @Operation(
+        summary = "Confirm that the files were uploaded (field tech)",
+        description = "Verifies every file still awaiting upload by HEAD (exists, size, content type, SHA-256) and enqueues one OCR job per form scan and one ASR job per voice note. " +
+            "Safe to repeat: jobs are never enqueued twice. Files that are not verified keep `awaiting_upload` and are reported with their reason.",
+    )
+    fun complete(@PathVariable id: UUID): UploadsCompleteResponse = bundles.completeUploads(id)
+
+    @GetMapping("/v1/bundles")
+    @Operation(summary = "List bundles (a tech's own; admins: their regions). Never contains field values.")
+    fun list(
+        @RequestParam("status", required = false) status: String?,
+        @RequestParam("limit", defaultValue = "50") limit: Int,
+        @RequestParam("offset", defaultValue = "0") offset: Int,
+    ): BundlePage = bundles.list(status, limit.coerceIn(1, 200), offset.coerceAtLeast(0))
+
+    @GetMapping("/v1/bundles/{id}")
+    @Operation(
+        summary = "Bundle status with extracted fields (decrypted) and voice suggestions",
+        description = "Personal data: every call is audit logged. `worker.social_category` is returned as `value: null, restricted: true` unless the caller has `view_social_category`. " +
+            "`needs_confirmation` marks values below the confidence threshold that nobody confirmed yet.",
+    )
+    fun get(@PathVariable id: UUID): BundleDetail = bundles.get(id)
+
+    @PatchMapping("/v1/bundles/{id}/fields")
+    @Operation(
+        summary = "Confirm or correct extracted fields",
+        description = "A `value` stores a `corrected` field value (confirmed by the caller); `confirm: true` confirms the current value. `version` must be the bundle version last read (409 `version_conflict`). " +
+            "`accept: true` marks the bundle accepted when nothing is pending or unconfirmed (409 `not_ready_for_acceptance`).",
+    )
+    fun patch(@PathVariable id: UUID, @RequestBody req: FieldsPatchRequest): FieldsPatchResponse = bundles.patchFields(id, req)
+
+    @PutMapping("/v1/bundles/{id}/worker")
+    @Operation(
+        summary = "Attach the worker to a bundle captured without one",
+        description = "Re-encrypts the bundle's stored values under the worker's keys and destroys the bundle key. Idempotent for the same worker; 409 `worker_already_attached` otherwise.",
+    )
+    fun attachWorker(@PathVariable id: UUID, @RequestBody req: AttachWorkerRequest): BundleSummary = bundles.attachWorker(id, req.workerId)
+}

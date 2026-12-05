@@ -22,7 +22,41 @@ tags:
 - name: Field operations
   description: Device-signed shift check-in / check-out with geofence and integrity
     checks.
+- name: Capture
+  description: "Signed capture bundles: scans and voice notes uploaded to presigned\
+    \ URLs, OCR/ASR results as reviewable field values."
 paths:
+  /v1/bundles/{id}/worker:
+    put:
+      tags:
+      - Capture
+      summary: Attach the worker to a bundle captured without one
+      description: Re-encrypts the bundle's stored values under the worker's keys
+        and destroys the bundle key. Idempotent for the same worker; 409 `worker_already_attached`
+        otherwise.
+      operationId: attachWorker
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AttachWorkerRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/BundleSummary"
+      security:
+      - bearerAuth: []
   /v1/shifts/check-out:
     post:
       tags:
@@ -109,6 +143,105 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/EnrollDeviceResponse"
+  /v1/bundles:
+    get:
+      tags:
+      - Capture
+      summary: "List bundles (a tech's own; admins: their regions). Never contains\
+        \ field values."
+      operationId: list
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/BundlePage"
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Capture
+      summary: "Create a capture bundle (field tech, device-signed, idempotent on\
+        \ `id`)"
+      description: "`id` is a client-generated UUIDv7. `payload_hash` = SHA-256 (hex)\
+        \ of the canonical JSON of the body without `payload_hash` and `signature`;\
+        \ `signature` = base64 DER ECDSA (device key) over the 32 raw hash bytes (docs/signing.md).\
+        \ 201 on creation, 200 with the existing record when the same id and payload_hash\
+        \ are sent again (fresh upload URLs for files still missing). Errors: 400\
+        \ `malformed_json`; 409 `payload_hash_mismatch` (same id, different payload),\
+        \ `bundle_id_in_use`; 422 `validation_failed`, `payload_hash_invalid`, `invalid_signature`\
+        \ (nothing is stored; an audit entry is written); 403 `device_required`, `device_revoked`,\
+        \ `device_not_owned`, `no_region_assigned`."
+      operationId: create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BundleCreateRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/BundleCreatedResponse"
+        "200":
+          description: Already existed (idempotent retry)
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/BundleCreatedResponse"
+      security:
+      - bearerAuth: []
+  /v1/bundles/{id}/uploads/complete:
+    post:
+      tags:
+      - Capture
+      summary: Confirm that the files were uploaded (field tech)
+      description: "Verifies every file still awaiting upload by HEAD (exists, size,\
+        \ content type, SHA-256) and enqueues one OCR job per form scan and one ASR\
+        \ job per voice note. Safe to repeat: jobs are never enqueued twice. Files\
+        \ that are not verified keep `awaiting_upload` and are reported with their\
+        \ reason."
+      operationId: complete
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UploadsCompleteResponse"
+      security:
+      - bearerAuth: []
   /v1/auth/worker/pin/set:
     post:
       tags:
@@ -408,6 +541,38 @@ paths:
                 $ref: "#/components/schemas/DeviceRevokedResponse"
       security:
       - bearerAuth: []
+  /v1/bundles/{id}/fields:
+    patch:
+      tags:
+      - Capture
+      summary: Confirm or correct extracted fields
+      description: "A `value` stores a `corrected` field value (confirmed by the caller);\
+        \ `confirm: true` confirms the current value. `version` must be the bundle\
+        \ version last read (409 `version_conflict`). `accept: true` marks the bundle\
+        \ accepted when nothing is pending or unconfirmed (409 `not_ready_for_acceptance`)."
+      operationId: patch
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FieldsPatchRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/FieldsPatchResponse"
+      security:
+      - bearerAuth: []
   /v1/shifts/current:
     get:
       tags:
@@ -422,6 +587,32 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/ShiftDto"
+      security:
+      - bearerAuth: []
+  /v1/bundles/{id}:
+    get:
+      tags:
+      - Capture
+      summary: Bundle status with extracted fields (decrypted) and voice suggestions
+      description: "Personal data: every call is audit logged. `worker.social_category`\
+        \ is returned as `value: null, restricted: true` unless the caller has `view_social_category`.\
+        \ `needs_confirmation` marks values below the confidence threshold that nobody\
+        \ confirmed yet."
+      operationId: get
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/BundleDetail"
       security:
       - bearerAuth: []
   /v1/auth/me:
@@ -448,7 +639,7 @@ paths:
         \ only shifts whose region is in their token. `from`/`to` filter on server\
         \ check-in time (from inclusive, to exclusive). `flagged=true` = at least\
         \ one integrity flag. Every call is audit logged."
-      operationId: list
+      operationId: list_1
       parameters:
       - name: tech_id
         in: query
@@ -533,6 +724,57 @@ paths:
                   type: string
 components:
   schemas:
+    AttachWorkerRequest:
+      type: object
+      properties:
+        worker_id:
+          type: string
+          format: uuid
+      required:
+      - worker_id
+    BundleSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          description: received | awaiting_upload | processing | extracted | needs_review
+            | accepted
+        review_status:
+          type: string
+        version:
+          type: integer
+          format: int32
+        captured_at:
+          type: string
+          format: date-time
+        received_at:
+          type: string
+          format: date-time
+        worker_id:
+          type: string
+          format: uuid
+        shift_id:
+          type: string
+          format: uuid
+        sig_verified:
+          type: boolean
+        scan_count:
+          type: integer
+          format: int32
+        voice_note_count:
+          type: integer
+          format: int32
+      required:
+      - captured_at
+      - id
+      - review_status
+      - scan_count
+      - status
+      - version
+      - voice_note_count
     ShiftEventPayload:
       type: object
       description: Signed payload. Unknown fields are rejected. Numbers are plain
@@ -749,6 +991,226 @@ components:
       required:
       - device_id
       - tech_id
+    BundleCreateRequest:
+      type: object
+      description: Body of POST /v1/bundles (documentation of the signed JSON; the
+        server reads the raw text). payload_hash = SHA-256 hex of the canonical JSON
+        of this body WITHOUT payload_hash and signature; signature = base64 DER ECDSA
+        over the 32 raw hash bytes (docs/signing.md).
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Client-generated UUIDv7 (idempotency key)
+        shift_id:
+          type: string
+          format: uuid
+        worker_id:
+          type: string
+          format: uuid
+        captured_at:
+          type: string
+          description: "Device clock, ISO-8601 UTC ending in Z"
+          example: 2026-01-05T04:30:00Z
+        lat:
+          type: number
+        lng:
+          type: number
+        gps_accuracy_m:
+          type: number
+        payload_hash:
+          type: string
+          description: Lowercase hex SHA-256 of the canonical envelope
+        signature:
+          type: string
+          description: Base64 ASN.1 DER ECDSA P-256 / SHA-256 signature over the raw
+            payload_hash bytes
+        manifest:
+          $ref: "#/components/schemas/BundleManifestRequest"
+      required:
+      - captured_at
+      - gps_accuracy_m
+      - id
+      - lat
+      - lng
+      - manifest
+      - payload_hash
+      - signature
+    BundleManifestRequest:
+      type: object
+      properties:
+        scans:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/ScanRequest"
+        voice_notes:
+          type: array
+          items:
+            $ref: "#/components/schemas/VoiceRequest"
+        fields:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/TypedFieldRequest"
+    ScanRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        doc_type:
+          type: string
+          description: bocw_form_page1 / bocw_form_page2 are OCR'd with template ts_form_xxvii;
+            other types are stored only
+          example: bocw_form_page1
+        sha256:
+          type: string
+        content_type:
+          type: string
+          enum:
+          - image/jpeg
+          - image/png
+          - image/webp
+        size:
+          type: integer
+          format: int64
+      required:
+      - content_type
+      - doc_type
+      - id
+      - sha256
+      - size
+    TypedFieldRequest:
+      type: object
+      properties:
+        field_key:
+          type: string
+        value:
+          type: string
+        source:
+          type: string
+          enum:
+          - typed
+          - corrected
+      required:
+      - field_key
+      - source
+      - value
+    VoiceRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        duration_s:
+          type: number
+          format: double
+        sha256:
+          type: string
+        size:
+          type: integer
+          format: int64
+        language_hint:
+          type: string
+        content_type:
+          type: string
+          description: Defaults to audio/mp4
+      required:
+      - duration_s
+      - id
+      - sha256
+      - size
+    BundleCreatedResponse:
+      type: object
+      properties:
+        bundle:
+          $ref: "#/components/schemas/BundleSummary"
+        uploads:
+          type: array
+          description: Presigned PUT URLs for every file still awaiting upload (a
+            repeated POST returns fresh ones)
+          items:
+            $ref: "#/components/schemas/UploadTarget"
+      required:
+      - bundle
+      - uploads
+    UploadTarget:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum:
+          - scan
+          - voice_note
+        id:
+          type: string
+          format: uuid
+        method:
+          type: string
+        url:
+          type: string
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+          description: Send exactly these headers with the PUT (they are signed)
+        expires_at:
+          type: string
+          format: date-time
+      required:
+      - expires_at
+      - headers
+      - id
+      - kind
+      - method
+      - url
+    UploadFileState:
+      type: object
+      properties:
+        kind:
+          type: string
+        id:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum:
+          - uploaded
+          - missing
+          - size_mismatch
+          - content_type_mismatch
+          - hash_mismatch
+          - hash_unverifiable
+      required:
+      - id
+      - kind
+      - state
+    UploadsCompleteResponse:
+      type: object
+      properties:
+        bundle_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+        all_uploaded:
+          type: boolean
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/UploadFileState"
+        jobs_enqueued:
+          type: integer
+          format: int32
+      required:
+      - all_uploaded
+      - bundle_id
+      - files
+      - jobs_enqueued
+      - status
     PinSetBody:
       type: object
       properties:
@@ -968,6 +1430,292 @@ components:
       - device_id
       - revoked_at
       - tokens_revoked
+    FieldPatchItem:
+      type: object
+      properties:
+        field_key:
+          type: string
+        value:
+          type:
+          - string
+          - "null"
+          description: "New value (stored with source `corrected`, confirmed by the\
+            \ caller). Omit to just confirm the current value"
+        confirm:
+          type:
+          - boolean
+          - "null"
+      required:
+      - field_key
+    FieldsPatchRequest:
+      type: object
+      properties:
+        version:
+          type: integer
+          format: int32
+          description: The bundle `version` the client last saw; 409 `version_conflict`
+            when it is stale
+        fields:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldPatchItem"
+        accept:
+          type:
+          - boolean
+          - "null"
+          description: Mark the bundle accepted (only when processing finished and
+            no field still needs confirmation)
+      required:
+      - fields
+      - version
+    FieldsPatchResponse:
+      type: object
+      properties:
+        bundle_id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int32
+        status:
+          type: string
+        review_status:
+          type: string
+        updated_field_keys:
+          type: array
+          items:
+            type: string
+        unconfirmed_count:
+          type: integer
+          format: int32
+      required:
+      - bundle_id
+      - review_status
+      - status
+      - unconfirmed_count
+      - updated_field_keys
+      - version
+    BundlePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/BundleSummary"
+        limit:
+          type: integer
+          format: int32
+        offset:
+          type: integer
+          format: int32
+        has_more:
+          type: boolean
+      required:
+      - has_more
+      - items
+      - limit
+      - offset
+    BundleDetail:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          description: received | awaiting_upload | processing | extracted | needs_review
+            | accepted
+        review_status:
+          type: string
+          enum:
+          - pending
+          - auto_ok
+          - needs_review
+          - accepted
+        version:
+          type: integer
+          format: int32
+        tech_id:
+          type: string
+          format: uuid
+        worker_id:
+          type: string
+          format: uuid
+        shift_id:
+          type: string
+          format: uuid
+        captured_at:
+          type: string
+          format: date-time
+        received_at:
+          type: string
+          format: date-time
+        sig_verified:
+          type: boolean
+        confidence_threshold:
+          type: number
+          format: double
+        scans:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScanDto"
+        voice_notes:
+          type: array
+          items:
+            $ref: "#/components/schemas/VoiceNoteDto"
+        fields:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldDto"
+        suggestions:
+          type: array
+          description: "Facts extracted from voice notes. Suggestions only: nothing\
+            \ here is a field value until a human confirms it"
+          items:
+            $ref: "#/components/schemas/SuggestionDto"
+      required:
+      - captured_at
+      - confidence_threshold
+      - fields
+      - id
+      - review_status
+      - scans
+      - status
+      - suggestions
+      - tech_id
+      - version
+      - voice_notes
+    FieldDto:
+      type: object
+      properties:
+        field_key:
+          type: string
+        value:
+          type:
+          - string
+          - "null"
+          description: "Decrypted value. null for worker.social_category unless the\
+            \ caller has view_social_category (then `restricted` is true), or when\
+            \ the worker's data was erased (`erased`)"
+        value_en:
+          type: string
+        source:
+          type: string
+          enum:
+          - ocr
+          - typed
+          - corrected
+        confidence:
+          type:
+          - number
+          - "null"
+          format: double
+        needs_confirmation:
+          type: boolean
+          description: confidence below the configured threshold and nobody has confirmed
+            or corrected it yet
+        confirmed_by:
+          type: string
+          format: uuid
+        script:
+          type:
+          - string
+          - "null"
+        bbox:
+          type:
+          - array
+          - "null"
+          items:
+            type: number
+            format: double
+        restricted:
+          type:
+          - boolean
+          - "null"
+        erased:
+          type:
+          - boolean
+          - "null"
+      required:
+      - field_key
+      - needs_confirmation
+      - source
+    JsonNode: {}
+    ScanDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        doc_type:
+          type: string
+        page:
+          type:
+          - integer
+          - "null"
+          format: int32
+        upload_status:
+          type: string
+        ocr_status:
+          type: string
+        ocr_engine:
+          type: string
+      required:
+      - doc_type
+      - id
+      - ocr_status
+      - upload_status
+    SuggestionDto:
+      type: object
+      properties:
+        voice_note_id:
+          type: string
+          format: uuid
+        type:
+          type: string
+        value:
+          oneOf:
+          - $ref: "#/components/schemas/JsonNode"
+          - type: "null"
+        confidence:
+          type:
+          - number
+          - "null"
+          format: double
+        field_key:
+          type: string
+          description: "Canonical field this fact would fill, when there is one"
+      required:
+      - type
+      - voice_note_id
+    VoiceNoteDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        duration_s:
+          type: number
+          format: double
+        upload_status:
+          type: string
+        asr_status:
+          type: string
+        asr_engine:
+          type: string
+        detected_language:
+          type: string
+        asr_confidence:
+          type: number
+          format: double
+        transcript_orig:
+          type: string
+        transcript_en:
+          type: string
+      required:
+      - asr_status
+      - id
+      - upload_status
     MeResponse:
       type: object
       properties:

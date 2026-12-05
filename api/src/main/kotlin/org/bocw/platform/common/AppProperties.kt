@@ -62,6 +62,8 @@ data class AppProperties(
 
     data class Storage(
         val endpoint: String? = null,
+        /** Endpoint written into presigned PUT URLs for phones (e.g. the public MinIO/S3 URL); defaults to [endpoint]. */
+        val publicEndpoint: String? = null,
         val region: String = "ap-south-1",
         val bucket: String = "bocw-capture",
         val accessKey: String? = null,

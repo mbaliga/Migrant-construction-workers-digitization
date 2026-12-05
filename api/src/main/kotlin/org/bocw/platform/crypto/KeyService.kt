@@ -6,7 +6,10 @@ import java.util.UUID
 enum class KeyPurpose(val wire: String) {
     WORKER_DATA("worker_data"),
     AADHAAR("aadhaar"),
-    SOCIAL_CATEGORY("social_category");
+    SOCIAL_CATEGORY("social_category"),
+
+    /** General purpose of a capture bundle's own key (field values captured before the worker is known). */
+    BUNDLE("bundle");
 
     companion object {
         fun fromWire(v: String): KeyPurpose = entries.first { it.wire == v }
@@ -15,7 +18,7 @@ enum class KeyPurpose(val wire: String) {
 
 /** Matches data_key.owner_type. Dependants and nominees are encrypted under their WORKER's key so one shred erases the family. */
 enum class OwnerType(val wire: String) {
-    WORKER("worker"), DEPENDANT("dependant"), NOMINEE("nominee"), FIELD_TECH("field_tech"), SYSTEM("system");
+    WORKER("worker"), DEPENDANT("dependant"), NOMINEE("nominee"), FIELD_TECH("field_tech"), SYSTEM("system"), BUNDLE("bundle");
 
     companion object {
         fun fromWire(v: String): OwnerType = entries.first { it.wire == v }
@@ -25,6 +28,7 @@ enum class OwnerType(val wire: String) {
 data class KeyOwner(val type: OwnerType, val id: UUID) {
     companion object {
         fun worker(id: UUID) = KeyOwner(OwnerType.WORKER, id)
+        fun bundle(id: UUID) = KeyOwner(OwnerType.BUNDLE, id)
     }
 }
 

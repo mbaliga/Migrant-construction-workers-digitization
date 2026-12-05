@@ -29,6 +29,8 @@ abstract class PostgresTestBase {
                 .withDatabaseName("bocw")
                 .withUsername(OWNER_USER)
                 .withPassword(OWNER_PASSWORD)
+                // many cached Spring contexts (each with a Hikari pool) share this one container
+                .withCommand("postgres", "-c", "max_connections=400")
                 .also { it.start() }
         }
 

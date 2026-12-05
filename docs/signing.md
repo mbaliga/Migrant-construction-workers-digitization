@@ -122,3 +122,49 @@ reported accuracy cannot buy more than 100 m. Sites without a geofence: `in_geof
 * `out_of_geofence`: `in_geofence` is false.
 
 `shift.integrity_flags` holds the union of flags over check-in and check-out; `shift.in_geofence` / `out_geofence` hold each side's result.
+
+# Capture bundles (`POST /v1/bundles`)
+
+A bundle (scans, voice notes, typed fields, GPS) is signed with the same enrolled device key as shift events, but the signed
+object is **the whole request body without `payload_hash` and `signature`** (the "envelope"), so capture time, location,
+shift, worker and the file manifest are all covered, not only the manifest.
+
+1. Build the JSON body below *without* `payload_hash` and `signature`.
+2. `canonical = CanonicalJson(envelope)` (same algorithm as above: sorted keys, no whitespace, normalised decimals, UTF-8).
+3. `payload_hash = lowercase hex SHA-256(canonical bytes)`.
+4. `signature = base64( SHA256withECDSA(device_private_key, <the 32 raw bytes of the SHA-256 digest>) )`, DER as produced by Android Keystore.
+   (Note: the message that is signed is the 32-byte digest, not the canonical text; ECDSA hashes it once more internally.)
+5. Send the envelope plus `payload_hash` and `signature`.
+
+```json
+{
+  "id": "<client UUIDv7>", "shift_id": "<uuid, optional>", "worker_id": "<uuid, optional>",
+  "captured_at": "2026-01-05T04:30:00Z", "lat": 17.385044, "lng": 78.486671, "gps_accuracy_m": 8.5,
+  "manifest": {
+    "scans": [{ "id": "<uuid>", "doc_type": "bocw_form_page1", "sha256": "<hex>", "content_type": "image/jpeg", "size": 412345 }],
+    "voice_notes": [{ "id": "<uuid>", "duration_s": 12.5, "sha256": "<hex>", "size": 90210, "language_hint": "bho", "content_type": "audio/mp4" }],
+    "fields": [{ "field_key": "worker.phone", "value": "9000000001", "source": "typed" }]
+  },
+  "payload_hash": "<hex>", "signature": "<base64 DER>"
+}
+```
+
+`manifest.voice_notes[].content_type` is optional (default `audio/mp4`); `language_hint`, `shift_id`, `worker_id` are optional;
+`manifest.fields[].source` is `typed` or `corrected`. Unknown properties anywhere are rejected (422), because an unsigned-by-intent
+extra field could otherwise ride along. At least one scan, voice note or field is required.
+
+Server checks, in order: shape (400/422) -> existing id (same tech and same `payload_hash`: **200** with the existing record and
+fresh upload URLs for files still missing; different `payload_hash`: **409 `payload_hash_mismatch`**; another tech: 409
+`bundle_id_in_use`) -> `payload_hash` equals SHA-256 of the canonical envelope (**422 `payload_hash_invalid`**) -> device from the JWT is
+this tech's active device -> signature verifies against that device key (**422 `invalid_signature`**; nothing is stored, an audit entry
+`bundle.create.rejected` is written) -> shift and worker exist and are visible (422) -> stored (**201**). The canonical envelope is
+kept encrypted (`capture_bundle.signed_payload_enc`) so the signature can be re-verified later.
+
+## Uploads
+
+The 201/200 response lists `uploads[]` (`kind`, `id`, `url`, `headers`, `expires_at`). The phone sends `PUT url` with exactly the listed
+headers (`content-type`, `content-length`, `x-amz-checksum-sha256`, `x-amz-meta-sha256`: all signed, S3 rejects a body that does not hash to the
+declared SHA-256). Then `POST /v1/bundles/{id}/uploads/complete`: every file is checked by HEAD (exists, size, content type, SHA-256) and the
+response says per file `uploaded | missing | size_mismatch | content_type_mismatch | hash_mismatch | hash_unverifiable`. Verified files enqueue one
+OCR job per `bocw_form_page1/2` scan (template `ts_form_xxvii`, page from the doc type) and one ASR job per voice note; repeating the call never
+enqueues a second job. Object keys: `bundles/{bundle_id}/scan|voice/{file_id}`.

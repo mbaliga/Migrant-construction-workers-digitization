@@ -59,9 +59,19 @@ bocw:
     blind-index-key: ${BOCW_BLIND_INDEX_KEY:${CRYPTO_BLIND_INDEX_KEY:ZGV2LW9ubHktYmxpbmQtaW5kZXgta2V5LTMyLWJ5dGVz}}
   storage:
     endpoint: ${S3_ENDPOINT:http://localhost:9000}
+    public-endpoint: ${S3_PUBLIC_ENDPOINT:}   # what phones use in presigned PUT URLs; blank = same as endpoint
     region: ${S3_REGION:ap-south-1}
     bucket: ${S3_BUCKET:bocw-capture}
     access-key: ${S3_ACCESS_KEY:minioadmin}
     secret-key: ${S3_SECRET_KEY:minioadmin}
   ml-worker:
     service-token: ${ML_SERVICE_TOKEN:dev-ml-service-token}
+  jobs:
+    runner-enabled: true
+    poll-interval-ms: 2000
+    max-concurrency: 8
+    lease-seconds: 120
+    backoff-base-seconds: 30
+    backoff-max-seconds: 3600
+  capture:
+    confidence-threshold: ${CAPTURE_CONFIDENCE_THRESHOLD:0.85}
