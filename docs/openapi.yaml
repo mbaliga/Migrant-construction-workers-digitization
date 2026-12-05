@@ -19,7 +19,73 @@ tags:
 - name: "Auth: admin"
   description: Back-office login. Production uses the external OIDC provider; the
     password login exists in the dev profile only.
+- name: Field operations
+  description: Device-signed shift check-in / check-out with geofence and integrity
+    checks.
 paths:
+  /v1/shifts/check-out:
+    post:
+      tags:
+      - Field operations
+      summary: "Check out of the open shift (field tech, device-signed)"
+      description: "The signature covers the canonical JSON bytes of `payload` (sorted\
+        \ keys, no whitespace, normalised decimals; see docs/signing.md). Flagged\
+        \ events (clock_skew, impossible_travel, mock_location, out_of_geofence) are\
+        \ accepted and flagged, not rejected. Same checks as check-in; additionally\
+        \ the tech must have an open shift at the same site and `device_timestamp`\
+        \ may not precede the check-in. Errors add 409 `no_open_shift`, 422 `site_mismatch`,\
+        \ 422 `timestamp_before_check_in`."
+      operationId: checkOut
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShiftEventRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ShiftEventResponse"
+      security:
+      - bearerAuth: []
+  /v1/shifts/check-in:
+    post:
+      tags:
+      - Field operations
+      summary: "Check in to a site (field tech, device-signed)"
+      description: "The signature covers the canonical JSON bytes of `payload` (sorted\
+        \ keys, no whitespace, normalised decimals; see docs/signing.md). Flagged\
+        \ events (clock_skew, impossible_travel, mock_location, out_of_geofence) are\
+        \ accepted and flagged, not rejected. 201 on a new shift; 200 when the identical\
+        \ signed event was already accepted (idempotent retry). Errors (problem+json):\
+        \ 400 `malformed_json`; 422 `validation_failed`; 401 `invalid_signature`;\
+        \ 403 `tech_mismatch`, `device_not_owned`, `device_revoked`, `device_mismatch`,\
+        \ `site_not_assigned`; 409 `shift_already_open`, `replay_detected`."
+      operationId: checkIn
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShiftEventRequest"
+        required: true
+      responses:
+        "201":
+          description: Shift opened
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ShiftEventResponse"
+        "200":
+          description: Idempotent retry of an accepted event
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ShiftEventResponse"
+      security:
+      - bearerAuth: []
   /v1/devices/enroll:
     post:
       tags:
@@ -342,6 +408,22 @@ paths:
                 $ref: "#/components/schemas/DeviceRevokedResponse"
       security:
       - bearerAuth: []
+  /v1/shifts/current:
+    get:
+      tags:
+      - Field operations
+      summary: The authenticated tech's open shift
+      description: 404 `no_open_shift` when the tech is not checked in.
+      operationId: current
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ShiftDto"
+      security:
+      - bearerAuth: []
   /v1/auth/me:
     get:
       tags:
@@ -355,6 +437,63 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/MeResponse"
+      security:
+      - bearerAuth: []
+  /v1/admin/shifts:
+    get:
+      tags:
+      - Field operations
+      summary: "List shifts (admin, region scoped by RLS)"
+      description: "Super admins see everything; state admins and district coordinators\
+        \ only shifts whose region is in their token. `from`/`to` filter on server\
+        \ check-in time (from inclusive, to exclusive). `flagged=true` = at least\
+        \ one integrity flag. Every call is audit logged."
+      operationId: list
+      parameters:
+      - name: tech_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: flagged
+        in: query
+        required: false
+        schema:
+          type: boolean
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ShiftPage"
       security:
       - bearerAuth: []
   /v1/admin/audit/verify:
@@ -394,6 +533,181 @@ paths:
                   type: string
 components:
   schemas:
+    ShiftEventPayload:
+      type: object
+      description: Signed payload. Unknown fields are rejected. Numbers are plain
+        JSON numbers; canonicalisation normalises their decimal text.
+      properties:
+        tech_id:
+          type: string
+          format: uuid
+        device_id:
+          type: string
+          format: uuid
+        lat:
+          type: number
+          example: 17.385044
+          maximum: 90
+          minimum: -90
+        lng:
+          type: number
+          example: 78.486671
+          maximum: 180
+          minimum: -180
+        accuracy:
+          type: number
+          description: Horizontal accuracy radius in metres
+          example: 12.5
+          minimum: 0
+        device_timestamp:
+          type: string
+          description: "Device clock, ISO-8601 UTC ending in Z"
+          example: 2026-01-05T04:30:00Z
+        site_id:
+          type: string
+          format: uuid
+        mock_location:
+          type: boolean
+          description: Client-reported mock-location / developer-option GPS spoofing
+        nonce:
+          type: string
+          description: "Random single-use value, 16 to 128 chars of [A-Za-z0-9_-]"
+        event:
+          type:
+          - string
+          - "null"
+          description: "Optional; when present must match the endpoint (check_in /\
+            \ check_out): stops a signed check-in being replayed as check-out"
+          enum:
+          - check_in
+          - check_out
+      required:
+      - accuracy
+      - device_id
+      - device_timestamp
+      - lat
+      - lng
+      - nonce
+      - site_id
+      - tech_id
+    ShiftEventRequest:
+      type: object
+      description: Signed shift event. `signature` = base64(DER ECDSA P-256 / SHA-256)
+        over the canonical JSON bytes of `payload` (docs/signing.md).
+      properties:
+        payload:
+          $ref: "#/components/schemas/ShiftEventPayload"
+        signature:
+          type: string
+          description: Base64 ASN.1 DER ECDSA signature (Android Keystore SHA256withECDSA
+            output)
+      required:
+      - payload
+      - signature
+    ShiftDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        tech_id:
+          type: string
+          format: uuid
+        site_id:
+          type: string
+          format: uuid
+        device_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+          - open
+          - closed
+        check_in_at:
+          type: string
+          format: date-time
+        check_in_device_at:
+          type: string
+          format: date-time
+        check_in_lat:
+          type: number
+          format: double
+        check_in_lng:
+          type: number
+          format: double
+        check_in_accuracy_m:
+          type: number
+          format: double
+        in_geofence:
+          type: boolean
+        check_out_at:
+          type: string
+          format: date-time
+        check_out_device_at:
+          type: string
+          format: date-time
+        check_out_lat:
+          type: number
+          format: double
+        check_out_lng:
+          type: number
+          format: double
+        check_out_accuracy_m:
+          type: number
+          format: double
+        out_geofence:
+          type: boolean
+        integrity_flags:
+          type: array
+          description: "Union over check-in and check-out: clock_skew, impossible_travel,\
+            \ mock_location, out_of_geofence"
+          items:
+            type: string
+      required:
+      - check_in_at
+      - id
+      - integrity_flags
+      - status
+      - tech_id
+    ShiftEventResponse:
+      type: object
+      properties:
+        shift:
+          $ref: "#/components/schemas/ShiftDto"
+        event:
+          $ref: "#/components/schemas/ShiftEventResult"
+      required:
+      - event
+      - shift
+    ShiftEventResult:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum:
+          - check_in
+          - check_out
+        received_at:
+          type: string
+          format: date-time
+        in_geofence:
+          type: boolean
+          description: omitted when the site has no geofence
+        integrity_flags:
+          type: array
+          description: Flags raised by THIS event
+          items:
+            type: string
+        replayed:
+          type: boolean
+          description: true when this exact signed event had already been accepted
+            (idempotent retry); nothing was written
+      required:
+      - integrity_flags
+      - kind
+      - received_at
+      - replayed
     EnrollDeviceBody:
       type: object
       properties:
@@ -676,6 +990,26 @@ components:
       - region_ids
       - role
       - sub
+    ShiftPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShiftDto"
+        limit:
+          type: integer
+          format: int32
+        offset:
+          type: integer
+          format: int32
+        has_more:
+          type: boolean
+      required:
+      - has_more
+      - items
+      - limit
+      - offset
     AuditVerifyResponse:
       type: object
       properties:

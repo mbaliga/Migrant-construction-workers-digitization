@@ -1,2 +1,2 @@
-/** fieldops module. Module logic is implemented in its own milestone; this package is the placeholder skeleton. */
+/** fieldops module: signed shift check-in / check-out, geofence and integrity checks, shift read endpoints. */
 package org.bocw.platform.fieldops

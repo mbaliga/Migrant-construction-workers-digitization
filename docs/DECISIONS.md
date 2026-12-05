@@ -108,3 +108,17 @@
 - identity: `AadhaarAuthProvider` (requestFaceAuth/verify -> success, token, last4) + `MockAadhaarAuthProvider` with unit tests only; `POST /v1/workers/{id}/aadhaar/verify` is NOT exposed — it needs the consent check, encrypted ref storage and audit of the enrollment module, so it belongs there
 - identity: login, PIN set/reset, device enrolment/revocation and enrolment-code issue are written to the audit log; failed attempts are not (they would let anyone flood the global audit chain)
 - identity: V9 adds `refresh_token`, `tech_enrollment_code`, `device_login_challenge` (ephemeral/credential tables: exception to the common columns)
+- fieldops: canonical JSON lives in shared-model (`org.bocw.shared.canonical.CanonicalJson`, pure stdlib) so Android reuses it; numbers are normalised plain decimals instead of RFC 8785 ES6 doubles — no floating point on either side, documented in docs/signing.md with vectors
+- fieldops: the request body is read as raw text and parsed with the shared parser (duplicate keys rejected), then only the `payload` subtree is canonicalised and verified — the server never trusts a re-serialisation by Jackson
+- fieldops: unknown payload fields are rejected (422) — an unsigned-by-intent extra field could otherwise ride along; optional `event` field binds a signature to one endpoint
+- fieldops: flagged events (clock_skew, impossible_travel, mock_location, out_of_geofence) are accepted and flagged, only identity/signature/state failures reject — a tech with a bad GPS or clock must still be able to record attendance; admins review flags
+- fieldops: an identical signed event re-sent to the same endpoint is an idempotent success (200, `replayed=true`), anything else reusing a (device_id, nonce) or (device_id, device_timestamp) is 409 `replay_detected` — offline apps retry after lost responses
+- fieldops: bad signature is 401 `invalid_signature`; wrong tech / revoked / foreign device / unassigned site are 403 — the caller is authenticated but not allowed
+- fieldops: new migration V10 adds append-only `shift_event` (replay uniqueness, previous-event lookup, RLS by region) and a partial unique index allowing one open shift per tech (closes the double check-in race)
+- fieldops: geofence = ST_Covers OR ST_DWithin(min(accuracy,100 m)) on geography; null (not flagged) when the site has no polygon — an unfenced site cannot be judged
+- fieldops: impossible_travel subtracts both accuracy radii from the distance and floors elapsed time at 60 s, first event never flagged — avoids false positives from GPS jitter and ~0 s deltas
+- fieldops: previous event for travel is the latest accepted event with device time <= this one — out-of-order offline uploads are compared chronologically, not by arrival
+- fieldops: the site must be in the tech's assigned_region_id (403 `site_not_assigned`), check-out must use the shift's site and a device time not before check-in (422)
+- fieldops: `shift.check_in_at/check_out_at` hold server receipt time, `*_device_at` the signed device clock (never trust the phone clock alone, per architecture)
+- fieldops: GET /v1/shifts/current answers 404 `no_open_shift` when not checked in; GET /v1/admin/shifts is limit/offset paged (max 200), filtered on server check-in time, region scoping only via RLS, every call audited as `shift.list`
+- fieldops: successful events and every rejected attempt are audit logged (ids and reason codes only, no coordinates)
