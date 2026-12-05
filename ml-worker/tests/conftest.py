@@ -1,0 +1,100 @@
+import io
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+from PIL import Image
+
+from ml_worker.api_client import ApiClient
+from ml_worker.config import Settings
+from ml_worker.main import build_runner
+
+TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates"
+TOKEN = "test-token"
+OBJ = "https://files.example.test/scan1.png?X-Amz-Signature=abc123"
+AUD = "https://files.example.test/note1.wav?X-Amz-Signature=abc123"
+
+
+def png_bytes(size=(800, 1100)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", size, "white").save(buf, format="PNG")
+    return buf.getvalue()
+
+
+class FakeApi:
+    """Fake api + object store served through httpx.MockTransport."""
+
+    def __init__(self, jobs):
+        self.jobs = jobs
+        self.results: dict[str, dict] = {}
+        self.claims = 0
+        self.token_seen: list[str | None] = []
+        self.storage_got_token = False
+        self.fail_claims = 0
+        self.fail_results = 0
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.url.host == "files.example.test":
+            self.storage_got_token |= "x-service-token" in request.headers
+            if path.endswith("scan1.png"):
+                return httpx.Response(200, content=png_bytes())
+            if path.endswith("note1.wav"):
+                return httpx.Response(200, content=b"RIFFfakeaudio")
+            return httpx.Response(404)
+        self.token_seen.append(request.headers.get("x-service-token"))
+        if path == "/internal/v1/jobs/claim":
+            self.claims += 1
+            if self.fail_claims:
+                self.fail_claims -= 1
+                return httpx.Response(503)
+            jobs, self.jobs = self.jobs, []
+            return httpx.Response(200, json=jobs)
+        if path.startswith("/internal/v1/jobs/") and path.endswith("/result"):
+            if self.fail_results:
+                self.fail_results -= 1
+                return httpx.Response(500)
+            self.results[path.split("/")[4]] = json.loads(request.content)
+            return httpx.Response(204)
+        return httpx.Response(404)
+
+
+def ocr_job(job_id="11111111-1111-1111-1111-111111111111", page=1, **over):
+    payload = {"scan_id": "s1", "doc_type": f"bocw_form_page{page}", "template": "ts_form_xxvii",
+               "page": page, "object_url": OBJ, "script_hints": {}}
+    payload.update(over)
+    return {"job_id": job_id, "kind": "ocr", "bundle_id": "b1", "attempt": 1, "payload": payload}
+
+
+def asr_job(job_id="22222222-2222-2222-2222-222222222222", hint="bho"):
+    return {"job_id": job_id, "kind": "asr", "bundle_id": "b1", "attempt": 1,
+            "payload": {"voice_note_id": "v1", "audio_url": AUD, "language_hint": hint}}
+
+
+@pytest.fixture
+def settings():
+    return Settings(service_token=TOKEN, template_dir=TEMPLATE_DIR, poller_enabled=False,
+                    backoff_base_s=0.0, job_timeout_s=10.0)
+
+
+@pytest.fixture
+def make_runner(settings):
+    def _make(jobs, **setting_over):
+        from dataclasses import replace
+
+        s = replace(settings, **setting_over)
+        fake = FakeApi(jobs)
+        client = httpx.Client(transport=httpx.MockTransport(fake.handler))
+        return build_runner(s, client=client, sleep=lambda _: None), fake, s
+
+    return _make
+
+
+@pytest.fixture
+def api_client():
+    def _make(handler):
+        return ApiClient("http://api.test", TOKEN, httpx.Client(transport=httpx.MockTransport(handler)),
+                         max_retries=2, backoff_base_s=0, sleep=lambda _: None)
+
+    return _make

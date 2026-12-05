@@ -1,0 +1,130 @@
+# Telangana BOCW Form XXVII - OCR template (canonical field_key list for the platform).
+# PLACEHOLDER: every bounding box below is an evenly-spaced guess in normalised page
+# coordinates [x0, y0, x1, y1] with origin top-left, range 0..1. They MUST be calibrated
+# against real scans of the printed form before production use (see docs/TODO-PRODUCTION.md).
+template: ts_form_xxvii
+version: 1
+calibration: placeholder
+pages:
+  - page: 1
+    doc_type: bocw_form_page1
+    description: Header ids + photo, items 1-8, acknowledgement slip
+    zones:
+      - {key: enrollment.application_no, item: header, label: Application No (office use), bbox: [0.08, 0.04, 0.40, 0.07], type: text, script_hint: en}
+      - {key: enrollment.registration_no, item: header, label: Registration No (office use), bbox: [0.45, 0.04, 0.75, 0.07], type: text, script_hint: en}
+      - {key: worker.ration_card_no, item: header, label: Ration card no, bbox: [0.08, 0.08, 0.50, 0.11], type: text, script_hint: en}
+      - {key: worker.aadhaar_no, item: header, label: Aadhaar card no, bbox: [0.08, 0.12, 0.50, 0.15], type: digits, script_hint: en}
+      - {key: worker.photo, item: header, label: Passport photo, bbox: [0.78, 0.04, 0.95, 0.17], type: image, script_hint: en}
+      - {key: worker.full_name, item: "1", label: Name of applicant, bbox: [0.10, 0.18, 0.60, 0.22], type: text, script_hint: te}
+      - {key: worker.phone, item: "1", label: Phone number, bbox: [0.62, 0.18, 0.92, 0.22], type: digits, script_hint: en}
+      - {key: worker.dob, item: "3", label: Date of birth, bbox: [0.10, 0.30, 0.40, 0.33], type: date, script_hint: en}
+      - {key: worker.age_declared, item: "3", label: Age (if DOB unknown), bbox: [0.45, 0.30, 0.60, 0.33], type: digits, script_hint: en}
+      - {key: worker.father_or_husband, item: "4", label: Father / husband name, bbox: [0.10, 0.34, 0.80, 0.38], type: text, script_hint: te}
+      - {key: "nominee[0].name", item: "6", label: Nominee name, bbox: [0.10, 0.56, 0.60, 0.59], type: text, script_hint: te}
+      - {key: "nominee[0].father_or_husband", item: "6", label: Nominee father / husband name, bbox: [0.10, 0.60, 0.60, 0.63], type: text, script_hint: te}
+      - {key: "nominee[0].age", item: "6", label: Nominee age, bbox: [0.62, 0.56, 0.75, 0.59], type: digits, script_hint: en}
+      - {key: "nominee[0].relation", item: "6", label: Nominee relationship, bbox: [0.62, 0.60, 0.92, 0.63], type: text, script_hint: te}
+      - {key: worker.permanent_address, item: "7", label: Permanent address, bbox: [0.10, 0.66, 0.92, 0.74], type: text, script_hint: te}
+      - {key: worker.present_address, item: "8", label: Present address, bbox: [0.10, 0.75, 0.92, 0.83], type: text, script_hint: te}
+      - {key: enrollment.acknowledgement_no, item: ack, label: Acknowledgement slip number, bbox: [0.55, 0.90, 0.92, 0.94], type: text, script_hint: en}
+    checkbox_groups:
+      - key: worker.social_category
+        item: "2"
+        label: Caste / community
+        mode: single
+        script_hint: en
+        options:
+          - {value: SC, bbox: [0.10, 0.25, 0.14, 0.27]}
+          - {value: ST, bbox: [0.26, 0.25, 0.30, 0.27]}
+          - {value: BC, bbox: [0.42, 0.25, 0.46, 0.27]}
+          - {value: Minorities, bbox: [0.58, 0.25, 0.62, 0.27]}
+          - {value: Others, bbox: [0.76, 0.25, 0.80, 0.27]}
+    tables:
+      - key: dependant
+        item: "5"
+        label: Dependants (name, relationship, age)
+        bbox: [0.08, 0.40, 0.92, 0.54]
+        rows: 6
+        columns:
+          - {field: name, x: [0.00, 0.55], type: text, script_hint: te}
+          - {field: relation, x: [0.55, 0.85], type: text, script_hint: te}
+          - {field: age, x: [0.85, 1.00], type: digits, script_hint: en}
+  - page: 2
+    doc_type: bocw_form_page2
+    description: Items 9-13, declaration, fees and enclosures, place/date/signature
+    zones:
+      - {key: worker.employer_name, item: "9", label: Employer name, bbox: [0.10, 0.05, 0.92, 0.09], type: text, script_hint: te}
+      - {key: worker.employer_address, item: "9", label: Employer address, bbox: [0.10, 0.10, 0.92, 0.15], type: text, script_hint: te}
+      - {key: worker.trade, item: "10", label: Nature of work / trade, bbox: [0.10, 0.17, 0.92, 0.21], type: text, script_hint: te}
+      - {key: worker.bank_account, item: "11", label: Bank account number, bbox: [0.10, 0.24, 0.60, 0.27], type: digits, script_hint: en}
+      - {key: worker.bank_name, item: "11", label: Bank name, bbox: [0.10, 0.28, 0.60, 0.31], type: text, script_hint: en}
+      - {key: worker.bank_branch, item: "11", label: Bank branch, bbox: [0.10, 0.32, 0.60, 0.35], type: text, script_hint: te}
+      - {key: worker.bank_village_town, item: "11", label: Bank village / town, bbox: [0.62, 0.32, 0.92, 0.35], type: text, script_hint: te}
+      - {key: worker.origin_village_town, item: "13", label: Migrated from (village / town), bbox: [0.10, 0.52, 0.60, 0.56], type: text, script_hint: te}
+      - {key: worker.migration_details, item: "13", label: Details of place migrated from, bbox: [0.10, 0.57, 0.92, 0.63], type: text, script_hint: te}
+      - {key: worker.work_duration_value, item: declaration, label: Worked for (number), bbox: [0.30, 0.66, 0.42, 0.69], type: digits, script_hint: en}
+      - {key: worker.work_duration_unit, item: declaration, label: Worked for (days / months / years), bbox: [0.44, 0.66, 0.60, 0.69], type: choice, script_hint: te, choices: [days, months, years]}
+      - {key: enrollment.fee_paid_on, item: fees, label: Fee paid on, bbox: [0.55, 0.74, 0.92, 0.77], type: date, script_hint: en}
+      - {key: enrollment.declared_place, item: signature, label: Declaration place, bbox: [0.10, 0.88, 0.45, 0.91], type: text, script_hint: te}
+      - {key: enrollment.declared_on, item: signature, label: Declaration date, bbox: [0.10, 0.92, 0.45, 0.95], type: date, script_hint: en}
+      - {key: enrollment.signature, item: signature, label: Signature or thumb impression, bbox: [0.55, 0.87, 0.92, 0.96], type: image, script_hint: en}
+    checkbox_groups:
+      - key: worker.has_janashree_bima
+        item: "12a"
+        label: Janashree Bima Yojana
+        mode: single
+        script_hint: en
+        options:
+          - {value: "true", label: "yes", bbox: [0.62, 0.38, 0.66, 0.40]}
+          - {value: "false", label: "no", bbox: [0.78, 0.38, 0.82, 0.40]}
+      - key: worker.has_aam_aadmi_bima
+        item: "12b"
+        label: Aam Aadmi Bima Yojana / Indira Bima Yojana
+        mode: single
+        script_hint: en
+        options:
+          - {value: "true", label: "yes", bbox: [0.62, 0.41, 0.66, 0.43]}
+          - {value: "false", label: "no", bbox: [0.78, 0.41, 0.82, 0.43]}
+      - key: worker.has_aarogyasri
+        item: "12c"
+        label: Aarogyasri
+        mode: single
+        script_hint: en
+        options:
+          - {value: "true", label: "yes", bbox: [0.62, 0.44, 0.66, 0.46]}
+          - {value: "false", label: "no", bbox: [0.78, 0.44, 0.82, 0.46]}
+      - key: worker.is_migrant
+        item: "13"
+        label: Migrant worker
+        mode: single
+        script_hint: en
+        options:
+          - {value: "true", label: "yes", bbox: [0.62, 0.48, 0.66, 0.50]}
+          - {value: "false", label: "no", bbox: [0.78, 0.48, 0.82, 0.50]}
+      - key: enrollment.membership_term
+        item: fees
+        label: Membership term (50+12 for 1 year, 50+60 for 5 years)
+        mode: single
+        script_hint: en
+        options:
+          - {value: 1y, label: "50 + 12", bbox: [0.10, 0.74, 0.14, 0.76]}
+          - {value: 5y, label: "50 + 60", bbox: [0.30, 0.74, 0.34, 0.76]}
+      - key: enrollment.documents_attached
+        item: enclosures
+        label: Enclosures
+        mode: multi
+        script_hint: en
+        options:
+          - {value: photos, bbox: [0.10, 0.79, 0.14, 0.81]}
+          - {value: ration, bbox: [0.26, 0.79, 0.30, 0.81]}
+          - {value: voter_id, bbox: [0.42, 0.79, 0.46, 0.81]}
+          - {value: aadhaar, bbox: [0.58, 0.79, 0.62, 0.81]}
+          - {value: other_id, bbox: [0.74, 0.79, 0.78, 0.81]}
+      - key: enrollment.signature_type
+        item: signature
+        label: Signature or thumb impression
+        mode: single
+        script_hint: en
+        options:
+          - {value: signature, bbox: [0.55, 0.84, 0.59, 0.86]}
+          - {value: thumb, bbox: [0.75, 0.84, 0.79, 0.86]}

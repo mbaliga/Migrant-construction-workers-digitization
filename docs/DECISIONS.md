@@ -1,0 +1,9 @@
+- ml-worker: package `ml_worker`, FastAPI + sync httpx + a poller thread (not asyncio) — engines (Pillow, vendor SDKs) are blocking; one job at a time per process, scale by replicas
+- ml-worker: OCR blank values (empty cells, unused dependant rows, office-use ids) are omitted from the result, and image zones (photo, signature) are skipped — nothing to write to field_value; crops are a later feature
+- ml-worker: checkbox fields return one field per group; booleans (item 12, is_migrant) emit "true"/"false", membership_term "1y"/"5y", multi-select (enclosures) a comma-joined list — maps 1:1 onto api columns
+- ml-worker: language detection is part of AsrEngine.transcribe (language_hint=None means detect); no separate detector interface — vendors detect and transcribe in one call
+- ml-worker: India guard is lexical only (allow-list: .in, AWS ap-south-1/2, Azure India regions, plus EXTRA_ALLOWED_ENDPOINT_HOSTS); IP literals need an explicit override; checked in each Bhashini adapter constructor so startup aborts (CLI exit 2)
+- ml-worker: failed-job `error` carries only vetted messages (JobError/ApiError) or the exception type name — arbitrary exception text can echo personal values
+- ml-worker: presigned object URLs are fetched without X-Service-Token; httpx logger is muted to WARNING because it logs full URLs
+- ml-worker: template keys with brackets (dependant[i].x, nominee[0].x) are expanded from table/zone specs; dependant table has 6 rows; extra keys beyond the brief: worker.ration_card_no, worker.aadhaar_no, worker.migration_details, worker.work_duration_*, enrollment.fee_paid_on/membership_term/documents_attached/signature_type/application_no/registration_no
+- ml-worker: /v1/process-once requires X-Service-Token and is disabled while ML_SERVICE_TOKEN is empty — it triggers real work and calls the api
