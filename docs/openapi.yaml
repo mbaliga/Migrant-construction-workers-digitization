@@ -7,8 +7,41 @@ info:
 servers:
 - url: http://localhost:8080
   description: Local development
-paths: {}
+paths:
+  /v1/admin/audit/verify:
+    get:
+      tags:
+      - audit-controller
+      operationId: verify
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AuditVerifyResponse"
 components:
+  schemas:
+    AuditVerifyResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        rowsChecked:
+          type: integer
+          format: int64
+        firstBrokenId:
+          type:
+          - integer
+          - "null"
+          format: int64
+        reason:
+          type:
+          - string
+          - "null"
+      required:
+      - ok
+      - rowsChecked
   securitySchemes:
     bearerAuth:
       type: http

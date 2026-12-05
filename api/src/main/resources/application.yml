@@ -50,8 +50,8 @@ bocw:
     secret: ${JWT_SECRET:dev-only-change-me-dev-only-change-me-0123456789}
   crypto:
     provider: ${CRYPTO_PROVIDER:local}
-    local-master-key: ${CRYPTO_MASTER_KEY:ZGV2LW9ubHktbWFzdGVyLWtleS0zMi1ieXRlcy0hISE=}
-    blind-index-key: ${CRYPTO_BLIND_INDEX_KEY:ZGV2LW9ubHktYmxpbmQtaW5kZXgta2V5LTMyLWJ5dGVz}
+    local-master-key: ${BOCW_MASTER_KEY:${CRYPTO_MASTER_KEY:ZGV2LW9ubHktbWFzdGVyLWtleS0zMi1ieXRlcy0hISE=}}
+    blind-index-key: ${BOCW_BLIND_INDEX_KEY:${CRYPTO_BLIND_INDEX_KEY:ZGV2LW9ubHktYmxpbmQtaW5kZXgta2V5LTMyLWJ5dGVz}}
   storage:
     endpoint: ${S3_ENDPOINT:http://localhost:9000}
     region: ${S3_REGION:ap-south-1}

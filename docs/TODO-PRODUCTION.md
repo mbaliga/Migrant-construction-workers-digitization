@@ -35,3 +35,13 @@
 - [ ] Ration-card format check is deliberately lenient; tighten per Telangana card series once the board confirms formats
 - [ ] Verify with the board whether `valid_until` is the last valid day (enrolled_on + term − 1 day) and whether the 90-day work-duration rule should hard-fail
 - [ ] Derive IFSC from bank + branch (the form has no IFSC); needs a bank-branch directory
+
+## Crypto, audit, logging (milestone 2)
+- [ ] `AwsKmsKeyService` is a PLACEHOLDER stub: implement with the AWS KMS SDK (GenerateDataKey/Decrypt with encryption context), move the blind-index key into KMS/Secrets Manager, and define key rotation (re-wrap data keys, rotate blind-index key with dual-write reindexing)
+- [ ] Per-node key cache means crypto-shred takes up to the cache TTL (5 min) to bite on other nodes; add cache invalidation over Postgres LISTEN/NOTIFY or a short TTL for erasure-sensitive paths
+- [ ] Erasure workflow: `destroyKeys` is the primitive; still needed are the DPDP request flow, erasure of S3 objects (photos, scans, audio) and of non-encrypted derivatives, backup expiry so shredded keys do not live on in PITR backups beyond policy
+- [ ] Blind indexes of low-entropy values (phone, ration card) are brute-forceable by anyone holding the blind-index key; protect that key like the master key and rate-limit lookup endpoints
+- [ ] Audit chain is verified only on demand: schedule `verifyChain()` and anchor the head hash externally (WORM/object-lock); the full walk is O(rows), add incremental verification from a checkpoint for large logs
+- [ ] Audit appends take one global advisory lock; revisit with per-partition chains or batched appends if audit write volume grows (the 1M-worker seed is the test)
+- [ ] `audit_log` reads of the latest hash scan the partitioned table by id; add a chain-head table if latency shows up in the load test
+- [ ] `LogScrubber` is regex based: add a log-shipping-side scrub/verify, review third-party loggers, and extend patterns (Telugu/Hindi digits in free text, PAN, passport, vehicle numbers) after a DPDP review

@@ -57,3 +57,26 @@
 - shared-model: drafts store PII as plain strings named like the column without `_enc`, bidx columns appear as `<name>BidxInput` (text to HMAC); the acknowledgement date and receiving official have no enrollment column and are not mapped
 - shared-model: `FormXXVIIMapper.toForm` rebuilds a canonical form from drafts for round-trip tests and for pre-filling the tech app
 - shared-model: DTOs are limited to FieldErrorDto/ProblemDto/TokenResponse/OTP requests/SchemeEligibilityDto/ReceiptResponse/ValidationResponse, annotation-free; serialisation is the api's or apps' concern
+
+## crypto / audit / logging (milestone 2)
+- crypto: blind-index HMAC key is a dedicated key from env/KeyService (`BOCW_BLIND_INDEX_KEY`), NOT a worker data key — a phone/ration-card lookup must work before the worker row (and its data key) exists, and one global key keeps `_bidx` UNIQUE/equality joins possible across workers
+- crypto: each blind index type is domain-separated by a label inside the HMAC input (`phone`, `name`, `ration_card`, `aadhaar`) so equal strings in different columns never collide
+- crypto: master key env var is `BOCW_MASTER_KEY` (brief); the foundation's `CRYPTO_MASTER_KEY`/`CRYPTO_BLIND_INDEX_KEY` remain accepted as fallbacks so docker-compose and `.env.example` keep working
+- crypto: dependants and nominees are encrypted under the WORKER's data key (owner = worker id), so crypto-shredding one worker erases the whole family record
+- crypto: ciphertext = version byte 0x01 + 16-byte key id + 12-byte random IV + ct||tag, AAD = table|column|row id; the key id inside the blob lets key rotation coexist with old rows
+- crypto: decrypt takes the expected owner and purpose and rejects a blob whose key belongs to another owner/purpose (`KeyMismatchException`) before attempting GCM — per-worker isolation is enforced, not just implied
+- crypto: wrapped data keys are bound (GCM AAD) to key id, owner and purpose, so swapping `wrapped_key` between rows in the DB fails to unwrap
+- crypto: `generateDataKey` is get-or-create and runs creation in REQUIRES_NEW; refuses (KeyDestroyedException) for an owner that has any destroyed key, so erased workers are never silently re-keyed
+- crypto: key cache is per node (TTL 5 min, 10k entries, LRU); `destroyKeys` evicts locally at once, other nodes stop within the TTL
+- crypto: `AwsKmsKeyService` is a throwing stub selected by `bocw.crypto.provider=aws-kms`; only the interface contract and intended design are documented
+- audit: row hash excludes the identity `id` (assigned at insert) and covers `at` truncated to microseconds plus actor, action, entity, reason, ip, request id and a canonical (key-sorted) JSON of `detail`; verification orders by id
+- audit: `detail` is `Map<String,String>` only, so the canonical form is exact after a jsonb round trip
+- audit: appends use REQUIRES_NEW plus `pg_advisory_xact_lock` — attempted accesses are logged even if the caller rolls back and the lock is held only for the insert; the cost is one global serial point, acceptable at audit volumes
+- audit: `@Audited` is a Spring AOP aspect (adds spring-boot-starter-aop) that records BEFORE the method runs, since an attempted disclosure should be logged even if the method then fails
+- audit: `GET /v1/admin/audit/verify` checks `AuthenticatedPrincipal.role == SUPER_ADMIN` in the controller (identity's JWT filter is not built yet) and audits its own invocation
+- audit: tamper tests use `session_replication_role = replica` as superuser to get past the immutability triggers; in production no application role has that privilege
+- logging: scrubbing lives in a logstash `JsonGeneratorDecorator` so it covers message, MDC, structured args and stack traces in one place; field names with sensitive tokens are masked whole
+- logging: sensitive key matching is token-based (snake/camel/dash) with a small safe-list (`logger_name`, `hostname`, ...); it over-masks rather than under-masks
+- logging: digit-run and Aadhaar patterns skip digits touching letters or hyphens so UUIDs and ids stay readable; blobs are runs of >= 64 base64/url-safe chars
+- logging: `AccessLogFilter` logs method, path, status, duration only — no query string, headers or body
+- common: RlsContext/RlsTransactions already existed from the foundation; M2 adds `RlsContextTest` (principal mapping, fail-closed `runAsCurrent`, real RLS steering) instead of re-implementing it

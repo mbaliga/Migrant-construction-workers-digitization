@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
-    <!-- Structured JSON logs; request_id comes from MDC (RequestIdFilter). Never log personal data. -->
+    <!-- Structured JSON logs; request_id comes from MDC (RequestIdFilter). Every string value is scrubbed of personal data
+         by ScrubbingJsonGeneratorDecorator (see LogScrubber). Never log personal data or request bodies in the first place. -->
     <appender name="JSON" class="ch.qos.logback.core.ConsoleAppender">
         <encoder class="net.logstash.logback.encoder.LogstashEncoder">
             <includeMdcKeyName>request_id</includeMdcKeyName>
+            <jsonGeneratorDecorator class="org.bocw.platform.common.logging.ScrubbingJsonGeneratorDecorator"/>
             <fieldNames>
                 <timestamp>ts</timestamp>
                 <message>msg</message>
