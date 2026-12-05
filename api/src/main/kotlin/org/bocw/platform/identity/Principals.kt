@@ -1,0 +1,103 @@
+package org.bocw.platform.identity
+
+import java.security.MessageDigest
+import java.sql.Timestamp
+import java.time.Instant
+import java.util.UUID
+import org.bocw.platform.common.AuthenticatedPrincipal
+import org.bocw.platform.common.Role
+import org.bocw.platform.common.RlsContext
+import org.bocw.platform.common.RlsTransactions
+import org.bocw.platform.crypto.BlindIndex
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.stereotype.Component
+
+fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
+
+fun ts(i: Instant): Timestamp = Timestamp.from(i)
+
+/** Region id expansion: a region plus all its descendants (state admin -> its districts), as RLS expects. */
+@Component
+class RegionService(private val jdbc: JdbcTemplate) {
+    fun expand(ids: Collection<UUID>): List<UUID> {
+        if (ids.isEmpty()) return emptyList()
+        return jdbc.query(
+            """WITH RECURSIVE r(id) AS (
+                   SELECT id FROM region WHERE id = ANY (?) AND deleted_at IS NULL
+                   UNION
+                   SELECT c.id FROM region c JOIN r ON c.parent_id = r.id WHERE c.deleted_at IS NULL)
+               SELECT id FROM r ORDER BY id""",
+            { rs, _ -> rs.getObject(1, UUID::class.java) },
+            ids.toTypedArray(),
+        )
+    }
+}
+
+/** Looks up login subjects. Worker rows are behind RLS, so login lookups run under the `system` context. */
+@Component
+class SubjectLookup(
+    private val jdbc: JdbcTemplate,
+    private val rls: RlsTransactions,
+    private val blind: BlindIndex,
+    private val regions: RegionService,
+) {
+    /** Worker id for a (normalised) phone via phone_bidx; null for unknown or deceased/deleted workers. */
+    fun workerIdByPhone(e164: String): UUID? {
+        val bidx = blind.phone(e164) ?: return null
+        return rls.run(RlsContext.system()) {
+            jdbc.query(
+                "SELECT id FROM worker WHERE phone_bidx = ? AND deleted_at IS NULL AND status <> 'deceased'",
+                { rs, _ -> rs.getObject(1, UUID::class.java) }, bidx,
+            ).firstOrNull()
+        }
+    }
+
+    private fun workerActive(id: UUID): Boolean = rls.run(RlsContext.system()) {
+        jdbc.queryForObject("SELECT count(*) FROM worker WHERE id = ? AND deleted_at IS NULL AND status <> 'deceased'", Int::class.java, id)!! > 0
+    }
+
+    /**
+     * Rebuilds the principal for a subject from current DB state (used at login and on every refresh, so region/permission
+     * changes, disabled admins, exited techs and revoked devices take effect within one access-token lifetime).
+     */
+    fun load(kind: String, id: UUID, deviceId: UUID?): AuthenticatedPrincipal? = when (kind) {
+        "worker" -> if (workerActive(id)) AuthenticatedPrincipal(id, Role.WORKER, emptyList(), RolePermissions.effective(Role.WORKER)) else null
+        "field_tech" -> loadTech(id, deviceId)
+        "admin" -> loadAdmin(id)
+        else -> null
+    }
+
+    private fun loadTech(id: UUID, deviceId: UUID?): AuthenticatedPrincipal? {
+        deviceId ?: return null
+        val ok = jdbc.queryForObject(
+            """SELECT count(*) FROM device d JOIN field_tech t ON t.id = d.tech_id
+               WHERE d.id = ? AND d.tech_id = ? AND d.revoked_at IS NULL AND d.deleted_at IS NULL
+                 AND t.status = 'active' AND t.deleted_at IS NULL""",
+            Int::class.java, deviceId, id,
+        )!!
+        if (ok == 0) return null
+        val region = jdbc.queryForObject("SELECT assigned_region_id FROM field_tech WHERE id = ?", UUID::class.java, id)
+        return AuthenticatedPrincipal(id, Role.FIELD_TECH, regions.expand(listOfNotNull(region)), RolePermissions.effective(Role.FIELD_TECH), deviceId)
+    }
+
+    private fun loadAdmin(id: UUID): AuthenticatedPrincipal? {
+        class Row(val role: String, val regions: List<UUID>, val perms: List<String>)
+        val row = jdbc.query(
+            "SELECT role, region_ids, perms FROM admin_user WHERE id = ? AND status = 'active' AND deleted_at IS NULL",
+            { rs, _ ->
+                Row(
+                    rs.getString(1),
+                    (rs.getArray(2).array as Array<*>).map { it as UUID },
+                    (rs.getArray(3).array as Array<*>).map { it as String },
+                )
+            }, id,
+        ).firstOrNull() ?: return null
+        val role = Role.fromWire(row.role)
+        val regionIds = if (role == Role.SUPER_ADMIN) emptyList() else regions.expand(row.regions)
+        return AuthenticatedPrincipal(id, role, regionIds, RolePermissions.effective(role, row.perms))
+    }
+
+    fun deviceActive(deviceId: UUID): Boolean = jdbc.queryForObject(
+        "SELECT count(*) FROM device WHERE id = ? AND revoked_at IS NULL AND deleted_at IS NULL", Int::class.java, deviceId,
+    )!! > 0
+}

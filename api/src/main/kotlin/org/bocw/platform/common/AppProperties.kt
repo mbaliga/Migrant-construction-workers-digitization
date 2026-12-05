@@ -6,15 +6,48 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 @ConfigurationProperties(prefix = "bocw")
 data class AppProperties(
     val jwt: Jwt = Jwt(),
+    val identity: Identity = Identity(),
     val crypto: Crypto = Crypto(),
     val storage: Storage = Storage(),
     val mlWorker: MlWorker = MlWorker(),
 ) {
     data class Jwt(
         val issuer: String = "bocw-platform",
-        /** HS256 signing secret for dev; replaced by an asymmetric key / OIDC in production. PLACEHOLDER. */
-        val secret: String = "dev-only-change-me-dev-only-change-me-0123456789",
-        val accessTtlMinutes: Long = 30,
+        /**
+         * ES256 signing key: PKCS#8 PEM of an EC P-256 private key (env BOCW_JWT_PRIVATE_KEY_PEM; literal `\n` accepted).
+         * Blank = generate an EPHEMERAL key at startup (dev/test only, tokens die with the process; refused under profile `prod`).
+         */
+        val privateKeyPem: String = "",
+        val accessTtlMinutes: Long = 15,
+    )
+
+    data class Identity(
+        val otpTtlSeconds: Long = 300,
+        val otpMaxAttempts: Int = 5,
+        val otpPerPhonePerHour: Int = 5,
+        val otpPerIpPerHour: Int = 30,
+        val pinMaxFailures: Int = 5,
+        val pinBcryptStrength: Int = 12,
+        val workerRefreshTtlDays: Long = 30,
+        val techRefreshTtlDays: Long = 7,
+        val adminRefreshTtlHours: Long = 12,
+        val enrollmentCodeTtlHours: Long = 24,
+        val loginChallengeTtlSeconds: Long = 120,
+        val devAdminLogin: DevAdminLogin = DevAdminLogin(),
+    )
+
+    /** Dev-only admin password login (profile `dev` sets enabled=true) plus the demo admins seeded at startup. */
+    data class DevAdminLogin(
+        val enabled: Boolean = false,
+        val admins: List<DevAdmin> = emptyList(),
+    )
+
+    data class DevAdmin(
+        val email: String = "",
+        val password: String = "",
+        val role: String = "district_coordinator",
+        /** District names (demo regions are created on demand); a state_admin gets the whole demo state. */
+        val districts: List<String> = emptyList(),
     )
 
     data class Crypto(

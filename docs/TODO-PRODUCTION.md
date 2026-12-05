@@ -45,3 +45,16 @@
 - [ ] Audit appends take one global advisory lock; revisit with per-partition chains or batched appends if audit write volume grows (the 1M-worker seed is the test)
 - [ ] `audit_log` reads of the latest hash scan the partitioned table by id; add a chain-head table if latency shows up in the load test
 - [ ] `LogScrubber` is regex based: add a log-shipping-side scrub/verify, review third-party loggers, and extend patterns (Telugu/Hindi digits in free text, PAN, passport, vehicle numbers) after a DPDP review
+
+## Identity (milestone 3)
+- [ ] Real SMS provider: replace `MockOtpSender` with a DLT-registered Indian gateway (template IDs, sender ID), send asynchronously via the job queue so response time does not reveal whether a phone is registered, and add delivery receipts/fallback
+- [ ] Real OIDC: implement `OidcTokenVerifier` against the IdP JWKS (issuer, audience, nonce, exp), enforce MFA at the IdP, and remove `bocw.identity.dev-admin-login` and the demo admins (dev profile only; never enable in production)
+- [ ] JWT key management: load `BOCW_JWT_PRIVATE_KEY_PEM` from a secret manager/KMS, add `kid` rotation with a published JWKS so keys can roll without logging everyone out; ephemeral keys must never reach shared environments
+- [ ] Device-bound token check hits the DB on every request: add a short-TTL cache or a revocation broadcast if the load test shows it; also consider Android Key Attestation at enrolment (verify the key is hardware-backed and the app is genuine)
+- [ ] Throttling by IP for PIN login and device enrolment is not implemented (PIN has per-worker lockout, enrolment codes burn after 5 guesses); add an edge/WAF rate limit and alert on lockout spikes
+- [ ] Lock-out is a denial-of-service vector for a known phone (5 bad PINs lock the worker for minutes); OTP login still works while locked, but review the policy with the NGO
+- [ ] OTP/PIN endpoints and `/v1/devices/enroll` need CAPTCHA/attestation or similar bot protection once exposed publicly
+- [ ] `POST /v1/workers/{id}/aadhaar/verify` and the real `AadhaarAuthProvider` (Sub-AUA onboarding, licensed partner SDK, consent check, encrypted token + last4 storage) are not built; only the interface and mock exist
+- [ ] Expired `otp_challenge`, `device_login_challenge`, used `tech_enrollment_code` and expired `refresh_token` rows are never purged: add a nightly cleanup job
+- [ ] Tokens are bearer tokens in headers: define app-side storage (Android Keystore-wrapped), and consider DPoP/device-signature binding of the refresh token for field techs
+- [ ] `MockOtpSender` keeps the last 1000 messages (including OTPs) in memory; it refuses to start under profile `prod`, make sure deployments set that profile

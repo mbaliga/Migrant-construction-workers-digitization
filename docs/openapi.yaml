@@ -7,7 +7,356 @@ info:
 servers:
 - url: http://localhost:8080
   description: Local development
+tags:
+- name: "Auth: session"
+  description: "Token refresh (rotating, single use), logout and caller introspection."
+- name: Field tech devices
+  description: "Device enrolment with a one-time admin-issued code, device revocation\
+    \ and signature-based tech login."
+- name: "Auth: worker"
+  description: Phone OTP login with a 4-digit PIN fallback. Workers must already exist
+    (created by field techs during enrollment).
+- name: "Auth: admin"
+  description: Back-office login. Production uses the external OIDC provider; the
+    password login exists in the dev profile only.
 paths:
+  /v1/devices/enroll:
+    post:
+      tags:
+      - Field tech devices
+      summary: Enrol a device (public key) using the one-time code
+      description: "No bearer token: the tech proves themselves with employee_code\
+        \ + the admin-issued enrolment_code. `public_key` must be a base64 X.509 SubjectPublicKeyInfo\
+        \ of an ECDSA P-256 key (Android Keystore). Bad/expired code is 401 `invalid_enrollment_code`;\
+        \ a malformed or non-P-256 key is 400 `invalid_public_key` (code not consumed)."
+      operationId: enroll
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EnrollDeviceBody"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EnrollDeviceResponse"
+  /v1/auth/worker/pin/set:
+    post:
+      tags:
+      - "Auth: worker"
+      summary: Set or change the 4-digit PIN (authenticated worker)
+      operationId: setPin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PinSetBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+      security:
+      - bearerAuth: []
+  /v1/auth/worker/pin/reset:
+    post:
+      tags:
+      - "Auth: worker"
+      summary: Reset the PIN with an OTP
+      description: Request an OTP with purpose=pin_reset first. Clears any lock and
+        revokes existing sessions.
+      operationId: resetPin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PinResetBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+  /v1/auth/worker/pin/login:
+    post:
+      tags:
+      - "Auth: worker"
+      summary: PIN login (fallback when SMS is unavailable)
+      description: "5 consecutive failures lock the PIN with doubling backoff (1,\
+        \ 2, 4 ... 60 min). Bad PIN, locked, no PIN set and unknown phone are all\
+        \ 401 `invalid_credentials`."
+      operationId: pinLogin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PinLoginBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AuthTokens"
+  /v1/auth/worker/otp/verify:
+    post:
+      tags:
+      - "Auth: worker"
+      summary: Verify the OTP and receive tokens
+      description: "Wrong, expired, exhausted or unknown-phone attempts are all 401\
+        \ `invalid_otp`."
+      operationId: verifyOtp
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OtpVerifyBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AuthTokens"
+  /v1/auth/worker/otp/request:
+    post:
+      tags:
+      - "Auth: worker"
+      summary: Request a login OTP by SMS
+      description: "Always answers 202 for a well-formed phone, whether or not a worker\
+        \ is registered (no enumeration). Limits: 5 requests per phone and 30 per\
+        \ IP per hour (429). Code: 6 digits, valid 5 minutes, 5 verification attempts.\
+        \ `purpose=pin_reset` issues a code usable only at /pin/reset."
+      operationId: requestOtp
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OtpRequestBody"
+        required: true
+      responses:
+        "202":
+          description: Accepted
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/OtpAccepted"
+  /v1/auth/tech/login:
+    post:
+      tags:
+      - Field tech devices
+      summary: Field tech login with a device-signed challenge
+      description: "`signature` = base64(DER SHA256withECDSA) over the UTF-8 bytes\
+        \ of `bocw-tech-login/v1\\n{challenge_id}\\n{nonce}\\n{device_id}\\n{employee_code}`\
+        \ (nonce exactly as returned). The JWT carries `device_id`. A revoked device\
+        \ that proves key possession gets 403 `device_revoked`; everything else is\
+        \ 401 `invalid_credentials`."
+      operationId: login
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TechLoginBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AuthTokens"
+  /v1/auth/tech/challenge:
+    post:
+      tags:
+      - Field tech devices
+      summary: Get a login challenge for a field tech
+      description: "Always answers 200 (unknown employee codes get an unusable challenge).\
+        \ Challenge valid 2 minutes, single use."
+      operationId: challenge
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TechChallengeBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TechChallengeResponse"
+  /v1/auth/refresh:
+    post:
+      tags:
+      - "Auth: session"
+      summary: Exchange a refresh token for a new token pair
+      description: "The presented refresh token is consumed. Presenting an already-used\
+        \ token revokes the whole session (theft detection). Role, regions and permissions\
+        \ are re-read from the database, so revoked devices and disabled users cannot\
+        \ refresh."
+      operationId: refresh
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AuthTokens"
+  /v1/auth/logout:
+    post:
+      tags:
+      - "Auth: session"
+      summary: Revoke the session the refresh token belongs to
+      operationId: logout
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+      security:
+      - bearerAuth: []
+  /v1/auth/admin/oidc:
+    post:
+      tags:
+      - "Auth: admin"
+      summary: Exchange an external OIDC id_token for our JWT
+      description: "Structure only: answers 501 `oidc_not_configured` until an OidcTokenVerifier\
+        \ is wired to the IdP. The user must already exist in admin_user (matched\
+        \ by oidc_subject, or email on first login)."
+      operationId: oidcLogin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OidcLoginBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AuthTokens"
+  /v1/auth/admin/login:
+    post:
+      tags:
+      - "Auth: admin"
+      summary: "DEV ONLY: username/password admin login"
+      description: 404 unless the `dev` profile enabled `bocw.identity.dev-admin-login`.
+      operationId: login_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminLoginBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AuthTokens"
+  /v1/admin/techs/{id}/enrollment-code:
+    post:
+      tags:
+      - Field tech devices
+      summary: Issue a one-time device enrolment code for a field tech
+      description: "Valid 24 hours, single use, 5 wrong attempts burn it. Issuing\
+        \ a new code revokes earlier unused ones. District coordinators may only act\
+        \ on techs assigned inside their regions. Hand the code to the tech out of\
+        \ band."
+      operationId: issueCode
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EnrollmentCodeResponse"
+      security:
+      - bearerAuth: []
+  /v1/admin/devices/{id}/revoke:
+    post:
+      tags:
+      - Field tech devices
+      summary: Revoke a device
+      description: Sets revoked_at (idempotent) and kills every refresh token bound
+        to the device; its access tokens stop working immediately. `DELETE` on the
+        same path does the same.
+      operationId: revokePost
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DeviceRevokedResponse"
+      security:
+      - bearerAuth: []
+    delete:
+      tags:
+      - Field tech devices
+      summary: Revoke a device (same as POST)
+      operationId: revokeDelete
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DeviceRevokedResponse"
+      security:
+      - bearerAuth: []
+  /v1/auth/me:
+    get:
+      tags:
+      - "Auth: session"
+      summary: Claims of the current access token
+      operationId: me
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/MeResponse"
+      security:
+      - bearerAuth: []
   /v1/admin/audit/verify:
     get:
       tags:
@@ -20,8 +369,313 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/AuditVerifyResponse"
+  /test-probe/worker-regions:
+    get:
+      tags:
+      - rls-probe-controller
+      operationId: regions
+      parameters:
+      - name: ids
+        in: query
+        required: true
+        schema:
+          type: array
+          items:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  type: string
 components:
   schemas:
+    EnrollDeviceBody:
+      type: object
+      properties:
+        employee_code:
+          type: string
+          maxLength: 64
+          minLength: 0
+        enrollment_code:
+          type: string
+          example: K7M2Q-9XH4P
+          maxLength: 32
+          minLength: 0
+        public_key:
+          type: string
+          description: base64 X.509 SubjectPublicKeyInfo of an ECDSA P-256 key
+          maxLength: 400
+          minLength: 0
+        model:
+          type:
+          - string
+          - "null"
+          maxLength: 100
+          minLength: 0
+        android_version:
+          type: string
+          maxLength: 20
+          minLength: 0
+      required:
+      - employee_code
+      - enrollment_code
+      - public_key
+    EnrollDeviceResponse:
+      type: object
+      properties:
+        device_id:
+          type: string
+        tech_id:
+          type: string
+      required:
+      - device_id
+      - tech_id
+    PinSetBody:
+      type: object
+      properties:
+        pin:
+          type: string
+          example: "4821"
+          maxLength: 4
+          minLength: 4
+      required:
+      - pin
+    PinResetBody:
+      type: object
+      properties:
+        phone:
+          type: string
+          maxLength: 20
+          minLength: 0
+        code:
+          type: string
+          maxLength: 6
+          minLength: 6
+        new_pin:
+          type: string
+          maxLength: 4
+          minLength: 4
+      required:
+      - code
+      - new_pin
+      - phone
+    PinLoginBody:
+      type: object
+      properties:
+        phone:
+          type: string
+          maxLength: 20
+          minLength: 0
+        pin:
+          type: string
+          maxLength: 4
+          minLength: 4
+      required:
+      - phone
+      - pin
+    AuthTokens:
+      type: object
+      description: "Token pair. Send `access_token` as `Authorization: Bearer ...`;\
+        \ exchange `refresh_token` at /v1/auth/refresh (single use, rotated)."
+      properties:
+        access_token:
+          type: string
+        expires_in:
+          type: integer
+          format: int64
+        refresh_token:
+          type: string
+        token_type:
+          type: string
+        role:
+          type: string
+      required:
+      - access_token
+      - expires_in
+      - refresh_token
+      - role
+      - token_type
+    OtpVerifyBody:
+      type: object
+      properties:
+        phone:
+          type: string
+          maxLength: 20
+          minLength: 0
+        code:
+          type: string
+          example: "123456"
+          maxLength: 6
+          minLength: 6
+      required:
+      - code
+      - phone
+    OtpRequestBody:
+      type: object
+      properties:
+        phone:
+          type: string
+          description: Indian mobile number; any common format is normalised
+          example: "+919876543210"
+          maxLength: 20
+          minLength: 0
+        purpose:
+          type:
+          - string
+          - "null"
+          default: login
+          enum:
+          - login
+          - pin_reset
+      required:
+      - phone
+    OtpAccepted:
+      type: object
+      properties:
+        status:
+          type: string
+        expires_in_seconds:
+          type: integer
+          format: int64
+      required:
+      - expires_in_seconds
+      - status
+    TechLoginBody:
+      type: object
+      properties:
+        employee_code:
+          type: string
+          maxLength: 64
+          minLength: 0
+        device_id:
+          type: string
+          maxLength: 64
+          minLength: 0
+        challenge_id:
+          type: string
+          maxLength: 64
+          minLength: 0
+        signature:
+          type: string
+          description: base64 of the ASN.1 DER SHA256withECDSA signature
+          maxLength: 200
+          minLength: 0
+      required:
+      - challenge_id
+      - device_id
+      - employee_code
+      - signature
+    TechChallengeBody:
+      type: object
+      properties:
+        employee_code:
+          type: string
+          maxLength: 64
+          minLength: 0
+      required:
+      - employee_code
+    TechChallengeResponse:
+      type: object
+      properties:
+        challenge_id:
+          type: string
+        nonce:
+          type: string
+        expires_in_seconds:
+          type: integer
+          format: int64
+      required:
+      - challenge_id
+      - expires_in_seconds
+      - nonce
+    RefreshBody:
+      type: object
+      properties:
+        refresh_token:
+          type: string
+          maxLength: 200
+          minLength: 0
+      required:
+      - refresh_token
+    OidcLoginBody:
+      type: object
+      properties:
+        id_token:
+          type: string
+          maxLength: 8000
+          minLength: 0
+      required:
+      - id_token
+    AdminLoginBody:
+      type: object
+      properties:
+        username:
+          type: string
+          maxLength: 200
+          minLength: 0
+        password:
+          type: string
+          maxLength: 200
+          minLength: 0
+      required:
+      - password
+      - username
+    EnrollmentCodeResponse:
+      type: object
+      properties:
+        code:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        tech_id:
+          type: string
+      required:
+      - code
+      - expires_at
+      - tech_id
+    DeviceRevokedResponse:
+      type: object
+      properties:
+        device_id:
+          type: string
+        revoked_at:
+          type: string
+          format: date-time
+        tokens_revoked:
+          type: integer
+          format: int32
+      required:
+      - device_id
+      - revoked_at
+      - tokens_revoked
+    MeResponse:
+      type: object
+      properties:
+        sub:
+          type: string
+        role:
+          type: string
+        region_ids:
+          type: array
+          items:
+            type: string
+        perms:
+          type: array
+          items:
+            type: string
+        device_id:
+          type: string
+      required:
+      - perms
+      - region_ids
+      - role
+      - sub
     AuditVerifyResponse:
       type: object
       properties:

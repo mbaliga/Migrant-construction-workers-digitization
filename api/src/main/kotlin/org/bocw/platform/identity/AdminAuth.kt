@@ -1,0 +1,175 @@
+package org.bocw.platform.identity
+
+import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.tags.Tag
+import jakarta.validation.Valid
+import java.security.MessageDigest
+import java.time.Clock
+import java.util.UUID
+import org.bocw.platform.audit.AuditActor
+import org.bocw.platform.audit.AuditService
+import org.bocw.platform.common.ApiException
+import org.bocw.platform.common.AppProperties
+import org.bocw.platform.common.NotFoundException
+import org.bocw.platform.common.Role
+import org.bocw.platform.common.UnauthorizedException
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.ObjectProvider
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
+import org.springframework.boot.ApplicationArguments
+import org.springframework.boot.ApplicationRunner
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.http.HttpStatus
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.stereotype.Component
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RestController
+
+/** Claims we need from a verified external (OIDC) id_token. */
+data class OidcIdentity(val subject: String, val email: String?)
+
+/** Verifies an id_token from the NGO's identity provider (Keycloak/Entra/Google Workspace...). */
+interface OidcTokenVerifier {
+    /** @throws InvalidTokenException when the token is not valid (signature, issuer, audience, expiry, nonce). */
+    fun verify(idToken: String): OidcIdentity
+}
+
+/**
+ * Default: no external IdP configured. TODO(production): implement against the IdP's JWKS (issuer + audience + exp +
+ * nonce checks) and map `sub`/email to admin_user.oidc_subject/email; see docs/TODO-PRODUCTION.md.
+ */
+class StubOidcTokenVerifier : OidcTokenVerifier {
+    override fun verify(idToken: String): OidcIdentity = throw OidcNotConfiguredException()
+}
+
+class OidcNotConfiguredException : ApiException(HttpStatus.NOT_IMPLEMENTED, "oidc_not_configured", "External identity provider is not configured")
+
+@Configuration
+class OidcConfig {
+    @Bean
+    @ConditionalOnMissingBean(OidcTokenVerifier::class)
+    fun oidcTokenVerifier(): OidcTokenVerifier = StubOidcTokenVerifier()
+}
+
+/** Issues our JWT for back-office users; the role, regions and permissions always come from admin_user. */
+@Component
+class AdminAuthService(
+    private val jdbc: JdbcTemplate,
+    private val subjects: SubjectLookup,
+    private val tokens: TokenService,
+    private val audit: AuditService,
+    private val clock: Clock,
+) {
+    fun loginByOidc(identity: OidcIdentity): AuthTokens {
+        val id = jdbc.query(
+            """SELECT id FROM admin_user WHERE status = 'active' AND deleted_at IS NULL
+               AND (oidc_subject = ? OR (oidc_subject IS NULL AND ?::text IS NOT NULL AND lower(email) = lower(?)))
+               ORDER BY (oidc_subject IS NOT NULL) DESC LIMIT 1""",
+            { rs, _ -> rs.getObject(1, UUID::class.java) }, identity.subject, identity.email, identity.email,
+        ).firstOrNull() ?: throw UnauthorizedException("Invalid credentials", "invalid_credentials")
+        if (identity.email != null) jdbc.update("UPDATE admin_user SET oidc_subject = ? WHERE id = ? AND oidc_subject IS NULL", identity.subject, id)
+        return issue(id, "oidc")
+    }
+
+    fun issue(adminId: UUID, method: String): AuthTokens {
+        val p = subjects.load("admin", adminId, null) ?: throw UnauthorizedException("Invalid credentials", "invalid_credentials")
+        jdbc.update("UPDATE admin_user SET last_login_at = ? WHERE id = ?", ts(clock.instant()), adminId)
+        audit.recordAs(AuditActor.of(p), "login", "admin_user", adminId, detail = mapOf("method" to method))
+        return tokens.issueNewSession(p)
+    }
+}
+
+/**
+ * DEV ONLY: password login against admins declared in configuration (profile `dev`). The bean does not exist unless
+ * `bocw.identity.dev-admin-login.enabled=true`, so the endpoint answers 404 everywhere else.
+ */
+@Component
+@ConditionalOnProperty("bocw.identity.dev-admin-login.enabled", havingValue = "true")
+class DevAdminLoginService(private val jdbc: JdbcTemplate, private val admin: AdminAuthService, props: AppProperties) {
+    private val configured = props.identity.devAdminLogin.admins
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    init {
+        log.warn("DEV admin password login is ENABLED with {} demo admins. Never enable this in production.", configured.size)
+    }
+
+    fun login(username: String, password: String): AuthTokens {
+        val entry = configured.firstOrNull { it.email.equals(username.trim(), ignoreCase = true) }
+        // compare against a dummy when unknown so timing does not reveal which usernames exist
+        val expected = (entry?.password ?: "dummy-password-for-timing").toByteArray()
+        val ok = MessageDigest.isEqual(sha256(expected), sha256(password.toByteArray())) && entry != null
+        if (!ok) throw UnauthorizedException("Invalid credentials", "invalid_credentials")
+        val id = jdbc.query("SELECT id FROM admin_user WHERE lower(email) = lower(?) AND deleted_at IS NULL", { rs, _ -> rs.getObject(1, UUID::class.java) }, entry!!.email).firstOrNull()
+            ?: throw UnauthorizedException("Invalid credentials", "invalid_credentials")
+        return admin.issue(id, "dev_password")
+    }
+}
+
+/** Creates the demo regions and admins from configuration (dev profile only; idempotent). */
+@Component
+@ConditionalOnProperty("bocw.identity.dev-admin-login.enabled", havingValue = "true")
+class DevAdminSeeder(private val jdbc: JdbcTemplate, props: AppProperties) : ApplicationRunner {
+    private val admins = props.identity.devAdminLogin.admins
+
+    override fun run(args: ApplicationArguments?) {
+        val state = demoId("state:Telangana")
+        jdbc.update("INSERT INTO region (id, state, district) VALUES (?, 'Telangana', NULL) ON CONFLICT (id) DO NOTHING", state)
+        for (a in admins) {
+            val districtIds = a.districts.map { d ->
+                demoId("district:$d").also {
+                    jdbc.update("INSERT INTO region (id, state, district, parent_id) VALUES (?, 'Telangana', ?, ?) ON CONFLICT (id) DO NOTHING", it, d, state)
+                }
+            }
+            val role = Role.fromWire(a.role)
+            val regionIds = when (role) {
+                Role.SUPER_ADMIN -> emptyList()
+                Role.STATE_ADMIN -> listOf(state)
+                else -> districtIds
+            }
+            val exists = jdbc.queryForObject("SELECT count(*) FROM admin_user WHERE lower(email) = lower(?) AND deleted_at IS NULL", Int::class.java, a.email)!!
+            if (exists == 0) {
+                jdbc.update(
+                    "INSERT INTO admin_user (id, email, display_name, role, region_ids) VALUES (?, ?, ?, ?, ?)",
+                    demoId("admin:${a.email}"), a.email, "Demo ${a.role}", a.role, regionIds.toTypedArray(),
+                )
+            }
+        }
+    }
+
+    companion object {
+        fun demoId(key: String): UUID = UUID.nameUUIDFromBytes("bocw-demo/$key".toByteArray())
+    }
+}
+
+@RestController
+@RequestMapping("/v1/auth/admin")
+@Tag(name = "Auth: admin", description = "Back-office login. Production uses the external OIDC provider; the password login exists in the dev profile only.")
+class AdminAuthController(
+    private val devLogin: ObjectProvider<DevAdminLoginService>,
+    private val oidc: OidcTokenVerifier,
+    private val admin: AdminAuthService,
+) {
+    @PostMapping("/login")
+    @Operation(summary = "DEV ONLY: username/password admin login", description = "404 unless the `dev` profile enabled `bocw.identity.dev-admin-login`.")
+    fun login(@Valid @RequestBody body: AdminLoginBody): AuthTokens =
+        (devLogin.ifAvailable ?: throw NotFoundException()).login(body.username, body.password)
+
+    @PostMapping("/oidc")
+    @Operation(
+        summary = "Exchange an external OIDC id_token for our JWT",
+        description = "Structure only: answers 501 `oidc_not_configured` until an OidcTokenVerifier is wired to the IdP. " +
+            "The user must already exist in admin_user (matched by oidc_subject, or email on first login).",
+    )
+    fun oidcLogin(@Valid @RequestBody body: OidcLoginBody): AuthTokens {
+        val identity = try {
+            oidc.verify(body.idToken)
+        } catch (e: InvalidTokenException) {
+            throw UnauthorizedException("Invalid credentials", "invalid_credentials")
+        }
+        return admin.loginByOidc(identity)
+    }
+}

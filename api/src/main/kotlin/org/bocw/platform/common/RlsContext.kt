@@ -2,7 +2,6 @@ package org.bocw.platform.common
 
 import java.util.UUID
 import org.springframework.jdbc.core.JdbcTemplate
-import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Component
 import org.springframework.transaction.support.TransactionTemplate
 
@@ -16,12 +15,26 @@ data class RlsContext(
     companion object {
         fun system(): RlsContext = RlsContext(Role.SYSTEM)
 
+        const val SET_SQL = """SELECT set_config('app.role', ?, true), set_config('app.region_ids', ?, true),
+                      set_config('app.actor_id', ?, true), set_config('app.user_id', ?, true)"""
+
         fun of(p: AuthenticatedPrincipal): RlsContext = RlsContext(
             role = p.role,
             regionIds = p.regionIds,
             actorId = p.subject,
             userId = if (p.role == Role.WORKER) p.subject else null,
         )
+    }
+
+    /** Sets the transaction-local settings on [c], which must be inside an open transaction. */
+    fun applyTo(c: java.sql.Connection) {
+        c.prepareStatement(SET_SQL).use { ps ->
+            ps.setString(1, role.wire)
+            ps.setString(2, regionIds.joinToString(","))
+            ps.setString(3, actorId?.toString() ?: "")
+            ps.setString(4, userId?.toString() ?: "")
+            ps.executeQuery().use { }
+        }
     }
 }
 
@@ -42,16 +55,16 @@ class RlsTransactions(
 
     /** Runs as the principal in the Spring SecurityContext; fails closed (no context, no access). */
     fun <T> runAsCurrent(block: () -> T): T {
-        val principal = SecurityContextHolder.getContext().authentication?.principal as? AuthenticatedPrincipal
-            ?: throw IllegalStateException("no authenticated principal")
+        val principal = CurrentActor.orNull() ?: throw IllegalStateException("no authenticated principal")
         return run(RlsContext.of(principal), block)
     }
+
+    fun <T> runAs(principal: AuthenticatedPrincipal, block: () -> T): T = run(RlsContext.of(principal), block)
 
     /** Must be called inside an existing transaction. */
     fun apply(ctx: RlsContext) {
         jdbc.queryForList(
-            """SELECT set_config('app.role', ?, true), set_config('app.region_ids', ?, true),
-                      set_config('app.actor_id', ?, true), set_config('app.user_id', ?, true)""",
+            RlsContext.SET_SQL,
             ctx.role.wire,
             ctx.regionIds.joinToString(","),
             ctx.actorId?.toString() ?: "",

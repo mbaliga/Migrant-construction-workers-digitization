@@ -19,6 +19,11 @@ object Perms {
     const val VIEW_SOCIAL_CATEGORY = "view_social_category"
     const val VIEW_AADHAAR_REF = "view_aadhaar_ref"
     const val VIEW_PII = "view_pii"
+    const val MANAGE_TECHS = "manage_techs"
+    const val MANAGE_DEVICES = "manage_devices"
+    const val VIEW_AUDIT = "view_audit"
+    const val RUN_ANALYTICS = "run_analytics"
+    const val EXPORT_DATA = "export_data"
 }
 
 /** Authenticated caller as placed in the Spring SecurityContext principal by the identity module. */

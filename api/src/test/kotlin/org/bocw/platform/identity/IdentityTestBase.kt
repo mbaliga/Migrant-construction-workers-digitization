@@ -1,0 +1,90 @@
+package org.bocw.platform.identity
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.util.Base64
+import java.util.UUID
+import java.util.concurrent.ThreadLocalRandom
+import org.bocw.platform.PostgresTestBase
+import org.bocw.platform.crypto.EncryptedColumns
+import org.bocw.platform.crypto.WorkerPiiTestRepository
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.http.MediaType
+import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.MvcResult
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+
+/** Spring + Testcontainers base for identity flows: `dev` profile (demo admins), cheap bcrypt, helpers to create test subjects. */
+@SpringBootTest(properties = ["bocw.identity.pin-bcrypt-strength=4"])
+@AutoConfigureMockMvc
+@ActiveProfiles("dev")
+abstract class IdentityTestBase : PostgresTestBase() {
+    @Autowired lateinit var mvc: MockMvc
+    @Autowired lateinit var mapper: ObjectMapper
+    @Autowired lateinit var columns: EncryptedColumns
+    @Autowired lateinit var sms: MockOtpSender
+
+    val owner: JdbcTemplate by lazy { JdbcTemplate(ownerDataSource()) }
+    private val workers by lazy { WorkerPiiTestRepository(owner, columns) }
+
+    fun randomPhone(): String = "+919" + (100_000_000 + ThreadLocalRandom.current().nextInt(899_999_999)).toString().padStart(9, '0').take(9)
+
+    fun newRegion(name: String = "R-" + UUID.randomUUID().toString().take(6), parent: UUID? = null): UUID {
+        val id = UUID.randomUUID()
+        owner.update("INSERT INTO region (id, state, district, parent_id) VALUES (?, 'TS', ?, ?)", id, name, parent)
+        return id
+    }
+
+    fun newWorker(phone: String = randomPhone(), region: UUID = newRegion(), status: String = "active"): UUID {
+        val id = UUID.randomUUID()
+        workers.insert(id, region, "Test Worker", phone, null, null)
+        owner.update("UPDATE worker SET status = ? WHERE id = ?", status, id)
+        return id
+    }
+
+    fun newTech(code: String = "T-" + UUID.randomUUID().toString().take(8), region: UUID? = null, status: String = "active"): Pair<UUID, String> {
+        val id = UUID.randomUUID()
+        owner.update("INSERT INTO field_tech (id, employee_code, full_name, role, assigned_region_id, status) VALUES (?, ?, 'Tech', 'field_tech', ?, ?)", id, code, region, status)
+        return id to code
+    }
+
+    fun json(r: MvcResult): JsonNode = mapper.readTree(r.response.contentAsString)
+
+    fun postJson(path: String, body: Any, token: String? = null, ip: String? = null) =
+        post(path).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(body)).apply {
+            if (token != null) header("Authorization", "Bearer $token")
+            if (ip != null) with { it.remoteAddr = ip; it }
+        }
+
+    fun adminToken(email: String, password: String): String {
+        val r = mvc.perform(postJson("/v1/auth/admin/login", mapOf("username" to email, "password" to password))).andReturn()
+        check(r.response.status == 200) { "admin login failed ${r.response.status}" }
+        return json(r)["access_token"].asText()
+    }
+
+    fun superToken() = adminToken("super@demo.bocw.example", "dev-super-1234")
+
+    /** Worker login through the real OTP flow; returns the token JSON. */
+    fun workerLogin(phone: String): JsonNode {
+        mvc.perform(postJson("/v1/auth/worker/otp/request", mapOf("phone" to phone))).andReturn()
+        val code = MockOtpSender.codeOf(sms.lastTo(phone)!!.message)
+        val r = mvc.perform(postJson("/v1/auth/worker/otp/verify", mapOf("phone" to phone, "code" to code))).andReturn()
+        check(r.response.status == 200) { "otp login failed ${r.response.status}" }
+        return json(r)
+    }
+
+    fun newEcKeyPair(): KeyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+
+    fun sign(kp: KeyPair, message: ByteArray): String =
+        Base64.getEncoder().encodeToString(Signature.getInstance("SHA256withECDSA").apply { initSign(kp.private); update(message) }.sign())
+
+    fun b64(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
+}

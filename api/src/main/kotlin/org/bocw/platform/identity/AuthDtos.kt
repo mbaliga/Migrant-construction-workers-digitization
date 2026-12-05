@@ -1,0 +1,95 @@
+package org.bocw.platform.identity
+
+import com.fasterxml.jackson.annotation.JsonInclude
+import com.fasterxml.jackson.databind.PropertyNamingStrategies
+import com.fasterxml.jackson.databind.annotation.JsonNaming
+import io.swagger.v3.oas.annotations.media.Schema
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Size
+
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class OtpRequestBody(
+    @field:NotBlank @field:Size(max = 20) @field:Schema(example = "+919876543210", description = "Indian mobile number; any common format is normalised")
+    val phone: String = "",
+    @field:Schema(allowableValues = ["login", "pin_reset"], defaultValue = "login")
+    val purpose: String? = null,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class OtpAccepted(val status: String = "accepted", val expiresInSeconds: Long)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class OtpVerifyBody(
+    @field:NotBlank @field:Size(max = 20) val phone: String = "",
+    @field:NotBlank @field:Size(min = 6, max = 6) @field:Schema(example = "123456") val code: String = "",
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class PinSetBody(@field:NotBlank @field:Size(min = 4, max = 4) @field:Schema(example = "4821") val pin: String = "")
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class PinLoginBody(
+    @field:NotBlank @field:Size(max = 20) val phone: String = "",
+    @field:NotBlank @field:Size(min = 4, max = 4) val pin: String = "",
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class PinResetBody(
+    @field:NotBlank @field:Size(max = 20) val phone: String = "",
+    @field:NotBlank @field:Size(min = 6, max = 6) val code: String = "",
+    @field:NotBlank @field:Size(min = 4, max = 4) val newPin: String = "",
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class RefreshBody(@field:NotBlank @field:Size(max = 200) val refreshToken: String = "")
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class MeResponse(
+    val sub: String,
+    val role: String,
+    val regionIds: List<String>,
+    val perms: List<String>,
+    val deviceId: String? = null,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class TechChallengeBody(@field:NotBlank @field:Size(max = 64) val employeeCode: String = "")
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class TechChallengeResponse(val challengeId: String, val nonce: String, val expiresInSeconds: Long)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class TechLoginBody(
+    @field:NotBlank @field:Size(max = 64) val employeeCode: String = "",
+    @field:NotBlank @field:Size(max = 64) val deviceId: String = "",
+    @field:NotBlank @field:Size(max = 64) val challengeId: String = "",
+    @field:NotBlank @field:Size(max = 200) @field:Schema(description = "base64 of the ASN.1 DER SHA256withECDSA signature")
+    val signature: String = "",
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class EnrollDeviceBody(
+    @field:NotBlank @field:Size(max = 64) val employeeCode: String = "",
+    @field:NotBlank @field:Size(max = 32) @field:Schema(example = "K7M2Q-9XH4P") val enrollmentCode: String = "",
+    @field:NotBlank @field:Size(max = 400) @field:Schema(description = "base64 X.509 SubjectPublicKeyInfo of an ECDSA P-256 key")
+    val publicKey: String = "",
+    @field:Size(max = 100) val model: String? = null,
+    @field:Size(max = 20) val androidVersion: String? = null,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class EnrollDeviceResponse(val deviceId: String, val techId: String)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class EnrollmentCodeResponse(val code: String, val expiresAt: java.time.Instant, val techId: String)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class DeviceRevokedResponse(val deviceId: String, val revokedAt: java.time.Instant, val tokensRevoked: Int)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class AdminLoginBody(@field:NotBlank @field:Size(max = 200) val username: String = "", @field:NotBlank @field:Size(max = 200) val password: String = "")
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class OidcLoginBody(@field:NotBlank @field:Size(max = 8000) val idToken: String = "")

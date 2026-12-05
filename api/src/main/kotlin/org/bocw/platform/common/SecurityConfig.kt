@@ -5,6 +5,7 @@ import org.springframework.beans.factory.ObjectProvider
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.HttpStatus
+import org.springframework.security.authorization.AuthorizationDecision
 import org.springframework.security.config.Customizer
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
@@ -34,11 +35,19 @@ class SecurityConfig {
             .cors(Customizer.withDefaults())
             .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
             .authorizeHttpRequests {
-                it.requestMatchers(
+                // authenticated even though they live under the public /v1/auth/** tree (first match wins)
+                it.requestMatchers("/v1/auth/worker/pin/set", "/v1/auth/logout", "/v1/auth/me").authenticated()
+                    .requestMatchers(
                     "/docs", "/docs/**", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs", "/v3/api-docs.yaml", "/v3/api-docs/**",
                     "/actuator/health", "/actuator/health/**",
                     "/v1/auth/**",
+                    "/v1/devices/enroll",     // authenticated by the one-time enrolment code, not a JWT
                 ).permitAll()
+                    .requestMatchers("/v1/admin/**").access { auth, _ ->
+                        // decided from the principal's role (not granted authorities) so any authenticated admin principal works
+                        val role = (auth.get().principal as? AuthenticatedPrincipal)?.role
+                        AuthorizationDecision(role == Role.SUPER_ADMIN || role == Role.STATE_ADMIN || role == Role.DISTRICT_COORDINATOR)
+                    }
                     .anyRequest().authenticated()
             }
             .exceptionHandling {

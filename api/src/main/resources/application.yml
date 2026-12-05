@@ -47,7 +47,12 @@ springdoc:
 bocw:
   jwt:
     issuer: ${JWT_ISSUER:bocw-platform}
-    secret: ${JWT_SECRET:dev-only-change-me-dev-only-change-me-0123456789}
+    # PKCS#8 PEM of an EC P-256 key (openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256). Blank = ephemeral dev key.
+    private-key-pem: ${BOCW_JWT_PRIVATE_KEY_PEM:}
+    access-ttl-minutes: ${JWT_ACCESS_TTL_MINUTES:15}
+  identity:
+    dev-admin-login:
+      enabled: false    # true only under the dev profile (application-dev.yml)
   crypto:
     provider: ${CRYPTO_PROVIDER:local}
     local-master-key: ${BOCW_MASTER_KEY:${CRYPTO_MASTER_KEY:ZGV2LW9ubHktbWFzdGVyLWtleS0zMi1ieXRlcy0hISE=}}

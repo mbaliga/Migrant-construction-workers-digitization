@@ -1,0 +1,210 @@
+package org.bocw.platform.identity
+
+import java.time.Instant
+import java.util.UUID
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+
+class WorkerAuthFlowTest : IdentityTestBase() {
+
+    private fun requestOtp(phone: String, ip: String? = null, purpose: String? = null) =
+        mvc.perform(postJson("/v1/auth/worker/otp/request", listOfNotNull("phone" to phone, purpose?.let { "purpose" to it }).toMap(), ip = ip)).andReturn()
+
+    private fun verify(phone: String, code: String) =
+        mvc.perform(postJson("/v1/auth/worker/otp/verify", mapOf("phone" to phone, "code" to code))).andReturn()
+
+    private fun wrongCode(real: String) = if (real == "000000") "000001" else "000000"
+
+    @Test
+    fun `otp request and verify issues a worker jwt that works on me`() {
+        val phone = randomPhone()
+        val worker = newWorker(phone)
+        val rq = requestOtp(phone)
+        assertEquals(202, rq.response.status)
+        val msg = sms.lastTo(phone)!!.message
+        val code = MockOtpSender.codeOf(msg)
+        assertEquals(6, code.length)
+        val r = verify(phone, code)
+        assertEquals(200, r.response.status)
+        val tokens = json(r)
+        assertEquals("worker", tokens["role"].asText())
+        assertEquals("Bearer", tokens["token_type"].asText())
+        assertNotNull(tokens["refresh_token"])
+        mvc.perform(get("/v1/auth/me").header("Authorization", "Bearer ${tokens["access_token"].asText()}"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.sub").value(worker.toString()))
+            .andExpect(jsonPath("$.role").value("worker"))
+            .andExpect(jsonPath("$.perms[?(@ == 'view_pii')]").exists())
+        // the code is single use
+        assertEquals(401, verify(phone, code).response.status)
+    }
+
+    @Test
+    fun `otp is hashed at rest`() {
+        val phone = randomPhone(); newWorker(phone)
+        requestOtp(phone)
+        val code = MockOtpSender.codeOf(sms.lastTo(phone)!!.message)
+        val hash = owner.queryForObject("SELECT code_hash FROM otp_challenge ORDER BY created_at DESC LIMIT 1", ByteArray::class.java)!!
+        assertEquals(32, hash.size)
+        assertNotEquals(code, String(hash))
+    }
+
+    @Test
+    fun `expired code is rejected`() {
+        val phone = randomPhone(); newWorker(phone)
+        requestOtp(phone)
+        val code = MockOtpSender.codeOf(sms.lastTo(phone)!!.message)
+        owner.update("UPDATE otp_challenge SET expires_at = now() - interval '1 second' WHERE created_at = (SELECT max(created_at) FROM otp_challenge)")
+        val r = verify(phone, code)
+        assertEquals(401, r.response.status)
+        assertEquals("invalid_otp", json(r)["code"].asText())
+    }
+
+    @Test
+    fun `five wrong attempts lock the challenge even for the right code`() {
+        val phone = randomPhone(); newWorker(phone)
+        requestOtp(phone)
+        val code = MockOtpSender.codeOf(sms.lastTo(phone)!!.message)
+        repeat(5) { assertEquals(401, verify(phone, wrongCode(code)).response.status) }
+        val r = verify(phone, code)
+        assertEquals(401, r.response.status)
+        assertEquals("invalid_otp", json(r)["code"].asText())
+    }
+
+    @Test
+    fun `unknown phone is indistinguishable from a registered one`() {
+        val known = randomPhone(); newWorker(known)
+        val unknown = randomPhone()
+        val a = requestOtp(known); val b = requestOtp(unknown)
+        assertEquals(a.response.status, b.response.status)
+        assertEquals(a.response.contentAsString, b.response.contentAsString)
+        assertNull(sms.lastTo(unknown), "no SMS is sent to unregistered numbers")
+        assertNotNull(sms.lastTo(known))
+        // verify: wrong code for known and any code for unknown give the same answer
+        val v1 = verify(known, "123456"); val v2 = verify(unknown, "123456")
+        assertEquals(v1.response.status, v2.response.status)
+        assertEquals(json(v1)["code"], json(v2)["code"])
+        assertEquals(json(v1)["detail"], json(v2)["detail"])
+        // pin login likewise
+        val p1 = mvc.perform(postJson("/v1/auth/worker/pin/login", mapOf("phone" to known, "pin" to "4821"))).andReturn()
+        val p2 = mvc.perform(postJson("/v1/auth/worker/pin/login", mapOf("phone" to unknown, "pin" to "4821"))).andReturn()
+        assertEquals(401, p1.response.status)
+        assertEquals(p1.response.contentAsString.replace(Regex("\"request_id\":\"[^\"]*\""), ""), p2.response.contentAsString.replace(Regex("\"request_id\":\"[^\"]*\""), ""))
+    }
+
+    @Test
+    fun `deceased workers cannot log in and malformed phone is a 400`() {
+        val phone = randomPhone(); newWorker(phone, status = "deceased")
+        requestOtp(phone)
+        assertNull(sms.lastTo(phone))
+        assertEquals(400, requestOtp("12345").response.status)
+    }
+
+    @Test
+    fun `otp requests are rate limited per phone and per ip`() {
+        val phone = randomPhone(); newWorker(phone)
+        repeat(5) { assertEquals(202, requestOtp(phone).response.status) }
+        val r = requestOtp(phone)
+        assertEquals(429, r.response.status)
+        assertEquals("otp_rate_limited", json(r)["code"].asText())
+        // per ip: 30 per hour
+        val ip = "10.9." + (1..200).random() + "." + (1..200).random()
+        repeat(30) { assertEquals(202, requestOtp(randomPhone(), ip = ip).response.status) }
+        assertEquals(429, requestOtp(randomPhone(), ip = ip).response.status)
+    }
+
+    @Test
+    fun `pin set login and lockout with backoff`() {
+        val phone = randomPhone(); val worker = newWorker(phone)
+        val token = workerLogin(phone)["access_token"].asText()
+        mvc.perform(postJson("/v1/auth/worker/pin/set", mapOf("pin" to "4821"), token)).andExpect(status().isNoContent)
+        val hash = owner.queryForObject("SELECT pin_hash FROM worker_pin WHERE worker_id = ?", String::class.java, worker)!!
+        assertTrue(hash.startsWith("\$2"), "bcrypt hash, not the PIN")
+        fun login(pin: String) = mvc.perform(postJson("/v1/auth/worker/pin/login", mapOf("phone" to phone, "pin" to pin))).andReturn()
+        assertEquals(200, login("4821").response.status)
+        repeat(5) { assertEquals(401, login("1357").response.status) }
+        // locked: even the right PIN is refused, with the same generic answer
+        val locked = login("4821")
+        assertEquals(401, locked.response.status)
+        assertEquals("invalid_credentials", json(locked)["code"].asText())
+        val until = owner.queryForObject("SELECT locked_until FROM worker_pin WHERE worker_id = ?", java.sql.Timestamp::class.java, worker)!!.toInstant()
+        assertTrue(until.isAfter(Instant.now()))
+        // the lock expires; failures keep doubling the next lock
+        owner.update("UPDATE worker_pin SET locked_until = now() - interval '1 second' WHERE worker_id = ?", worker)
+        assertEquals(401, login("1357").response.status)   // 6th failure -> 2 minute lock
+        val second = owner.queryForObject("SELECT locked_until FROM worker_pin WHERE worker_id = ?", java.sql.Timestamp::class.java, worker)!!.toInstant()
+        assertTrue(second.isAfter(Instant.now().plusSeconds(90)))
+        owner.update("UPDATE worker_pin SET locked_until = NULL WHERE worker_id = ?", worker)
+        assertEquals(200, login("4821").response.status)
+        assertEquals(0, owner.queryForObject("SELECT failed_attempts FROM worker_pin WHERE worker_id = ?", Int::class.java, worker))
+    }
+
+    @Test
+    fun `pin set needs a worker token and rejects weak or malformed pins`() {
+        mvc.perform(postJson("/v1/auth/worker/pin/set", mapOf("pin" to "4821"))).andExpect(status().isUnauthorized)
+        val phone = randomPhone(); newWorker(phone)
+        val token = workerLogin(phone)["access_token"].asText()
+        mvc.perform(postJson("/v1/auth/worker/pin/set", mapOf("pin" to "1234"), token)).andExpect(status().isBadRequest).andExpect(jsonPath("$.code").value("weak_pin"))
+        mvc.perform(postJson("/v1/auth/worker/pin/set", mapOf("pin" to "12a4"), token)).andExpect(status().isBadRequest).andExpect(jsonPath("$.code").value("invalid_pin"))
+        mvc.perform(postJson("/v1/auth/worker/pin/set", mapOf("pin" to "123"), token)).andExpect(status().isUnprocessableEntity)
+        // an admin cannot set a worker pin
+        mvc.perform(postJson("/v1/auth/worker/pin/set", mapOf("pin" to "4821"), superToken())).andExpect(status().isForbidden)
+    }
+
+    @Test
+    fun `pin reset only through an otp and it clears a lock`() {
+        val phone = randomPhone(); val worker = newWorker(phone)
+        val token = workerLogin(phone)
+        mvc.perform(postJson("/v1/auth/worker/pin/set", mapOf("pin" to "4821"), token["access_token"].asText())).andExpect(status().isNoContent)
+        repeat(5) { mvc.perform(postJson("/v1/auth/worker/pin/login", mapOf("phone" to phone, "pin" to "9999"))) }
+        // a login-purpose code cannot reset the pin
+        requestOtp(phone)
+        val loginCode = MockOtpSender.codeOf(sms.lastTo(phone)!!.message)
+        mvc.perform(postJson("/v1/auth/worker/pin/reset", mapOf("phone" to phone, "code" to loginCode, "new_pin" to "7390"))).andExpect(status().isUnauthorized)
+        requestOtp(phone, purpose = "pin_reset")
+        val code = MockOtpSender.codeOf(sms.lastTo(phone)!!.message)
+        mvc.perform(postJson("/v1/auth/worker/pin/reset", mapOf("phone" to phone, "code" to code, "new_pin" to "7390"))).andExpect(status().isNoContent)
+        mvc.perform(postJson("/v1/auth/worker/pin/login", mapOf("phone" to phone, "pin" to "7390"))).andExpect(status().isOk)
+        mvc.perform(postJson("/v1/auth/worker/pin/login", mapOf("phone" to phone, "pin" to "4821"))).andExpect(status().isUnauthorized)
+        // sessions from before the reset are revoked
+        mvc.perform(postJson("/v1/auth/refresh", mapOf("refresh_token" to token["refresh_token"].asText()))).andExpect(status().isUnauthorized)
+        assertEquals(1, owner.queryForObject("SELECT count(*) FROM worker_pin WHERE worker_id = ?", Int::class.java, worker))
+    }
+
+    @Test
+    fun `refresh rotates, reuse revokes the whole session, logout revokes`() {
+        val phone = randomPhone(); newWorker(phone)
+        val t1 = workerLogin(phone)
+        val r1 = t1["refresh_token"].asText()
+        val stored = owner.queryForObject("SELECT count(*) FROM refresh_token WHERE token_hash = sha256(?::bytea)", Int::class.java, r1.toByteArray())
+        assertEquals(1, stored, "stored as SHA-256 hash only")
+        assertEquals(0, owner.queryForObject("SELECT count(*) FROM refresh_token WHERE encode(token_hash, 'escape') = ?", Int::class.java, r1))
+        val t2 = json(mvc.perform(postJson("/v1/auth/refresh", mapOf("refresh_token" to r1))).andExpect(status().isOk).andReturn())
+        assertNotEquals(r1, t2["refresh_token"].asText())
+        // replaying the old token = theft: refused AND the newest token dies too
+        mvc.perform(postJson("/v1/auth/refresh", mapOf("refresh_token" to r1))).andExpect(status().isUnauthorized)
+        mvc.perform(postJson("/v1/auth/refresh", mapOf("refresh_token" to t2["refresh_token"].asText()))).andExpect(status().isUnauthorized)
+        // logout
+        val t3 = workerLogin(phone)
+        mvc.perform(postJson("/v1/auth/logout", mapOf("refresh_token" to t3["refresh_token"].asText()), t3["access_token"].asText())).andExpect(status().isNoContent)
+        mvc.perform(postJson("/v1/auth/refresh", mapOf("refresh_token" to t3["refresh_token"].asText()))).andExpect(status().isUnauthorized)
+        mvc.perform(postJson("/v1/auth/refresh", mapOf("refresh_token" to "garbage"))).andExpect(status().isUnauthorized)
+    }
+
+    @Test
+    fun `worker cannot reach admin endpoints and unauthenticated gets 401`() {
+        val phone = randomPhone(); newWorker(phone)
+        val token = workerLogin(phone)["access_token"].asText()
+        mvc.perform(postJson("/v1/admin/techs/${UUID.randomUUID()}/enrollment-code", emptyMap<String, String>(), token)).andExpect(status().isForbidden)
+        mvc.perform(postJson("/v1/admin/devices/${UUID.randomUUID()}/revoke", emptyMap<String, String>(), token)).andExpect(status().isForbidden)
+        mvc.perform(get("/v1/admin/audit/verify").header("Authorization", "Bearer $token")).andExpect(status().isForbidden)
+        mvc.perform(postJson("/v1/admin/devices/${UUID.randomUUID()}/revoke", emptyMap<String, String>())).andExpect(status().isUnauthorized)
+    }
+}

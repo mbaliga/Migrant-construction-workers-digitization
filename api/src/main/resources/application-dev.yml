@@ -1,0 +1,10 @@
+# Dev profile: demo admins + password login. NEVER enable in production (see docs/TODO-PRODUCTION.md).
+bocw:
+  identity:
+    dev-admin-login:
+      enabled: true
+      admins:
+        - { email: super@demo.bocw.example,  password: dev-super-1234,  role: super_admin }
+        - { email: state@demo.bocw.example,  password: dev-state-1234,  role: state_admin }
+        - { email: hyd@demo.bocw.example,    password: dev-hyd-1234,    role: district_coordinator, districts: [Hyderabad] }
+        - { email: wgl@demo.bocw.example,    password: dev-wgl-1234,    role: district_coordinator, districts: [Warangal] }
