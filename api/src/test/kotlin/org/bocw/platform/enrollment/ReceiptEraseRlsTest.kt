@@ -197,7 +197,7 @@ class ReceiptEraseRlsTest : EnrollmentTestBase() {
         assertEquals(404, patch("/v1/workers/$id", tech.token.let { newTechIn(AdminDemo.WGL).token }, mapOf("version" to 1, "employer_name" to "x")).status())
         // the own-district coordinator and the state admin see it
         val hyd = hydToken()
-        assertEquals(200, get("/v1/workers/$id", hyd).status()); assertEquals(1, get("/v1/workers", hyd, "region_id" to AdminDemo.HYD.toString()).body()["items"].size())
+        assertEquals(200, get("/v1/workers/$id", hyd).status()); assertTrue(get("/v1/workers", hyd, "region_id" to AdminDemo.HYD.toString(), "limit" to "200").body()["items"].any { it["id"].asText() == id.toString() })   // other tests share the district
         assertEquals(200, get("/v1/workers/$id", stateToken()).status())
         assertEquals(200, get("/v1/enrollments/$e", hyd).status())
         // admins other than techs cannot create workers; techs cannot create outside their region

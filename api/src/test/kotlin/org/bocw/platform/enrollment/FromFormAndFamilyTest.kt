@@ -85,7 +85,7 @@ class FromFormAndFamilyTest : EnrollmentTestBase() {
     fun `nominee shares must add up to 100 on replace-all, minors need a guardian, spouse is a warning`() {
         val tech = newTechIn(); val id = workerId(createWorker(tech))
         post("/v1/workers/$id/dependants", tech.token, mapOf("full_name" to "Fake Spouse", "relation" to "wife", "age" to 30)).expect(201)
-        val bad = put("/v1/workers/$id/nominees", tech.token, mapOf("nominees" to listOf(
+        val bad = put("/v1/workers/$id/nominees", tech.token, mapOf("version" to nver(tech, id), "nominees" to listOf(
             mapOf("full_name" to "Fake A", "relation" to "mother", "age" to 60, "share_percent" to 60), mapOf("full_name" to "Fake B", "relation" to "father", "age" to 62, "share_percent" to 30)))).expect(422)
         assertTrue(problemFields(bad).any { it.first == "nominees" && it.second == "nominee.shares_sum" })
         assertEquals(0, get("/v1/workers/$id/nominees", tech.token).body()["nominees"].size())
@@ -93,24 +93,26 @@ class FromFormAndFamilyTest : EnrollmentTestBase() {
         val validate = post("/v1/workers/$id/nominees/validate", tech.token, mapOf("nominees" to listOf(mapOf("full_name" to "Fake A", "relation" to "mother", "age" to 60, "share_percent" to 100)))).expect(200).body()
         assertTrue(validate["valid"].asBoolean()); assertEquals("nominee.not_spouse", validate["warnings"][0]["code"].asText())
 
-        val minor = put("/v1/workers/$id/nominees", tech.token, mapOf("nominees" to listOf(mapOf("full_name" to "Fake Kid", "relation" to "son", "age" to 12)))).expect(422)
+        val minor = put("/v1/workers/$id/nominees", tech.token, mapOf("version" to nver(tech, id), "nominees" to listOf(mapOf("full_name" to "Fake Kid", "relation" to "son", "age" to 12)))).expect(422)
         assertTrue(problemFields(minor).any { it.second == "nominee.guardian_required" })
 
-        val ok = put("/v1/workers/$id/nominees", tech.token, mapOf("nominees" to listOf(
+        val ok = put("/v1/workers/$id/nominees", tech.token, mapOf("version" to nver(tech, id), "nominees" to listOf(
             mapOf("full_name" to "Fake Spouse", "relation" to "spouse", "age" to 30, "share_percent" to 33.33, "phone" to "+919812345670"),
             mapOf("full_name" to "Fake Kid", "relation" to "son", "age" to 12, "guardian_name" to "Fake Spouse", "share_percent" to 33.33),
             mapOf("full_name" to "Fake Mother", "relation" to "mother", "age" to 58, "share_percent" to 33.34)))).expect(200).body()
         assertEquals(3, ok["nominees"].size()); assertTrue(ok["nominees"].any { it["is_minor"].asBoolean() })
         assertEquals(2, ok["warnings"].size())   // the son and the mother are not the spouse
         // replace-all soft deletes the previous nominees
-        put("/v1/workers/$id/nominees", tech.token, mapOf("nominees" to listOf(mapOf("full_name" to "Fake Spouse", "relation" to "spouse", "age" to 30)))).expect(200)
+        put("/v1/workers/$id/nominees", tech.token, mapOf("version" to nver(tech, id), "nominees" to listOf(mapOf("full_name" to "Fake Spouse", "relation" to "spouse", "age" to 30)))).expect(200)
         assertEquals(1, get("/v1/workers/$id/nominees", tech.token).body()["nominees"].size())
         assertEquals(3, owner.queryForObject("SELECT count(*) FROM nominee WHERE worker_id = ? AND deleted_reason = 'replaced'", Int::class.java, id))
         // phone is masked for the admin default view
         val hyd = nominee(tech, id)
         assertTrue(hyd.isNotEmpty())
-        put("/v1/workers/$id/nominees", tech.token, mapOf("nominees" to emptyList<Any>())).expect(422)
+        put("/v1/workers/$id/nominees", tech.token, mapOf("version" to nver(tech, id), "nominees" to emptyList<Any>())).expect(422)
     }
+
+    private fun nver(tech: Tech, id: java.util.UUID) = get("/v1/workers/$id/nominees", tech.token).body()["version"].asInt()
 
     private fun nominee(tech: Tech, id: java.util.UUID) = get("/v1/workers/$id/nominees", tech.token).body()["nominees"].toString()
 

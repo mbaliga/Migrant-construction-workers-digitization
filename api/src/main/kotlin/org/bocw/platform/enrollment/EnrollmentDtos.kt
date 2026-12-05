@@ -96,7 +96,10 @@ data class NomineeRequest(
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
-data class NomineesReplaceRequest(val nominees: List<NomineeRequest> = emptyList())
+data class NomineesReplaceRequest(
+    val nominees: List<NomineeRequest> = emptyList(),
+    @field:Schema(description = "Required on PUT: the nominee-set `version` last read (GET nominees); 409 `version_conflict` when stale") val version: Int? = null,
+)
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class NomineeView(
@@ -109,7 +112,10 @@ data class NomineeView(
 data class NomineeResponse(val nominee: NomineeView, val warnings: List<IssueDto> = emptyList())
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
-data class NomineesResponse(val nominees: List<NomineeView>, val warnings: List<IssueDto> = emptyList())
+data class NomineesResponse(
+    val nominees: List<NomineeView>, val warnings: List<IssueDto> = emptyList(),
+    @field:Schema(description = "Version of the whole nominee set: send it as `version` (or If-Match) with the replace-all PUT") val version: Int = 0,
+)
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class NomineeValidationResponse(val valid: Boolean, val errors: List<IssueDto>, val warnings: List<IssueDto>)

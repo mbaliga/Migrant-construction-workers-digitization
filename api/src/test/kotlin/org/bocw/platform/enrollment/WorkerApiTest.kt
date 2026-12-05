@@ -238,7 +238,7 @@ class WorkerApiTest : EnrollmentTestBase() {
         post("/v1/workers/$id/enrollments", tech.token, mapOf("membership_term" to "1y")).expect(201)
         patch("/v1/workers/$id", tech.token, mapOf("version" to version(tech, id), "employer_name" to "Fake Builders")).expect(200)
         val rows = owner.queryForList("SELECT cursor, entity, op, region_id, version FROM change_log WHERE region_id = ? ORDER BY cursor", tech.region)
-        assertEquals(setOf("worker", "dependant", "nominee", "enrollment"), rows.map { it["entity"] as String }.toSet())
+        assertEquals(setOf("worker", "dependant", "nominee", "enrollment"), rows.map { it["entity"] as String }.toSet() - "site")   // the fixture's site is logged too
         assertTrue(rows.all { it["region_id"] == tech.region })
         assertEquals(listOf("insert", "update"), rows.filter { it["entity"] == "worker" }.map { it["op"] as String }.distinct())
         assertEquals(rows.map { it["cursor"] as Long }, rows.map { it["cursor"] as Long }.sorted())

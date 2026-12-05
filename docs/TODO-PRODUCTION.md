@@ -100,3 +100,11 @@
 - `eligibility` read path has no cache layer or read replica yet (single indexed lookup; add when monitoring asks)
 - No worker push notifications, only SMS; field-tech copy of the "renewal due" alert is not sent yet (only the worker is notified)
 - `worker.deceased_on` is stamped by a trigger when the status changes; there is no API to correct it and no proof-of-death workflow
+- Sync: `xmin` horizon means one long or idle-in-transaction session delays the feed for all techs; set `idle_in_transaction_session_timeout`/`statement_timeout` and alert on `pg_snapshot_xmin` age; load-test `change_log` compaction (`NOT EXISTS`) at 100 M rows and partition/retain `change_log` (no pruning job yet; clients older than the retention need a fresh snapshot)
+- Sync: snapshot for a new device walks the whole region log; add a keyset snapshot over the entity tables for large regions, and per-device cursors/last-synced reporting ("3 techs have not synced since Monday")
+- Sync: tech payload field list (PII minimisation) needs the NGO/DPDP review; no payload size/bandwidth tuning, no gzip/delta fields, no media (photos, scans) in sync
+- Sync: push only patches existing records; creates (worker/dependant/nominee/enrollment with client-generated UUIDv7) are not accepted offline yet, and deletes are not pushable
+- Conflicts: no automatic field-level merge and no SLA/escalation or notification to admins for open items; resolved items keep the encrypted patch (retention policy needed); erased workers' conflicts cannot be applied (`patch_unavailable`)
+- Conflicts: `sync_op` and `conflict_review` have no retention/cleanup job
+- Claims: board interfaces are manual (status is typed in by coordinators); no document checklist per scheme, no proof-of-death workflow, no payment reconciliation; amounts are free (not checked against the scheme amount, which is PLACEHOLDER)
+- Claims: stale threshold and the open-claim definition need NGO confirmation; no notifications to workers on status change (only the eligibility recompute)

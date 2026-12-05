@@ -9,6 +9,10 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import io.swagger.v3.oas.annotations.tags.Tag
 import java.util.UUID
+import com.fasterxml.jackson.databind.ObjectMapper
+import org.bocw.platform.fieldops.sync.ConflictService
+import org.bocw.platform.fieldops.sync.IfMatch
+import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
@@ -25,12 +29,19 @@ import org.springframework.web.bind.annotation.RestController
 
 private const val PII_NOTE = "Personal data is returned in full to the field tech who captured it and to the worker (own record). Admins get masked values " +
     "(initials, last 4 digits) unless they pass a `reason` (3-200 characters) and hold `view_pii`; that read is audit logged with the reason."
-private const val VERSION_NOTE = "`version` is required (409 `version_conflict` with `current_version` when stale: re-read and retry)."
+private const val VERSION_NOTE = "`version` (body field or `If-Match` header) is required. A stale version answers 409 `version_conflict` with `current_version` and `conflict_id`: " +
+    "nothing is overwritten, the proposed change is kept as a conflict review item for an admin (see /v1/admin/conflicts)."
+
+/** The patch as stored for review: the request without its `version`, absent fields left out. */
+private fun ObjectMapper.patchOf(req: Any): com.fasterxml.jackson.databind.node.ObjectNode =
+    (valueToTree<com.fasterxml.jackson.databind.JsonNode>(req) as com.fasterxml.jackson.databind.node.ObjectNode).also { n ->
+        n.remove("version"); n.fieldNames().asSequence().toList().forEach { f -> if (n.get(f).isNull) n.remove(f) }
+    }
 
 @RestController
 @Tag(name = "Workers", description = "Workers (Form XXVII applicants): create, read, patch, list, social category, soft delete.")
 @SecurityRequirement(name = "bearerAuth")
-class WorkerController(private val workers: WorkerService) {
+class WorkerController(private val workers: WorkerService, private val conflicts: ConflictService) {
 
     @PostMapping("/v1/workers", consumes = [MediaType.APPLICATION_JSON_VALUE])
     @ResponseStatus(HttpStatus.CREATED)
@@ -85,7 +96,12 @@ class WorkerController(private val workers: WorkerService) {
             "A worker may change only: preferred_language, present/permanent address, present_district, bank fields (never phone, ids, status).",
         requestBody = io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, content = [Content(schema = Schema(implementation = WorkerCreateSchema::class))]),
     )
-    fun patch(@PathVariable id: UUID, @RequestBody body: ObjectNode): WorkerWriteResponse = workers.patch(id, body)
+    fun patch(@PathVariable id: UUID, @RequestBody body: ObjectNode, @RequestHeader("If-Match", required = false) ifMatch: String?): WorkerWriteResponse {
+        val version = IfMatch.resolve(ifMatch, body.get("version")?.takeIf { it.isInt || it.isLong }?.asInt())
+        version?.let { body.put("version", it) }
+        val patch = body.deepCopy().also { it.remove("version") }
+        return conflicts.guard("worker", id, version, patch) { workers.patch(id, body) }
+    }
 
     @DeleteMapping("/v1/workers/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -118,7 +134,7 @@ data class WorkerCreateSchema(
 @RestController
 @Tag(name = "Dependants and nominees", description = "Item 5 (dependants) and item 6 (nominees) of Form XXVII.")
 @SecurityRequirement(name = "bearerAuth")
-class FamilyController(private val family: FamilyService) {
+class FamilyController(private val family: FamilyService, private val conflicts: ConflictService, private val mapper: ObjectMapper) {
     @GetMapping("/v1/workers/{id}/dependants")
     @Operation(summary = "List dependants (audit logged)", description = PII_NOTE)
     fun listDependants(@PathVariable id: UUID, @RequestParam("reason", required = false) reason: String?): List<DependantView> = family.listDependants(id, reason)
@@ -130,7 +146,12 @@ class FamilyController(private val family: FamilyService) {
 
     @PatchMapping("/v1/workers/{id}/dependants/{dependantId}")
     @Operation(summary = "Update a dependant (version checked; absent fields are unchanged)", description = VERSION_NOTE)
-    fun patchDependant(@PathVariable id: UUID, @PathVariable dependantId: UUID, @RequestBody req: DependantRequest): DependantResponse = family.patchDependant(id, dependantId, req)
+    fun patchDependant(
+        @PathVariable id: UUID, @PathVariable dependantId: UUID, @RequestBody req: DependantRequest, @RequestHeader("If-Match", required = false) ifMatch: String?,
+    ): DependantResponse {
+        val r = req.copy(version = IfMatch.resolve(ifMatch, req.version))
+        return conflicts.guard("dependant", dependantId, r.version, mapper.patchOf(r)) { family.patchDependant(id, dependantId, r) }
+    }
 
     @DeleteMapping("/v1/workers/{id}/dependants/{dependantId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -143,11 +164,14 @@ class FamilyController(private val family: FamilyService) {
 
     @PutMapping("/v1/workers/{id}/nominees")
     @Operation(
-        summary = "Replace all nominees (commit point: shares must add up to exactly 100)",
-        description = "Validates the whole list (name, relation, shares > 0 summing to 100, guardian for minors, dependant links) and replaces the worker's nominees atomically; " +
+        summary = "Replace all nominees (commit point: shares must add up to exactly 100; version checked)",
+        description = VERSION_NOTE + " The version is the nominee-set `version` returned by GET nominees. Validates the whole list (name, relation, shares > 0 summing to 100, guardian for minors, dependant links) and replaces the worker's nominees atomically; " +
             "the old rows are soft deleted. A single nominee without `share_percent` holds 100. `warnings` carries `nominee.not_spouse` when a spouse dependant exists but the nominee is someone else (never blocking).",
     )
-    fun replaceNominees(@PathVariable id: UUID, @RequestBody req: NomineesReplaceRequest): NomineesResponse = family.replaceNominees(id, req)
+    fun replaceNominees(@PathVariable id: UUID, @RequestBody req: NomineesReplaceRequest, @RequestHeader("If-Match", required = false) ifMatch: String?): NomineesResponse {
+        val r = req.copy(version = IfMatch.resolve(ifMatch, req.version))
+        return conflicts.guard("nominee", id, r.version, mapper.patchOf(r), nomineeSet = true) { family.replaceNominees(id, r) }
+    }
 
     @PostMapping("/v1/workers/{id}/nominees/validate")
     @Operation(summary = "Validate a nominee list without saving", description = "Same rules as the replace-all endpoint; always 200 with `valid`, `errors`, `warnings`.")
@@ -160,7 +184,12 @@ class FamilyController(private val family: FamilyService) {
 
     @PatchMapping("/v1/workers/{id}/nominees/{nomineeId}")
     @Operation(summary = "Update a nominee (version checked; absent fields are unchanged)", description = VERSION_NOTE)
-    fun patchNominee(@PathVariable id: UUID, @PathVariable nomineeId: UUID, @RequestBody req: NomineeRequest): NomineeResponse = family.patchNominee(id, nomineeId, req)
+    fun patchNominee(
+        @PathVariable id: UUID, @PathVariable nomineeId: UUID, @RequestBody req: NomineeRequest, @RequestHeader("If-Match", required = false) ifMatch: String?,
+    ): NomineeResponse {
+        val r = req.copy(version = IfMatch.resolve(ifMatch, req.version))
+        return conflicts.guard("nominee", nomineeId, r.version, mapper.patchOf(r)) { family.patchNominee(id, nomineeId, r) }
+    }
 
     @DeleteMapping("/v1/workers/{id}/nominees/{nomineeId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -198,7 +227,9 @@ class ConsentController(private val consents: ConsentService) {
 @RestController
 @Tag(name = "Enrollment", description = "Form XXVII enrollments with the board, office numbers, approval and the receipt SMS.")
 @SecurityRequirement(name = "bearerAuth")
-class EnrollmentController(private val enrollments: EnrollmentService, private val receipts: ReceiptService) {
+class EnrollmentController(
+    private val enrollments: EnrollmentService, private val receipts: ReceiptService, private val conflicts: ConflictService, private val mapper: ObjectMapper,
+) {
     @PostMapping("/v1/workers/{id}/enrollments")
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(
@@ -222,7 +253,10 @@ class EnrollmentController(private val enrollments: EnrollmentService, private v
             "`approved` needs an application or registration number, sets `enrolled_on` (default today), `valid_until = enrolled_on + term`, `renewal_due_on = valid_until - 30 days` and queues an `eligibility_recompute` job in the same transaction. " +
             "409 `invalid_transition`, `application_no_in_use`.",
     )
-    fun patch(@PathVariable id: UUID, @RequestBody req: EnrollmentPatchRequest): EnrollmentResponse = enrollments.patch(id, req)
+    fun patch(@PathVariable id: UUID, @RequestBody req: EnrollmentPatchRequest, @RequestHeader("If-Match", required = false) ifMatch: String?): EnrollmentResponse {
+        val r = req.copy(version = IfMatch.resolve(ifMatch, req.version))
+        return conflicts.guard("enrollment", id, r.version, mapper.patchOf(r)) { enrollments.patch(id, r) }
+    }
 
     @PostMapping("/v1/enrollments/{id}/receipt")
     @Operation(

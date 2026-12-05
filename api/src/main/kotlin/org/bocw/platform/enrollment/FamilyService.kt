@@ -246,10 +246,20 @@ class FamilyService(
     fun listNominees(workerId: UUID, reason: String?): NomineesResponse {
         val actor = CurrentActor.require()
         val level = PiiAccess.level(actor, reason)
-        val out = tx.runAsCurrent { requireWorker(workerId); listNominees(workerId, level) }
+        val (out, version) = tx.runAsCurrent { requireWorker(workerId); listNominees(workerId, level) to nomineeSetVersion(workerId) }
         audit.record("nominee.list", "worker", workerId, reason?.trim()?.takeIf { it.isNotEmpty() }, mapOf("pii" to level.name.lowercase(), "count" to out.size.toString()))
-        return NomineesResponse(out, emptyList())
+        return NomineesResponse(out, emptyList(), version)
     }
+
+    /**
+     * Version of the nominee SET of a worker: the sum of `version` over ALL their nominee rows, soft-deleted ones included.
+     * Every change (insert = +1 or more, patch/delete = +1) strictly increases it, so a stale replace-all can never match by accident.
+     * Inside a transaction.
+     */
+    fun nomineeSetVersion(workerId: UUID): Int =
+        named.queryForObject("SELECT coalesce(sum(version), 0)::int FROM nominee WHERE worker_id = :w", mapOf("w" to workerId), Int::class.java)!!
+
+    fun nomineeSetVersionFor(workerId: UUID): Int = tx.runAsCurrent { nomineeSetVersion(workerId) }
 
     private class NomInput(val dependantId: UUID?, val name: String, val father: String?, val age: Int?, val relation: String, val phone: String?, val share: Percent2?,
                            val isMinor: Boolean, val guardian: String?, val bank: String?, val ifsc: String?)
@@ -343,8 +353,11 @@ class FamilyService(
     fun replaceNominees(workerId: UUID, req: NomineesReplaceRequest): NomineesResponse {
         val actor = CurrentActor.require(*NOMINEE_WRITERS)
         val level = PiiAccess.level(actor, null)
+        val version = req.version ?: throw PiiAccess.validation("version", "version.required")
         val (views, warnings) = tx.runAsCurrent {
             requireWorker(workerId)
+            val current = nomineeSetVersion(workerId)
+            if (current != version) throw ConflictException("The record was changed by someone else; re-read it and retry", "version_conflict", mapOf("current_version" to current))
             val (inputs, issues, _) = evaluateList(workerId, req)
             if (issues.hasErrors()) throw validationFailed(issues)
             named.update("UPDATE nominee SET deleted_at = now(), deleted_reason = 'replaced', version = version + 1 WHERE worker_id = :w AND deleted_at IS NULL", mapOf("w" to workerId))
@@ -353,7 +366,7 @@ class FamilyService(
             listNominees(workerId, level) to issues.filter { it.severity == Severity.WARNING }.map { IssueDto.of(it) }
         }
         audit.record("nominee.replace", "worker", workerId, detail = mapOf("count" to views.size.toString()))
-        return NomineesResponse(views, warnings)
+        return NomineesResponse(views, warnings, nomineeSetVersionFor(workerId))
     }
 
     fun createNominee(workerId: UUID, req: NomineeRequest): NomineeResponse {

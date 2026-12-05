@@ -10,17 +10,30 @@ servers:
 tags:
 - name: "Auth: session"
   description: "Token refresh (rotating, single use), logout and caller introspection."
-- name: Dependants and nominees
-  description: Item 5 (dependants) and item 6 (nominees) of Form XXVII.
+- name: Sync
+  description: "Offline sync for field techs: change feed and batch push of the offline\
+    \ write queue."
 - name: Enrollment
   description: "Form XXVII enrollments with the board, office numbers, approval and\
     \ the receipt SMS."
-- name: Eligibility
-  description: Scheme eligibility computed from rules stored as data; PLACEHOLDER
-    amounts until the NGO verifies them.
 - name: Field tech devices
   description: "Device enrolment with a one-time admin-issued code, device revocation\
     \ and signature-based tech login."
+- name: Consent
+  description: Consent per purpose; required before a worker can be active.
+- name: Capture
+  description: "Signed capture bundles: scans and voice notes uploaded to presigned\
+    \ URLs, OCR/ASR results as reviewable field values."
+- name: Dependants and nominees
+  description: Item 5 (dependants) and item 6 (nominees) of Form XXVII.
+- name: Eligibility
+  description: Scheme eligibility computed from rules stored as data; PLACEHOLDER
+    amounts until the NGO verifies them.
+- name: Claims
+  description: "Claims against schemes: create, status machine, follow-ups, stale\
+    \ list. Region scoped by row-level security."
+- name: Sync
+  description: Conflict review for offline writes that met a newer server version.
 - name: "Auth: worker"
   description: Phone OTP login with a 4-digit PIN fallback. Workers must already exist
     (created by field techs during enrollment).
@@ -32,14 +45,9 @@ tags:
 - name: "Auth: admin"
   description: Back-office login. Production uses the external OIDC provider; the
     password login exists in the dev profile only.
-- name: Consent
-  description: Consent per purpose; required before a worker can be active.
 - name: Field operations
   description: Device-signed shift check-in / check-out with geofence and integrity
     checks.
-- name: Capture
-  description: "Signed capture bundles: scans and voice notes uploaded to presigned\
-    \ URLs, OCR/ASR results as reviewable field values."
 paths:
   /v1/workers/{id}/nominees:
     get:
@@ -76,12 +84,16 @@ paths:
       tags:
       - Dependants and nominees
       summary: "Replace all nominees (commit point: shares must add up to exactly\
-        \ 100)"
-      description: "Validates the whole list (name, relation, shares > 0 summing to\
-        \ 100, guardian for minors, dependant links) and replaces the worker's nominees\
-        \ atomically; the old rows are soft deleted. A single nominee without `share_percent`\
-        \ holds 100. `warnings` carries `nominee.not_spouse` when a spouse dependant\
-        \ exists but the nominee is someone else (never blocking)."
+        \ 100; version checked)"
+      description: "`version` (body field or `If-Match` header) is required. A stale\
+        \ version answers 409 `version_conflict` with `current_version` and `conflict_id`:\
+        \ nothing is overwritten, the proposed change is kept as a conflict review\
+        \ item for an admin (see /v1/admin/conflicts). The version is the nominee-set\
+        \ `version` returned by GET nominees. Validates the whole list (name, relation,\
+        \ shares > 0 summing to 100, guardian for minors, dependant links) and replaces\
+        \ the worker's nominees atomically; the old rows are soft deleted. A single\
+        \ nominee without `share_percent` holds 100. `warnings` carries `nominee.not_spouse`\
+        \ when a spouse dependant exists but the nominee is someone else (never blocking)."
       operationId: replaceNominees
       parameters:
       - name: id
@@ -90,6 +102,11 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: If-Match
+        in: header
+        required: false
+        schema:
+          type: string
       requestBody:
         content:
           application/json:
@@ -608,6 +625,35 @@ paths:
                 $ref: "#/components/schemas/WorkerWriteResponse"
       security:
       - bearerAuth: []
+  /v1/sync/push:
+    post:
+      tags:
+      - Sync
+      summary: Flush the offline write queue in one call (field tech)
+      description: "`operations`: up to 200 of `{op_id (UUIDv7), entity, entity_id,\
+        \ base_version, patch}`, applied in order through the same version-checked\
+        \ write path as PATCH/PUT. Per-operation `status`: `applied` (`new_version`),\
+        \ `conflict` (stale version: nothing overwritten, `conflict_id` + `current_version`),\
+        \ `rejected` (`code`, `errors`: validation, permission, not found) or `duplicate`\
+        \ (this `op_id` was already received: the original outcome is repeated, nothing\
+        \ is applied twice). The call itself answers 200 whatever the per-operation\
+        \ outcomes are."
+      operationId: push
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PushRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PushResponse"
+      security:
+      - bearerAuth: []
   /v1/shifts/check-out:
     post:
       tags:
@@ -723,13 +769,151 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/EnrollDeviceResponse"
+  /v1/claims:
+    get:
+      tags:
+      - Claims
+      summary: "List claims (region scoped, paginated)"
+      description: "Filters `status`, `worker_id`. `limit` 1-200 (default 50), `offset`;\
+        \ `has_more` tells whether another page exists. Newest first."
+      operationId: list_3
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: worker_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ClaimPage"
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Claims
+      summary: Create a claim (draft)
+      description: "Field tech, admin (region) or the worker for themselves. The scheme\
+        \ must be `active` for the worker (eligibility) - 422 `scheme_not_active`;\
+        \ an admin may pass `override_reason` (audit logged as `claim.eligibility_override`).\
+        \ `claimant_type` worker | nominee | dependant; a nominee/dependant id must\
+        \ belong to THIS worker (422 `claimant.invalid`). Death benefits (nominee-only\
+        \ schemes) need a nominee of a `deceased` worker. 409 `claim_exists` while\
+        \ another claim for the scheme is open. Queues an eligibility recompute (chip\
+        \ `claim_in_progress`)."
+      operationId: create_2
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClaimCreateRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ClaimView"
+      security:
+      - bearerAuth: []
+  /v1/claims/{id}/followups:
+    get:
+      tags:
+      - Claims
+      summary: List the follow-ups of a claim (audit logged)
+      description: Notes are decrypted for field techs; admins get them only with
+        `reason` and `view_pii`.
+      operationId: followups
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: reason
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/FollowupView"
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Claims
+      summary: "Record a follow-up (field tech, admin)"
+      description: "Appends a follow-up (time = now, `outcome`, optional encrypted\
+        \ `note`) and moves `last_followup_at` forward. `version` (or If-Match) is\
+        \ optional here and checked when given: a follow-up never overwrites anything,\
+        \ so concurrent follow-ups are both kept. 422 `claim_not_filed` for a draft."
+      operationId: followup
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FollowupRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/FollowupResponse"
+      security:
+      - bearerAuth: []
   /v1/bundles:
     get:
       tags:
       - Capture
       summary: "List bundles (a tech's own; admins: their regions). Never contains\
         \ field values."
-      operationId: list_3
+      operationId: list_4
       parameters:
       - name: status
         in: query
@@ -773,7 +957,7 @@ paths:
         \ `bundle_id_in_use`; 422 `validation_failed`, `payload_hash_invalid`, `invalid_signature`\
         \ (nothing is stored; an audit entry is written); 403 `device_required`, `device_revoked`,\
         \ `device_not_owned`, `no_region_assigned`."
-      operationId: create_2
+      operationId: create_3
       requestBody:
         content:
           application/json:
@@ -1113,7 +1297,7 @@ paths:
       - Eligibility
       summary: List the scheme rules (admins)
       description: "Optional `scheme_code` filter. Conditions schema: see docs/eligibility.md."
-      operationId: list_4
+      operationId: list_5
       parameters:
       - name: scheme_code
         in: query
@@ -1139,7 +1323,7 @@ paths:
         \ required; `waiting_days` defaults to 365; `conditions` follows the documented\
         \ schema (unknown keys are rejected with 422). Queues a recompute of ALL workers\
         \ (fan-out in batches) in the same transaction. Audit logged."
-      operationId: create_3
+      operationId: create_4
       requestBody:
         content:
           application/json:
@@ -1199,6 +1383,39 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/DeviceRevokedResponse"
+      security:
+      - bearerAuth: []
+  /v1/admin/conflicts/{id}/resolve:
+    post:
+      tags:
+      - Sync
+      summary: Resolve a conflict
+      description: "`keep_server`: the server state stays. `apply_client`: the original\
+        \ patch is applied on top of the CURRENT version. `merge`: `merged_patch`\
+        \ is applied instead. Applying uses the normal write rules (422 on invalid\
+        \ data, 409 if the record changed again meanwhile; the item then stays open).\
+        \ 409 `already_resolved`. Audit logged."
+      operationId: resolve
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResolveRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ResolveResponse"
       security:
       - bearerAuth: []
   /v1/workers/{id}:
@@ -1262,13 +1479,16 @@ paths:
       tags:
       - Workers
       summary: Update a worker (version checked)
-      description: "`version` is required (409 `version_conflict` with `current_version`\
-        \ when stale: re-read and retry). Only the fields present are changed; `null`\
-        \ or blank clears a clearable field. `status` follows draft -> active -> lapsed,\
-        \ anything -> deceased; `draft -> active` needs the worker's own `enrollment`\
-        \ and `benefit_tracking` consents (422 `consent_required`, also enforced by\
-        \ a database trigger). A worker may change only: preferred_language, present/permanent\
-        \ address, present_district, bank fields (never phone, ids, status)."
+      description: "`version` (body field or `If-Match` header) is required. A stale\
+        \ version answers 409 `version_conflict` with `current_version` and `conflict_id`:\
+        \ nothing is overwritten, the proposed change is kept as a conflict review\
+        \ item for an admin (see /v1/admin/conflicts). Only the fields present are\
+        \ changed; `null` or blank clears a clearable field. `status` follows draft\
+        \ -> active -> lapsed, anything -> deceased; `draft -> active` needs the worker's\
+        \ own `enrollment` and `benefit_tracking` consents (422 `consent_required`,\
+        \ also enforced by a database trigger). A worker may change only: preferred_language,\
+        \ present/permanent address, present_district, bank fields (never phone, ids,\
+        \ status)."
       operationId: patch
       parameters:
       - name: id
@@ -1277,6 +1497,11 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: If-Match
+        in: header
+        required: false
+        schema:
+          type: string
       requestBody:
         content:
           application/json:
@@ -1325,8 +1550,10 @@ paths:
       tags:
       - Dependants and nominees
       summary: Update a nominee (version checked; absent fields are unchanged)
-      description: "`version` is required (409 `version_conflict` with `current_version`\
-        \ when stale: re-read and retry)."
+      description: "`version` (body field or `If-Match` header) is required. A stale\
+        \ version answers 409 `version_conflict` with `current_version` and `conflict_id`:\
+        \ nothing is overwritten, the proposed change is kept as a conflict review\
+        \ item for an admin (see /v1/admin/conflicts)."
       operationId: patchNominee
       parameters:
       - name: id
@@ -1341,6 +1568,11 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: If-Match
+        in: header
+        required: false
+        schema:
+          type: string
       requestBody:
         content:
           application/json:
@@ -1389,8 +1621,10 @@ paths:
       tags:
       - Dependants and nominees
       summary: Update a dependant (version checked; absent fields are unchanged)
-      description: "`version` is required (409 `version_conflict` with `current_version`\
-        \ when stale: re-read and retry)."
+      description: "`version` (body field or `If-Match` header) is required. A stale\
+        \ version answers 409 `version_conflict` with `current_version` and `conflict_id`:\
+        \ nothing is overwritten, the proposed change is kept as a conflict review\
+        \ item for an admin (see /v1/admin/conflicts)."
       operationId: patchDependant
       parameters:
       - name: id
@@ -1405,6 +1639,11 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: If-Match
+        in: header
+        required: false
+        schema:
+          type: string
       requestBody:
         content:
           application/json:
@@ -1446,11 +1685,13 @@ paths:
       tags:
       - Enrollment
       summary: Record office numbers and move the status (version checked)
-      description: "`version` is required (409 `version_conflict` with `current_version`\
-        \ when stale: re-read and retry). Transitions: captured -> submitted (nominee\
-        \ shares must add up to 100) -> approved | rejected; approved -> lapsed. `approved`\
-        \ needs an application or registration number, sets `enrolled_on` (default\
-        \ today), `valid_until = enrolled_on + term`, `renewal_due_on = valid_until\
+      description: "`version` (body field or `If-Match` header) is required. A stale\
+        \ version answers 409 `version_conflict` with `current_version` and `conflict_id`:\
+        \ nothing is overwritten, the proposed change is kept as a conflict review\
+        \ item for an admin (see /v1/admin/conflicts). Transitions: captured -> submitted\
+        \ (nominee shares must add up to 100) -> approved | rejected; approved ->\
+        \ lapsed. `approved` needs an application or registration number, sets `enrolled_on`\
+        \ (default today), `valid_until = enrolled_on + term`, `renewal_due_on = valid_until\
         \ - 30 days` and queues an `eligibility_recompute` job in the same transaction.\
         \ 409 `invalid_transition`, `application_no_in_use`."
       operationId: patch_1
@@ -1461,6 +1702,11 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: If-Match
+        in: header
+        required: false
+        schema:
+          type: string
       requestBody:
         content:
           application/json:
@@ -1476,6 +1722,107 @@ paths:
                 $ref: "#/components/schemas/EnrollmentResponse"
       security:
       - bearerAuth: []
+  /v1/claims/{id}:
+    get:
+      tags:
+      - Claims
+      summary: Get a claim
+      operationId: get_2
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ClaimView"
+      security:
+      - bearerAuth: []
+    patch:
+      tags:
+      - Claims
+      summary: Update claim fields (version checked)
+      description: "`version` (body field or `If-Match` header) is required. A stale\
+        \ version answers 409 `version_conflict` with `current_version` and `conflict_id`;\
+        \ nothing is overwritten and the change is kept as a conflict review item\
+        \ (`/v1/admin/conflicts`). Fields: `amount_inr`, `board_ref_no`, `claimant_type`/`claimant_id`\
+        \ (draft only). A `status` in the body follows the same rules as the status\
+        \ endpoint. A paid claim is frozen (422 `claim_closed`)."
+      operationId: patch_2
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClaimUpdateRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ClaimView"
+      security:
+      - bearerAuth: []
+  /v1/claims/{id}/status:
+    patch:
+      tags:
+      - Claims
+      summary: Move a claim through the status machine (version checked)
+      description: "`version` (body field or `If-Match` header) is required. A stale\
+        \ version answers 409 `version_conflict` with `current_version` and `conflict_id`;\
+        \ nothing is overwritten and the change is kept as a conflict review item\
+        \ (`/v1/admin/conflicts`). Transitions: draft -> filed (tech/admin; sets `filed_on`)\
+        \ -> under_review (admin) -> paid (admin; needs `amount_inr` and `board_ref_no`)\
+        \ | rejected (admin; `reason`). filed -> draft (recall), filed -> rejected,\
+        \ rejected -> under_review (reopen: admin, `reason`). paid is final. 422 `invalid_transition`,\
+        \ 403 `transition_not_permitted`. Every change queues an eligibility recompute."
+      operationId: status
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClaimUpdateRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ClaimView"
+      security:
+      - bearerAuth: []
   /v1/bundles/{id}/fields:
     patch:
       tags:
@@ -1485,7 +1832,7 @@ paths:
         \ `confirm: true` confirms the current value. `version` must be the bundle\
         \ version last read (409 `version_conflict`). `accept: true` marks the bundle\
         \ accepted when nothing is pending or unconfirmed (409 `not_ready_for_acceptance`)."
-      operationId: patch_2
+      operationId: patch_3
       parameters:
       - name: id
         in: path
@@ -1580,6 +1927,45 @@ paths:
                   $ref: "#/components/schemas/SchemeChip"
       security:
       - bearerAuth: []
+  /v1/sync:
+    get:
+      tags:
+      - Sync
+      summary: Pull changes in the tech's regions (field tech)
+      description: "Returns worker, dependant, nominee, enrollment and claim changes\
+        \ of the tech's region(s) plus scheme, scheme rule and site reference data,\
+        \ after the opaque `since` cursor. Without `since` the pages form a snapshot\
+        \ (`initial: true`). Follow `next_cursor` while `has_more`; keep the last\
+        \ `next_cursor` for the next sync. `limit` 1-500 (default 200). Each change\
+        \ carries the CURRENT state (`op: upsert`) or is a tombstone (`op: delete`,\
+        \ soft deletes and erasure). Cursors cannot skip rows even when transactions\
+        \ commit out of order (rows of still-running transactions simply appear in\
+        \ a later page). Restricted fields (social category, Aadhaar, date of birth,\
+        \ addresses, bank data) are never included; names and phone numbers of workers\
+        \ in the region are, and every page is audit logged (`sync.pull`). Details:\
+        \ docs/sync.md."
+      operationId: pull
+      parameters:
+      - name: since
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/SyncPage"
+      security:
+      - bearerAuth: []
   /v1/shifts/current:
     get:
       tags:
@@ -1633,6 +2019,46 @@ paths:
                   $ref: "#/components/schemas/SchemeChip"
       security:
       - bearerAuth: []
+  /v1/claims/stale:
+    get:
+      tags:
+      - Claims
+      summary: Claims stuck for more than N days (admins)
+      description: "Open claims (`filed`, `under_review`) filed more than `days` (default\
+        \ 30) days ago, oldest first, with `days_open` and `days_since_followup` so\
+        \ coordinators know whom to chase. Region scoped; audit logged."
+      operationId: stale
+      parameters:
+      - name: days
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 30
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/StaleClaimPage"
+      security:
+      - bearerAuth: []
   /v1/bundles/{id}:
     get:
       tags:
@@ -1642,7 +2068,7 @@ paths:
         \ is returned as `value: null, restricted: true` unless the caller has `view_social_category`.\
         \ `needs_confirmation` marks values below the confidence threshold that nobody\
         \ confirmed yet."
-      operationId: get_2
+      operationId: get_3
       parameters:
       - name: id
         in: path
@@ -1716,7 +2142,7 @@ paths:
         \ only shifts whose region is in their token. `from`/`to` filter on server\
         \ check-in time (from inclusive, to exclusive). `flagged=true` = at least\
         \ one integrity flag. Every call is audit logged."
-      operationId: list_5
+      operationId: list_6
       parameters:
       - name: tech_id
         in: query
@@ -1762,6 +2188,79 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/ShiftPage"
+      security:
+      - bearerAuth: []
+  /v1/admin/conflicts:
+    get:
+      tags:
+      - Sync
+      summary: "List conflict review items (admins, region scoped)"
+      description: "Created when a versioned write (PATCH/PUT, batch push) carried\
+        \ a stale `version`. Filters `status` (open | resolved), `entity`. The list\
+        \ holds field NAMES of the rejected patch, never values. `limit` 1-200, `offset`,\
+        \ `has_more`."
+      operationId: list_7
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: entity
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ConflictPage"
+      security:
+      - bearerAuth: []
+  /v1/admin/conflicts/{id}:
+    get:
+      tags:
+      - Sync
+      summary: Get one conflict with the rejected patch (audit logged)
+      description: The proposed patch is shown only with a `reason` (3-200 characters)
+        and the `view_pii` permission.
+      operationId: get_4
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: reason
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ConflictDetail"
       security:
       - bearerAuth: []
   /v1/admin/audit/verify:
@@ -1851,6 +2350,13 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/NomineeRequest"
+        version:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: "Required on PUT: the nominee-set `version` last read (GET\
+            \ nominees); 409 `version_conflict` when stale"
       required:
       - nominees
     IssueDto:
@@ -1936,8 +2442,14 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/IssueDto"
+        version:
+          type: integer
+          format: int32
+          description: "Version of the whole nominee set: send it as `version` (or\
+            \ If-Match) with the replace-all PUT"
       required:
       - nominees
+      - version
       - warnings
     AttachWorkerRequest:
       type: object
@@ -2690,6 +3202,103 @@ components:
       required:
       - consent
       - worker_status
+    PushOperation:
+      type: object
+      properties:
+        op_id:
+          type: string
+          description: "Client generated UUIDv7: the idempotency key of the operation"
+        entity:
+          type:
+          - string
+          - "null"
+          enum:
+          - worker
+          - dependant
+          - nominee
+          - enrollment
+          - claim
+        entity_id:
+          type: string
+          format: uuid
+        base_version:
+          type: integer
+          format: int32
+          description: The `version` the client edited
+        patch:
+          type:
+          - object
+          - "null"
+          description: "Same shape as the PATCH body of the entity, without `version`.\
+            \ A nominee patch with a `nominees` array replaces all nominees (entity_id\
+            \ = worker id, base_version = nominee-set version)."
+    PushRequest:
+      type: object
+      properties:
+        operations:
+          type: array
+          items:
+            $ref: "#/components/schemas/PushOperation"
+      required:
+      - operations
+    PushResponse:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/PushResult"
+      required:
+      - results
+    PushResult:
+      type: object
+      properties:
+        op_id:
+          type: string
+        status:
+          type: string
+          enum:
+          - applied
+          - conflict
+          - rejected
+          - duplicate
+        entity:
+          type:
+          - string
+          - "null"
+        entity_id:
+          type: string
+          format: uuid
+        new_version:
+          type: integer
+          format: int32
+          description: "applied: the version after the write"
+        current_version:
+          type: integer
+          format: int32
+          description: "conflict: the version on the server"
+        conflict_id:
+          type: string
+        code:
+          type:
+          - string
+          - "null"
+          description: "rejected: machine readable reason"
+        errors:
+          type:
+          - array
+          - "null"
+          description: "rejected: field + code pairs, never values"
+          items:
+            type: object
+            additionalProperties:
+              type: string
+        original_status:
+          type: string
+          description: "duplicate: the status the first delivery ended with (`pending`\
+            \ while it is still running)"
+      required:
+      - status
     ShiftEventPayload:
       type: object
       description: Signed payload. Unknown fields are rejected. Numbers are plain
@@ -2933,6 +3542,172 @@ components:
       required:
       - device_id
       - tech_id
+    ClaimCreateRequest:
+      type: object
+      properties:
+        worker_id:
+          type: string
+          format: uuid
+          description: Defaults to the caller for a worker
+        scheme_id:
+          type: string
+          format: uuid
+          description: Scheme id or code (one of the two)
+        scheme_code:
+          type: string
+        claimant_type:
+          type: string
+          enum:
+          - worker
+          - nominee
+          - dependant
+        claimant_id:
+          type: string
+          format: uuid
+          description: A nominee or dependant id of THIS worker; omitted (or the worker
+            id) for `worker`
+        amount_inr:
+          type: integer
+          format: int32
+        board_ref_no:
+          type: string
+        override_reason:
+          type: string
+          description: "Admins only: creates the claim although the scheme is not\
+            \ `active` for the worker (3-200 characters, audit logged)"
+    ClaimView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        worker_id:
+          type: string
+          format: uuid
+        scheme_id:
+          type: string
+          format: uuid
+        scheme_code:
+          type: string
+        claimant_type:
+          type: string
+        claimant_id:
+          type: string
+          format: uuid
+        filed_on:
+          type: string
+          format: date
+        status:
+          type: string
+        amount_inr:
+          type: integer
+          format: int32
+        board_ref_no:
+          type: string
+        last_followup_at:
+          type: string
+          format: date-time
+        status_changed_at:
+          type: string
+          format: date-time
+        status_reason:
+          type: string
+        overridden:
+          type: boolean
+        version:
+          type: integer
+          format: int32
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+      - claimant_type
+      - created_at
+      - id
+      - overridden
+      - scheme_code
+      - scheme_id
+      - status
+      - updated_at
+      - version
+      - worker_id
+    FollowupRequest:
+      type: object
+      properties:
+        note:
+          type:
+          - string
+          - "null"
+          description: Free text (max 1000 characters); stored encrypted
+        outcome:
+          type:
+          - string
+          - "null"
+          enum:
+          - contacted
+          - no_answer
+          - documents_requested
+          - escalated
+          - status_checked
+          - other
+        version:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: "Optional: when given (or as If-Match) it is checked like any\
+            \ claim write"
+    FollowupResponse:
+      type: object
+      properties:
+        followup:
+          $ref: "#/components/schemas/FollowupView"
+        claim:
+          $ref: "#/components/schemas/ClaimView"
+      required:
+      - claim
+      - followup
+    FollowupView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        claim_id:
+          type: string
+          format: uuid
+        by_user:
+          type: string
+          format: uuid
+        by_role:
+          type: string
+        at:
+          type: string
+          format: date-time
+        outcome:
+          type:
+          - string
+          - "null"
+        has_note:
+          type: boolean
+        note:
+          type:
+          - string
+          - "null"
+          description: Decrypted note; null for admins without `reason` + `view_pii`
+        masked:
+          type: boolean
+      required:
+      - at
+      - by_role
+      - by_user
+      - claim_id
+      - has_note
+      - id
+      - masked
     BundleCreateRequest:
       type: object
       description: Body of POST /v1/bundles (documentation of the signed JSON; the
@@ -3394,6 +4169,88 @@ components:
       - device_id
       - revoked_at
       - tokens_revoked
+    ResolveRequest:
+      type: object
+      properties:
+        resolution:
+          type:
+          - string
+          - "null"
+          enum:
+          - keep_server
+          - apply_client
+          - merge
+        merged_patch:
+          type: object
+          description: "Required for `merge`: the patch to apply on top of the current\
+            \ server state"
+    ConflictItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        entity:
+          type: string
+        entity_id:
+          type: string
+          format: uuid
+        region_id:
+          type: string
+          format: uuid
+        base_version:
+          type: integer
+          format: int32
+        server_version:
+          type: integer
+          format: int32
+        status:
+          type: string
+        submitted_by:
+          type: string
+          format: uuid
+        submitted_role:
+          type: string
+        tech_id:
+          type: string
+          format: uuid
+        device_id:
+          type: string
+          format: uuid
+        patch_fields:
+          type: array
+          items:
+            type: string
+        resolution:
+          type:
+          - string
+          - "null"
+        resolved_by:
+          type: string
+          format: uuid
+        resolved_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - created_at
+      - entity
+      - entity_id
+      - id
+      - patch_fields
+      - status
+    ResolveResponse:
+      type: object
+      properties:
+        conflict:
+          $ref: "#/components/schemas/ConflictItem"
+        applied_version:
+          type: integer
+          format: int32
+      required:
+      - conflict
     EnrollmentPatchRequest:
       type: object
       properties:
@@ -3439,6 +4296,43 @@ components:
           type: array
           items:
             type: string
+    ClaimUpdateRequest:
+      type: object
+      properties:
+        version:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: "Required: the version last read (or the If-Match header).\
+            \ 409 `version_conflict` when stale."
+        status:
+          type:
+          - string
+          - "null"
+          enum:
+          - draft
+          - filed
+          - under_review
+          - paid
+          - rejected
+        reason:
+          type:
+          - string
+          - "null"
+          description: Required (3-200 characters) when rejecting or reopening a claim
+        amount_inr:
+          type: integer
+          format: int32
+        board_ref_no:
+          type: string
+        claimant_type:
+          type: string
+          description: Draft claims only
+        claimant_id:
+          type: string
+          format: uuid
+          description: Draft claims only
     FieldPatchItem:
       type: object
       properties:
@@ -3648,6 +4542,124 @@ components:
       - scheme_code
       - state
       - state_chip
+    SyncChange:
+      type: object
+      properties:
+        entity:
+          type: string
+        id:
+          type: string
+          format: uuid
+        op:
+          type: string
+          enum:
+          - upsert
+          - delete
+        version:
+          type:
+          - integer
+          - "null"
+          format: int32
+        region_id:
+          type: string
+          format: uuid
+        data:
+          type:
+          - object
+          - "null"
+          additionalProperties: {}
+          description: Current state for `upsert`; absent for a tombstone (`delete`)
+        deleted_at:
+          type: string
+          format: date-time
+      required:
+      - entity
+      - id
+      - op
+    SyncPage:
+      type: object
+      properties:
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/SyncChange"
+        next_cursor:
+          type: string
+          description: Opaque. Send it as `since` for the next page / the next sync.
+            Never interpret or construct it.
+        has_more:
+          type: boolean
+        initial:
+          type: boolean
+          description: "True when no `since` was given: the pages together are a snapshot\
+            \ of everything the caller may see"
+        server_time:
+          type: string
+          format: date-time
+      required:
+      - changes
+      - has_more
+      - initial
+      - next_cursor
+      - server_time
+    ClaimPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClaimView"
+        limit:
+          type: integer
+          format: int32
+        offset:
+          type: integer
+          format: int32
+        has_more:
+          type: boolean
+      required:
+      - has_more
+      - items
+      - limit
+      - offset
+    StaleClaim:
+      type: object
+      properties:
+        claim:
+          $ref: "#/components/schemas/ClaimView"
+        days_open:
+          type: integer
+          format: int32
+        days_since_followup:
+          type: integer
+          format: int32
+      required:
+      - claim
+      - days_open
+    StaleClaimPage:
+      type: object
+      properties:
+        days:
+          type: integer
+          format: int32
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/StaleClaim"
+        limit:
+          type: integer
+          format: int32
+        offset:
+          type: integer
+          format: int32
+        has_more:
+          type: boolean
+      required:
+      - days
+      - has_more
+      - items
+      - limit
+      - offset
     BundlePage:
       type: object
       properties:
@@ -3953,6 +4965,43 @@ components:
       - items
       - limit
       - offset
+    ConflictPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConflictItem"
+        limit:
+          type: integer
+          format: int32
+        offset:
+          type: integer
+          format: int32
+        has_more:
+          type: boolean
+      required:
+      - has_more
+      - items
+      - limit
+      - offset
+    ConflictDetail:
+      type: object
+      properties:
+        conflict:
+          $ref: "#/components/schemas/ConflictItem"
+        current_version:
+          type: integer
+          format: int32
+        proposed_patch:
+          $ref: "#/components/schemas/JsonNode"
+          description: The rejected client patch; null unless the caller passes `reason`
+            and holds `view_pii` (it can hold personal data)
+        masked:
+          type: boolean
+      required:
+      - conflict
+      - masked
     AuditVerifyResponse:
       type: object
       properties:
