@@ -24,7 +24,11 @@ object Perms {
     const val VIEW_AUDIT = "view_audit"
     const val RUN_ANALYTICS = "run_analytics"
     const val EXPORT_DATA = "export_data"
+    const val EMULATE_TECH = "emulate_tech"
 }
+
+/** The real admin behind an emulation ("view as tech") token: JWT claim `act` (RFC 8693 actor). */
+data class Impersonator(val subject: java.util.UUID, val role: Role)
 
 /** Authenticated caller as placed in the Spring SecurityContext principal by the identity module. */
 data class AuthenticatedPrincipal(
@@ -33,4 +37,10 @@ data class AuthenticatedPrincipal(
     val regionIds: List<java.util.UUID> = emptyList(),
     val perms: Set<String> = emptySet(),
     val deviceId: java.util.UUID? = null,
-)
+    /** Set only on emulation tokens: the admin who is viewing as this tech. Audit records THIS identity as the actor. */
+    val impersonator: Impersonator? = null,
+    /** Set only on emulation tokens (claim `emu_sid`); such tokens are read-only and die when the session ends. */
+    val emulationSessionId: java.util.UUID? = null,
+) {
+    val isEmulation: Boolean get() = emulationSessionId != null
+}

@@ -9,7 +9,10 @@ enum class KeyPurpose(val wire: String) {
     SOCIAL_CATEGORY("social_category"),
 
     /** General purpose of a capture bundle's own key (field values captured before the worker is known). */
-    BUNDLE("bundle");
+    BUNDLE("bundle"),
+
+    /** Staff personal data (field tech phone, emergency contact), under the tech's own key. */
+    STAFF_DATA("staff_data");
 
     companion object {
         fun fromWire(v: String): KeyPurpose = entries.first { it.wire == v }
@@ -29,6 +32,7 @@ data class KeyOwner(val type: OwnerType, val id: UUID) {
     companion object {
         fun worker(id: UUID) = KeyOwner(OwnerType.WORKER, id)
         fun bundle(id: UUID) = KeyOwner(OwnerType.BUNDLE, id)
+        fun fieldTech(id: UUID) = KeyOwner(OwnerType.FIELD_TECH, id)
     }
 }
 

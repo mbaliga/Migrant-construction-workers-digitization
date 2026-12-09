@@ -37,12 +37,18 @@ tags:
 - name: Eligibility
   description: Scheme eligibility computed from rules stored as data; PLACEHOLDER
     amounts until the NGO verifies them.
+- name: Emulation
+  description: "Admins view the app as a field tech: read-only, short-lived, audited\
+    \ under the admin's own identity."
 - name: Enrollment
   description: "Form XXVII enrollments with the board, office numbers, approval and\
     \ the receipt SMS."
 - name: Field operations
   description: Device-signed shift check-in / check-out with geofence and integrity
     checks.
+- name: Field team
+  description: "Admins manage field techs: create, invite (SMS or in person), edit,\
+    \ exit, and list devices. Region scoped (RLS)."
 - name: Field tech devices
   description: "Device enrolment with a one-time admin-issued code, device revocation\
     \ and signature-based tech login."
@@ -1475,6 +1481,165 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/admin/techs:
+    get:
+      tags:
+      - Field team
+      summary: List field techs (no phone numbers)
+      description: "Filters `status` (invited | active | on_leave | exited), `region_id`.\
+        \ `limit` 1-200, `offset`, `has_more`. Region scoped. Audit `tech.list` (count\
+        \ only)."
+      operationId: list_5
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: region_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TechPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Field team
+      summary: Create a field tech (status invited)
+      description: "Needs `manage_techs`; coordinators and state admins only inside\
+        \ their regions (403 `region_not_permitted`). `employee_code` is generated\
+        \ (T-123456) when omitted. The phone is validated, stored encrypted under\
+        \ the tech's own key and indexed for uniqueness (409 `duplicate_phone`; 409\
+        \ `duplicate_employee_code`). Then call `/invite`. Audit `tech.create`."
+      operationId: create_4
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TechCreateRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TechDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/admin/techs/{id}/invite:
+    post:
+      tags:
+      - Field team
+      summary: "Invite a field tech: issue a one-time enrolment code"
+      description: "For `invited` or `active` techs (409 `tech_not_invitable`). Revokes\
+        \ earlier unused codes and pending invites. `sms`: the deep link (`https://ankita.support/join?e=<employee_code>`,\
+        \ base configurable) and the code are sent as TWO separate SMS by a background\
+        \ job (`delivery_status` queued -> sent | failed); the code is never returned.\
+        \ `in_person`: the code is returned once (`code`) for the admin to hand over.\
+        \ Codes are valid 24 h; the first device enrolment turns an invited tech active.\
+        \ Audit `tech.invite` (channel only)."
+      operationId: invite
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TechInviteRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TechInviteResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/admin/techs/{id}/exit:
+    post:
+      tags:
+      - Field team
+      summary: Exit a field tech
+      description: "Status `exited`; revokes every device (their access tokens stop\
+        \ at once), every refresh token, unused enrolment codes, pending invites and\
+        \ open emulation sessions. Idempotent. `reason` 3-200 characters. Audit `tech.exit`."
+      operationId: exit
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TechExitRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TechExitResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/admin/techs/{id}/enrollment-code:
     post:
       tags:
@@ -1513,7 +1678,7 @@ paths:
       - Eligibility
       summary: List the scheme rules (admins)
       description: "Optional `scheme_code` filter. Conditions schema: see docs/eligibility.md."
-      operationId: list_5
+      operationId: list_6
       parameters:
       - name: scheme_code
         in: query
@@ -1545,7 +1710,7 @@ paths:
         \ required; `waiting_days` defaults to 365; `conditions` follows the documented\
         \ schema (unknown keys are rejected with 422). Queues a recompute of ALL workers\
         \ (fan-out in batches) in the same transaction. Audit logged."
-      operationId: create_4
+      operationId: create_5
       requestBody:
         content:
           application/json:
@@ -1559,6 +1724,123 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/SchemeRuleView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/admin/emulation:
+    get:
+      tags:
+      - Emulation
+      summary: View-as-tech session history
+      description: "The caller's sessions plus sessions about techs in their regions\
+        \ (super admin: all). Filters `tech_id`, `open` (true | false). `limit` 1-200,\
+        \ `offset`, `has_more`. Audit `emulation.list`."
+      operationId: list_7
+      parameters:
+      - name: tech_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: open
+        in: query
+        required: false
+        schema:
+          type: boolean
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EmulationPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Emulation
+      summary: Start viewing as a field tech
+      description: "Needs `emulate_tech` (super_admin, state_admin, district_coordinator).\
+        \ The tech must be active and assigned inside the caller's regions (404 `tech_not_found`\
+        \ otherwise; 409 `tech_not_active`). `reason` 10-500 characters (422 `reason.too_short`).\
+        \ Returns an access token of at most 10 minutes and NO refresh token: `sub`\
+        \ = tech, `role` = field_tech, `act` = {sub, role} of the admin, `emu_sid`,\
+        \ `scope` = read, no `device_id`, `region_ids` = tech regions â© admin regions.\
+        \ With it only GET/HEAD on the tech app's read endpoints work; anything else\
+        \ is 403 `emulation_read_only`. Responses carry `X-Emulation-Session`. Starting\
+        \ a new session ends the admin's previous one. Audit `emulation.start`; every\
+        \ audited read during the session names the admin with `as_tech` and `emulation_session`."
+      operationId: start
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmulationStartRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EmulationStartResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/admin/emulation/{id}/end:
+    post:
+      tags:
+      - Emulation
+      summary: End a view-as-tech session
+      description: "Call with the ADMIN token. The session's token stops working immediately\
+        \ (checked on every request, not cached). Only the admin who started it or\
+        \ a super admin (403 `not_session_owner`). Idempotent. Audit `emulation.end`."
+      operationId: end
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EmulationSessionView"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -2218,6 +2500,72 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/admin/techs/{id}:
+    get:
+      tags:
+      - Field team
+      summary: Read one field tech (with phone)
+      description: 404 outside the caller's regions. Audit `tech.read`.
+      operationId: get_3
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TechDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+    patch:
+      tags:
+      - Field team
+      summary: Update a field tech
+      description: Partial update with `version` (422 `version.required`; 409 `version_conflict`
+        with `current_version` when stale). `status` only between active and on_leave
+        (409 `status_not_changeable` otherwise). Moving a tech to another region needs
+        that region in the caller's regions. Audit `tech.update` (field names only).
+      operationId: patch_4
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TechPatchRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TechDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/workers/{id}/social-category:
     get:
       tags:
@@ -2467,7 +2815,7 @@ paths:
         \ is returned as `value: null, restricted: true` unless the caller has `view_social_category`.\
         \ `needs_confirmation` marks values below the confidence threshold that nobody\
         \ confirmed yet."
-      operationId: get_3
+      operationId: get_4
       parameters:
       - name: id
         in: path
@@ -2559,7 +2907,7 @@ paths:
         \ only shifts whose region is in their token. `from`/`to` filter on server\
         \ check-in time (from inclusive, to exclusive). `flagged=true` = at least\
         \ one integrity flag. Every call is audit logged."
-      operationId: list_6
+      operationId: list_8
       parameters:
       - name: tech_id
         in: query
@@ -2659,6 +3007,56 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/admin/devices:
+    get:
+      tags:
+      - Field team
+      summary: List enrolled devices
+      description: "Region scoped through the device's tech. Filters `tech_id`, `status`\
+        \ (active | revoked). Never includes public keys. `limit` 1-200, `offset`,\
+        \ `has_more`. Audit `device.list`."
+      operationId: devices
+      parameters:
+      - name: tech_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DevicePage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/admin/conflicts:
     get:
       tags:
@@ -2668,7 +3066,7 @@ paths:
         \ a stale `version`. Filters `status` (open | resolved), `entity`. The list\
         \ holds field NAMES of the rejected patch, never values. `limit` 1-200, `offset`,\
         \ `has_more`."
-      operationId: list_7
+      operationId: list_9
       parameters:
       - name: status
         in: query
@@ -2716,7 +3114,7 @@ paths:
       summary: Get one conflict with the rejected patch (audit logged)
       description: The proposed patch is shown only with a `reason` (3-200 characters)
         and the `view_pii` permission.
-      operationId: get_4
+      operationId: get_5
       parameters:
       - name: id
         in: path
@@ -4646,6 +5044,246 @@ components:
       - objects_deleted
       - objects_failed
       - worker_id
+    TechCreateRequest:
+      type: object
+      description: A new field tech. Starts with status `invited`; the first device
+        enrolment makes them `active`.
+      properties:
+        employee_code:
+          type: string
+          description: Omit to let the server generate one (T-123456).
+          example: T-1042
+          maxLength: 32
+          minLength: 0
+        full_name:
+          type: string
+          maxLength: 200
+          minLength: 0
+        phone:
+          type: string
+          description: "Indian mobile; stored encrypted, never in lists"
+          example: "+919876543210"
+          maxLength: 20
+          minLength: 0
+        assigned_region_id:
+          type: string
+          format: uuid
+          description: District (or state) the tech works in; coordinators may only
+            use their own regions
+        languages:
+          type: array
+          example:
+          - te
+          - hi
+          items:
+            type: string
+          maxItems: 10
+          minItems: 0
+        employment_type:
+          type: string
+          enum:
+          - staff
+          - contract
+          - volunteer
+        role:
+          type:
+          - string
+          - "null"
+          default: field_tech
+          enum:
+          - field_tech
+          - supervisor
+          - coordinator
+        email:
+          type:
+          - string
+          - "null"
+          maxLength: 200
+          minLength: 0
+        home_district:
+          type: string
+          maxLength: 100
+          minLength: 0
+        joined_on:
+          type: string
+          format: date
+        reports_to:
+          type: string
+          format: uuid
+      required:
+      - assigned_region_id
+      - full_name
+      - languages
+      - phone
+    InviteSummary:
+      type: object
+      properties:
+        id:
+          type: string
+        channel:
+          type: string
+        delivery_status:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        sent_at:
+          type: string
+          format: date-time
+        accepted_at:
+          type: string
+          format: date-time
+      required:
+      - channel
+      - delivery_status
+      - expires_at
+      - id
+    TechDetail:
+      type: object
+      description: Field tech detail (audited). `phone` is shown here only.
+      properties:
+        id:
+          type: string
+        employee_code:
+          type: string
+        full_name:
+          type: string
+        role:
+          type: string
+        status:
+          type: string
+        assigned_region_id:
+          type: string
+        languages:
+          type: array
+          items:
+            type: string
+        employment_type:
+          type: string
+        phone:
+          type:
+          - string
+          - "null"
+        email:
+          type:
+          - string
+          - "null"
+        home_district:
+          type: string
+        joined_on:
+          type: string
+          format: date
+        reports_to:
+          type: string
+        invited_by:
+          type: string
+        exited_at:
+          type: string
+          format: date-time
+        devices_active:
+          type: integer
+          format: int32
+        last_seen_at:
+          type: string
+          format: date-time
+        latest_invite:
+          $ref: "#/components/schemas/InviteSummary"
+        version:
+          type: integer
+          format: int32
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+      - created_at
+      - devices_active
+      - employee_code
+      - full_name
+      - id
+      - languages
+      - role
+      - status
+      - updated_at
+      - version
+    TechInviteRequest:
+      type: object
+      properties:
+        channel:
+          type: string
+          description: "`sms`: link and code go to the tech's phone as two separate\
+            \ SMS. `in_person`: the code is returned once in this response for the\
+            \ admin to hand over."
+          enum:
+          - sms
+          - in_person
+          minLength: 1
+      required:
+      - channel
+    TechInviteResponse:
+      type: object
+      properties:
+        invite_id:
+          type: string
+        tech_id:
+          type: string
+        channel:
+          type: string
+        delivery_status:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        code:
+          type:
+          - string
+          - "null"
+          description: "`in_person` only: the one-time enrolment code to hand over.\
+            \ Never returned for `sms`."
+        link:
+          type: string
+          description: Deep link that opens the Field app's join screen with the employee
+            code filled in.
+      required:
+      - channel
+      - delivery_status
+      - expires_at
+      - invite_id
+      - link
+      - tech_id
+    TechExitRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 200
+          minLength: 3
+      required:
+      - reason
+    TechExitResponse:
+      type: object
+      properties:
+        tech_id:
+          type: string
+        status:
+          type: string
+        devices_revoked:
+          type: integer
+          format: int32
+        tokens_revoked:
+          type: integer
+          format: int32
+        codes_revoked:
+          type: integer
+          format: int32
+      required:
+      - codes_revoked
+      - devices_revoked
+      - status
+      - tech_id
+      - tokens_revoked
     EnrollmentCodeResponse:
       type: object
       properties:
@@ -4660,6 +5298,88 @@ components:
       - code
       - expires_at
       - tech_id
+    EmulationStartRequest:
+      type: object
+      properties:
+        tech_id:
+          type: string
+          format: uuid
+        reason:
+          type:
+          - string
+          - "null"
+          description: Why the admin needs to see the tech's view (10-500 characters).
+            Stored and audited.
+          example: Tech reports an empty worker list since Monday
+      required:
+      - tech_id
+    EmulationSessionView:
+      type: object
+      properties:
+        id:
+          type: string
+        admin_id:
+          type: string
+        admin_role:
+          type: string
+        tech_id:
+          type: string
+        tech_employee_code:
+          type: string
+        region_ids:
+          type: array
+          items:
+            type: string
+        reason:
+          type: string
+        scope:
+          type: string
+        started_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+        ended_reason:
+          type: string
+        active:
+          type: boolean
+      required:
+      - active
+      - admin_id
+      - admin_role
+      - expires_at
+      - id
+      - reason
+      - region_ids
+      - scope
+      - started_at
+      - tech_id
+    EmulationStartResponse:
+      type: object
+      description: "A read-only access token for the tech's view. There is deliberately\
+        \ NO refresh token: when it expires, start a new session."
+      properties:
+        session:
+          $ref: "#/components/schemas/EmulationSessionView"
+        access_token:
+          type: string
+        expires_in:
+          type: integer
+          format: int64
+        token_type:
+          type: string
+        role:
+          type: string
+      required:
+      - access_token
+      - expires_in
+      - role
+      - session
+      - token_type
     DeviceRevokedResponse:
       type: object
       properties:
@@ -4976,6 +5696,76 @@ components:
       - unconfirmed_count
       - updated_field_keys
       - version
+    TechPatchRequest:
+      type: object
+      description: "Partial update: absent or null fields stay as they are. `version`\
+        \ is required (409 `version_conflict` when stale). `status` may move between\
+        \ `active` and `on_leave` only (exit has its own endpoint; `invited` ends\
+        \ with the first enrolment)."
+      properties:
+        version:
+          type:
+          - integer
+          - "null"
+          format: int32
+        full_name:
+          type: string
+          maxLength: 200
+          minLength: 0
+        phone:
+          type:
+          - string
+          - "null"
+          maxLength: 20
+          minLength: 0
+        assigned_region_id:
+          type: string
+          format: uuid
+        languages:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+          maxItems: 10
+          minItems: 0
+        employment_type:
+          type: string
+          enum:
+          - staff
+          - contract
+          - volunteer
+        role:
+          type:
+          - string
+          - "null"
+          enum:
+          - field_tech
+          - supervisor
+          - coordinator
+        email:
+          type:
+          - string
+          - "null"
+          maxLength: 200
+          minLength: 0
+        home_district:
+          type: string
+          maxLength: 100
+          minLength: 0
+        joined_on:
+          type: string
+          format: date
+        reports_to:
+          type: string
+          format: uuid
+        status:
+          type:
+          - string
+          - "null"
+          enum:
+          - active
+          - on_leave
     WorkerListItem:
       type: object
       properties:
@@ -5523,6 +6313,66 @@ components:
       required:
       - as_of
       - schemes
+    TechListItem:
+      type: object
+      description: "Field tech in lists: never the phone number."
+      properties:
+        id:
+          type: string
+        employee_code:
+          type: string
+        full_name:
+          type: string
+        role:
+          type: string
+        status:
+          type: string
+        assigned_region_id:
+          type: string
+        languages:
+          type: array
+          items:
+            type: string
+        employment_type:
+          type: string
+        devices_active:
+          type: integer
+          format: int32
+        last_seen_at:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          format: int32
+      required:
+      - devices_active
+      - employee_code
+      - full_name
+      - id
+      - languages
+      - role
+      - status
+      - version
+    TechPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TechListItem"
+        limit:
+          type: integer
+          format: int32
+        offset:
+          type: integer
+          format: int32
+        has_more:
+          type: boolean
+      required:
+      - has_more
+      - items
+      - limit
+      - offset
     ShiftPage:
       type: object
       properties:
@@ -5530,6 +6380,72 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ShiftDto"
+        limit:
+          type: integer
+          format: int32
+        offset:
+          type: integer
+          format: int32
+        has_more:
+          type: boolean
+      required:
+      - has_more
+      - items
+      - limit
+      - offset
+    EmulationPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmulationSessionView"
+        limit:
+          type: integer
+          format: int32
+        offset:
+          type: integer
+          format: int32
+        has_more:
+          type: boolean
+      required:
+      - has_more
+      - items
+      - limit
+      - offset
+    DeviceItem:
+      type: object
+      properties:
+        id:
+          type: string
+        tech_id:
+          type: string
+        employee_code:
+          type: string
+        model:
+          type:
+          - string
+          - "null"
+        android_version:
+          type: string
+        enrolled_at:
+          type: string
+          format: date-time
+        last_seen_at:
+          type: string
+          format: date-time
+        revoked_at:
+          type: string
+          format: date-time
+      required:
+      - id
+    DevicePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeviceItem"
         limit:
           type: integer
           format: int32

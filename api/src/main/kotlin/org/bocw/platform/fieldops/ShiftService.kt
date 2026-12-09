@@ -72,15 +72,18 @@ class ShiftService(
 
     /** @return the response and whether a new event was recorded (false for an idempotent retry). */
     private fun submit(kind: ShiftEventKind, rawBody: String): Pair<ShiftEventResponse, Boolean> {
-        val actor = CurrentActor.require(Role.FIELD_TECH)
+        val actor = CurrentActor.require(Role.FIELD_TECH).also { CurrentActor.requireNotEmulated() }
         val p = parse(kind, rawBody, actor)
         val now = Instant.now(clock).truncatedTo(ChronoUnit.MICROS)
 
         if (p.techId != actor.subject) throw reject(kind, p, HttpStatus.FORBIDDEN, "tech_mismatch", "Payload tech_id is not the authenticated technician")
-        val device = jdbc.query(
-            "SELECT tech_id, public_key, revoked_at IS NOT NULL FROM device WHERE id = ? AND deleted_at IS NULL",
-            { rs, _ -> DeviceRow(rs.getObject(1, UUID::class.java), rs.getBytes(2), rs.getBoolean(3)) }, p.deviceId,
-        ).firstOrNull()
+        // device and field_tech are behind RLS (V70): read them inside the tech's own RLS transaction
+        val device = tx.runAsCurrent {
+            jdbc.query(
+                "SELECT tech_id, public_key, revoked_at IS NOT NULL FROM device WHERE id = ? AND deleted_at IS NULL",
+                { rs, _ -> DeviceRow(rs.getObject(1, UUID::class.java), rs.getBytes(2), rs.getBoolean(3)) }, p.deviceId,
+            ).firstOrNull()
+        }
         if (device == null || device.techId != actor.subject) throw reject(kind, p, HttpStatus.FORBIDDEN, "device_not_owned", "Device does not belong to this technician")
         if (device.revoked) throw reject(kind, p, HttpStatus.FORBIDDEN, "device_revoked", "Device has been revoked")
         if (actor.deviceId != null && actor.deviceId != p.deviceId) throw reject(kind, p, HttpStatus.FORBIDDEN, "device_mismatch", "Payload device_id is not the device of this session")
@@ -88,7 +91,9 @@ class ShiftService(
             throw reject(kind, p, HttpStatus.UNAUTHORIZED, "invalid_signature", "Signature does not verify against the device key")
         }
         val siteRegion = jdbc.query("SELECT region_id FROM site WHERE id = ? AND deleted_at IS NULL", { rs, _ -> rs.getObject(1, UUID::class.java) }, p.siteId).firstOrNull()
-        val techRegion = jdbc.query("SELECT assigned_region_id FROM field_tech WHERE id = ? AND deleted_at IS NULL", { rs, _ -> rs.getObject(1, UUID::class.java) }, actor.subject).firstOrNull()
+        val techRegion = tx.runAsCurrent {
+            jdbc.query("SELECT assigned_region_id FROM field_tech WHERE id = ? AND deleted_at IS NULL", { rs, _ -> rs.getObject(1, UUID::class.java) }, actor.subject).firstOrNull()
+        }
         if (siteRegion == null || techRegion == null || siteRegion != techRegion) {
             throw reject(kind, p, HttpStatus.FORBIDDEN, "site_not_assigned", "Site is not assigned to this technician's region")
         }

@@ -12,6 +12,8 @@ import org.bocw.platform.common.ApiException
 import org.bocw.platform.common.AppProperties
 import org.bocw.platform.common.NotFoundException
 import org.bocw.platform.common.Role
+import org.bocw.platform.common.RlsContext
+import org.bocw.platform.common.RlsTransactions
 import org.bocw.platform.common.UnauthorizedException
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.ObjectProvider
@@ -59,25 +61,28 @@ class OidcConfig {
 @Component
 class AdminAuthService(
     private val jdbc: JdbcTemplate,
+    private val rls: RlsTransactions,
     private val subjects: SubjectLookup,
     private val tokens: TokenService,
     private val audit: AuditService,
     private val clock: Clock,
 ) {
+    // admin_user is behind RLS: login lookups run under the system context
     fun loginByOidc(identity: OidcIdentity): AuthTokens {
-        val id = jdbc.query(
+        val id = rls.run(RlsContext.system()) { jdbc.query(
             """SELECT id FROM admin_user WHERE status = 'active' AND deleted_at IS NULL
                AND (oidc_subject = ? OR (oidc_subject IS NULL AND ?::text IS NOT NULL AND lower(email) = lower(?)))
                ORDER BY (oidc_subject IS NOT NULL) DESC LIMIT 1""",
             { rs, _ -> rs.getObject(1, UUID::class.java) }, identity.subject, identity.email, identity.email,
-        ).firstOrNull() ?: throw UnauthorizedException("Invalid credentials", "invalid_credentials")
-        if (identity.email != null) jdbc.update("UPDATE admin_user SET oidc_subject = ? WHERE id = ? AND oidc_subject IS NULL", identity.subject, id)
+        ).firstOrNull()?.also { id ->
+            if (identity.email != null) jdbc.update("UPDATE admin_user SET oidc_subject = ? WHERE id = ? AND oidc_subject IS NULL", identity.subject, id)
+        } } ?: throw UnauthorizedException("Invalid credentials", "invalid_credentials")
         return issue(id, "oidc")
     }
 
     fun issue(adminId: UUID, method: String): AuthTokens {
         val p = subjects.load("admin", adminId, null) ?: throw UnauthorizedException("Invalid credentials", "invalid_credentials")
-        jdbc.update("UPDATE admin_user SET last_login_at = ? WHERE id = ?", ts(clock.instant()), adminId)
+        rls.run(RlsContext.system()) { jdbc.update("UPDATE admin_user SET last_login_at = ? WHERE id = ?", ts(clock.instant()), adminId) }
         audit.recordAs(AuditActor.of(p), "login", "admin_user", adminId, detail = mapOf("method" to method))
         return tokens.issueNewSession(p)
     }
@@ -89,7 +94,7 @@ class AdminAuthService(
  */
 @Component
 @ConditionalOnProperty("bocw.identity.dev-admin-login.enabled", havingValue = "true")
-class DevAdminLoginService(private val jdbc: JdbcTemplate, private val admin: AdminAuthService, props: AppProperties) {
+class DevAdminLoginService(private val jdbc: JdbcTemplate, private val rls: RlsTransactions, private val admin: AdminAuthService, props: AppProperties) {
     private val configured = props.identity.devAdminLogin.admins
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -103,7 +108,9 @@ class DevAdminLoginService(private val jdbc: JdbcTemplate, private val admin: Ad
         val expected = (entry?.password ?: "dummy-password-for-timing").toByteArray()
         val ok = MessageDigest.isEqual(sha256(expected), sha256(password.toByteArray())) && entry != null
         if (!ok) throw UnauthorizedException("Invalid credentials", "invalid_credentials")
-        val id = jdbc.query("SELECT id FROM admin_user WHERE lower(email) = lower(?) AND deleted_at IS NULL", { rs, _ -> rs.getObject(1, UUID::class.java) }, entry!!.email).firstOrNull()
+        val id = rls.run(RlsContext.system()) {
+            jdbc.query("SELECT id FROM admin_user WHERE lower(email) = lower(?) AND deleted_at IS NULL", { rs, _ -> rs.getObject(1, UUID::class.java) }, entry!!.email).firstOrNull()
+        }
             ?: throw UnauthorizedException("Invalid credentials", "invalid_credentials")
         return admin.issue(id, "dev_password")
     }
@@ -112,10 +119,12 @@ class DevAdminLoginService(private val jdbc: JdbcTemplate, private val admin: Ad
 /** Creates the demo regions and admins from configuration (dev profile only; idempotent). */
 @Component
 @ConditionalOnProperty("bocw.identity.dev-admin-login.enabled", havingValue = "true")
-class DevAdminSeeder(private val jdbc: JdbcTemplate, props: AppProperties) : ApplicationRunner {
+class DevAdminSeeder(private val jdbc: JdbcTemplate, private val rls: RlsTransactions, props: AppProperties) : ApplicationRunner {
     private val admins = props.identity.devAdminLogin.admins
 
-    override fun run(args: ApplicationArguments?) {
+    override fun run(args: ApplicationArguments?) = rls.run(RlsContext.system()) { seed() }
+
+    private fun seed() {
         val state = demoId("state:Telangana")
         jdbc.update("INSERT INTO region (id, state, district) VALUES (?, 'Telangana', NULL) ON CONFLICT (id) DO NOTHING", state)
         for (a in admins) {

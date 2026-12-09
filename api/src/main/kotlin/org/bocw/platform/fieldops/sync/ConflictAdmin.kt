@@ -19,13 +19,12 @@ import org.bocw.platform.common.CurrentActor
 import org.bocw.platform.common.NotFoundException
 import org.bocw.platform.common.RlsTransactions
 import org.bocw.platform.common.Role
+import org.bocw.platform.common.WriteDelegation
 import org.bocw.platform.enrollment.PiiAccess
 import org.bocw.platform.enrollment.PiiLevel
 import org.springframework.http.HttpStatus
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
-import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Service
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -145,15 +144,13 @@ class ConflictAdminService(
 
     /**
      * Applies the patch for an admin. The worker/dependant/nominee services accept writes from field techs and the super admin only, so a
-     * district coordinator or state admin applies as a writer with their own region scope (the admin stays the actor of `conflict.resolve`).
+     * district coordinator or state admin applies it under the scoped [WriteDelegation] capability: the admin stays the principal, so RLS keeps
+     * the admin's region scope and every audit row (e.g. `worker.update`) names the admin, with `detail.via = conflict_resolution`.
      * Enrollment and claim services accept the admin roles themselves.
      */
     private fun <T> asWriter(actor: AuthenticatedPrincipal, entity: String, block: () -> T): T {
         if (actor.role == Role.SUPER_ADMIN || entity == "enrollment" || entity == "claim") return block()
-        val ctx = SecurityContextHolder.getContext()
-        val previous = ctx.authentication
-        ctx.authentication = UsernamePasswordAuthenticationToken(actor.copy(role = Role.FIELD_TECH), null, previous?.authorities.orEmpty())
-        try { return block() } finally { ctx.authentication = previous }
+        return WriteDelegation.conflictResolution(block)
     }
 
     companion object {

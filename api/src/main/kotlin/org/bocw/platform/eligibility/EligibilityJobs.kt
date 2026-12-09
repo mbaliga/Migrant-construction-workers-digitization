@@ -56,20 +56,19 @@ class EligibilityEvents(private val queue: JobQueue, private val clock: Clock) {
 }
 
 /**
- * In-process consumer of `eligibility_recompute` and `notification` jobs. A notification job's payload type is `scheme_unlocked` or
- * `renewal_due` (the only notification jobs that exist so far; unknown types fail without retry so they cannot loop).
+ * In-process consumer of `eligibility_recompute` jobs. The `scheme_unlocked` / `renewal_due` notification jobs are delivered by
+ * [EligibilityNotifications] through the shared `notification` dispatcher (jobs.NotificationJobHandler; unknown types fail without retry).
  */
 @Component
 class EligibilityJobHandler(
     private val recompute: EligibilityRecomputeService,
-    private val notifications: EligibilityNotifications,
     private val named: NamedParameterJdbcTemplate,
     private val tx: RlsTransactions,
     private val props: EligibilityProperties,
     private val clock: Clock,
 ) : JobHandler {
     private val log = LoggerFactory.getLogger(javaClass)
-    override val kinds = setOf(JobKind.ELIGIBILITY_RECOMPUTE, JobKind.NOTIFICATION)
+    override val kinds = setOf(JobKind.ELIGIBILITY_RECOMPUTE)   // notifications: jobs.NotificationJobHandler -> EligibilityNotifications
 
     override fun handle(job: ClaimedJob) {
         when (job.kind) {
@@ -79,7 +78,6 @@ class EligibilityJobHandler(
                     recompute.recompute(id)
                 }
             }
-            JobKind.NOTIFICATION -> notifications.handle(job)
             else -> Unit
         }
     }
@@ -141,7 +139,7 @@ object EligibilityMessages {
     fun renewal(language: String, validUntil: LocalDate) = RENEWAL.getValue(language).replace("{date}", DATE.format(validUntil))
 }
 
-/** Sends the notification jobs queued by the nightly job. */
+/** Sends the notification jobs queued by the nightly job (dispatched by type from the shared `notification` handler). */
 @Component
 class EligibilityNotifications(
     private val named: NamedParameterJdbcTemplate,
@@ -149,7 +147,11 @@ class EligibilityNotifications(
     private val columns: EncryptedColumns,
     private val sms: SmsSender,
     private val mapper: com.fasterxml.jackson.databind.ObjectMapper,
-) {
+) : org.bocw.platform.jobs.NotificationSender {
+    override val types = setOf("scheme_unlocked", "renewal_due")
+
+    override fun deliver(job: ClaimedJob) = handle(job)
+
     private class Target(val phoneEnc: ByteArray?, val language: String?, val status: String)
 
     fun handle(job: ClaimedJob) {

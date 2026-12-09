@@ -55,7 +55,7 @@
 - [ ] Lock-out is a denial-of-service vector for a known phone (5 bad PINs lock the worker for minutes); OTP login still works while locked, but review the policy with the NGO
 - [ ] OTP/PIN endpoints and `/v1/devices/enroll` need CAPTCHA/attestation or similar bot protection once exposed publicly
 - [ ] `POST /v1/workers/{id}/aadhaar/verify` and the real `AadhaarAuthProvider` (Sub-AUA onboarding, licensed partner SDK, consent check, encrypted token + last4 storage) are not built; only the interface and mock exist
-- [ ] Expired `otp_challenge`, `device_login_challenge`, used `tech_enrollment_code` and expired `refresh_token` rows are never purged: add a nightly cleanup job
+- [x] Expired `otp_challenge`, `device_login_challenge`, used `tech_enrollment_code` and expired `refresh_token` rows are purged nightly by `CredentialPurgeJob` (V70); monitor its audit row `credentials.purged`
 - [ ] Tokens are bearer tokens in headers: define app-side storage (Android Keystore-wrapped), and consider DPoP/device-signature binding of the refresh token for field techs
 - [ ] `MockOtpSender` keeps the last 1000 messages (including OTPs) in memory; it refuses to start under profile `prod`, make sure deployments set that profile
 - [ ] fieldops: Play Integrity / key attestation of the device key and server-side mock-location detection are not implemented; `mock_location` is client-reported only (spoofable by a rooted device)
@@ -162,3 +162,16 @@ Consolidated list of everything that stands between this build and a real deploy
 - [ ] Analytics ask: the guard blocks count/measure columns inside CASE, unsafe division and computed functions, and data errors are opaque, but timing and result-shape side channels on small groups are not analysed
 - [ ] Voice transcripts: digit runs are masked for callers without `view_social_category` and `view_aadhaar_ref`, but free-text social category mentions are not detected; decide in the DPDP review whether transcripts should be withheld from techs
 - [ ] Read audit rows for claims, consents and enrollments carry counts only; there is no per-field PII level on those reads
+
+## Field team and emulation (APPS_PLAN §6.1–6.2)
+- [ ] Invite SMS go through `MockOtpSender` only: needs the real DLT-registered gateway with separate approved templates for the link SMS and the code SMS, sender ID naming `ankita.support`, and delivery receipts feeding `tech_invite.delivery_status`
+- [ ] `ankita.support/join` and `/.well-known/assetlinks.json` (Android App Links) do not exist yet; until they do the link SMS opens a browser page that must say how to get the app
+- [ ] A link SMS can be sent and the code SMS then fail (retry resends both); acceptable for now, track per-message delivery if the gateway allows it
+- [ ] Optional second factor at enrolment (OTP to the tech's phone via `phone_bidx`) is not built; an intercepted code + public employee code is enough to enrol until the code is used
+- [ ] `POST /v1/admin/techs` answers 409 `duplicate_phone` even when the clashing tech is in another region (an existence oracle for staff numbers to coordinators); acceptable for staff, review with the NGO
+- [ ] Tech region changes take effect for the tech at their next token refresh (up to the 15 min access-token lifetime)
+- [ ] Emulation shows the tech's full PII level to the admin (justified by reason + audit); decide in the DPDP review whether emulation should mask PII instead
+- [ ] Emulation sessions are checked against the database on every request (one indexed query); add a short-lived cache with LISTEN/NOTIFY invalidation if it shows in the load test
+- [ ] No alerting on emulation use (e.g. many sessions by one admin, or `emulation.denied_write` spikes); wire to monitoring
+- [ ] `analytics.tech_daily_metrics` hides a tech's history from admins of regions the tech has left (field_tech RLS); store the region per metrics row in the view instead if supervisors need it
+- [ ] The purge job deletes rows without archiving; confirm the retention period (24 h after expiry) with the NGO's DPDP policy

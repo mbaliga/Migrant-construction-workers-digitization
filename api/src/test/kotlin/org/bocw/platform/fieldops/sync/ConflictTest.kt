@@ -182,6 +182,13 @@ class ConflictTest : SyncTestBase() {
         assertEquals("Proposed by tech", employer(id)); assertEquals(before + 2, r["applied_version"].asInt()); assertEquals(before + 2, version(tech, id))
         assertEquals("Nalgonda", get("/v1/workers/$id", tech.token).body()["present_district"].asText())
         assertEquals("resolved", r["conflict"]["status"].asText())
+        // the coordinator wrote through the field-tech write path under a scoped capability, NOT as a fake field tech: the audit row names the admin
+        val hydAdmin = org.bocw.platform.identity.DevAdminSeeder.demoId("admin:hyd@demo.bocw.example")
+        val row = owner.queryForMap(
+            "SELECT actor_type, actor_id, actor_role, detail->>'via' AS via FROM audit_log WHERE action = 'worker.update' AND entity_id = ? ORDER BY id DESC LIMIT 1", id,
+        )
+        assertEquals("admin", row["actor_type"]); assertEquals(hydAdmin, row["actor_id"]); assertEquals("district_coordinator", row["actor_role"])
+        assertEquals("conflict_resolution", row["via"])
     }
 
     @Test

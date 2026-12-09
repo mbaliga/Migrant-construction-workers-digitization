@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import java.time.Clock
 import java.time.Duration
+import org.bocw.platform.audit.AuditService
 import org.bocw.platform.common.AppProperties
 import org.bocw.platform.common.SecurityContributor
 import org.bocw.platform.fieldops.identity.DeviceSignatureVerifier
@@ -39,17 +40,20 @@ class IdentityConfig {
     @Bean
     fun pinEncoder(props: AppProperties) = BCryptPasswordEncoder(props.identity.pinBcryptStrength)
 
-    /** Installs the stateless bearer-JWT filter on the shared security chain. */
+    /** Installs the stateless bearer-JWT filter and, right after it, the read-only guard for emulation tokens. */
     @Bean
-    fun jwtSecurityContributor(jwt: JwtService, subjects: SubjectLookup): SecurityContributor = SecurityContributor { http ->
-        http.addFilterBefore(JwtAuthenticationFilter(jwt, subjects), UsernamePasswordAuthenticationFilter::class.java)
-    }
+    fun jwtSecurityContributor(jwt: JwtService, subjects: SubjectLookup, audit: AuditService, mapper: ObjectMapper): SecurityContributor =
+        SecurityContributor { http ->
+            http.addFilterBefore(JwtAuthenticationFilter(jwt, subjects), UsernamePasswordAuthenticationFilter::class.java)
+            http.addFilterAfter(EmulationGuardFilter(audit, mapper), JwtAuthenticationFilter::class.java)
+        }
 }
 
 /**
  * Authenticates `Authorization: Bearer <jwt>`. An absent/invalid token simply leaves the request anonymous (public
  * endpoints keep working; protected ones answer 401 via the entry point). Tokens bound to a device die as soon as the
- * device is revoked. Authorities: `ROLE_<role>` and `PERM_<perm>`.
+ * device is revoked; emulation tokens die as soon as their session ends (checked in the database on every request, never from
+ * the verify cache). Authorities: `ROLE_<role>` and `PERM_<perm>`.
  */
 class JwtAuthenticationFilter(private val jwt: JwtService, private val subjects: SubjectLookup) : OncePerRequestFilter() {
     override fun doFilterInternal(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain) {
@@ -57,7 +61,13 @@ class JwtAuthenticationFilter(private val jwt: JwtService, private val subjects:
         if (header != null && header.startsWith("Bearer ", ignoreCase = true)) {
             try {
                 val p = jwt.verify(header.substring(7).trim())
-                if (p.deviceId == null || subjects.deviceActive(p.deviceId!!)) {
+                val sid = p.emulationSessionId
+                val live = when {
+                    sid != null -> subjects.emulationActive(sid, p.impersonator!!.subject, p.subject)
+                    p.deviceId != null -> subjects.deviceActive(p.deviceId!!)
+                    else -> true
+                }
+                if (live) {
                     val authorities = listOf(SimpleGrantedAuthority("ROLE_${p.role.wire}")) + p.perms.map { SimpleGrantedAuthority("PERM_$it") }
                     SecurityContextHolder.getContext().authentication = UsernamePasswordAuthenticationToken(p, null, authorities)
                 }

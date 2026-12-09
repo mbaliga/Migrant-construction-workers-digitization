@@ -12,6 +12,7 @@ import java.time.Instant
 import java.util.Date
 import java.util.UUID
 import org.bocw.platform.common.AuthenticatedPrincipal
+import org.bocw.platform.common.Impersonator
 import org.bocw.platform.common.Role
 import org.bocw.platform.crypto.TtlCache
 
@@ -20,7 +21,8 @@ class InvalidTokenException(message: String) : RuntimeException(message)
 data class IssuedAccessToken(val token: String, val expiresAt: Instant)
 
 /**
- * Issues and verifies our ES256 access tokens. Claims: sub, role, region_ids, perms, device_id (+ iss, iat, exp, jti).
+ * Issues and verifies our ES256 access tokens. Claims: sub, role, region_ids, perms, device_id (+ iss, iat, exp, jti); emulation tokens
+ * add act {sub, role}, emu_sid and scope=read.
  * The algorithm is pinned: anything other than ES256 (including `none`) is rejected before the signature is looked at.
  */
 class JwtService(
@@ -42,9 +44,25 @@ class JwtService(
     private val verified = TtlCache<String, Verified>(clock, 5 * 60_000L, 20_000)
 
     fun issue(p: AuthenticatedPrincipal): IssuedAccessToken {
+        require(p.impersonator == null && p.emulationSessionId == null) { "emulation tokens are issued by issueEmulation" }
+        return sign(p, accessTtl)
+    }
+
+    /**
+     * Read-only "view as tech" token: `sub` = tech, `role` = field_tech, `act` = {sub, role} of the real admin, `emu_sid`, `scope` = read,
+     * never a `device_id`. At most [MAX_EMULATION_TTL]; there is no refresh token for it.
+     */
+    fun issueEmulation(p: AuthenticatedPrincipal, ttl: Duration): IssuedAccessToken {
+        require(p.impersonator != null && p.emulationSessionId != null) { "not an emulation principal" }
+        require(p.role == Role.FIELD_TECH && p.deviceId == null) { "emulation tokens are device-less field_tech tokens" }
+        require(!ttl.isNegative && ttl <= MAX_EMULATION_TTL) { "emulation tokens live at most 10 minutes" }
+        return sign(p, ttl)
+    }
+
+    private fun sign(p: AuthenticatedPrincipal, ttl: Duration): IssuedAccessToken {
         require(p.role != Role.SYSTEM) { "system principals never get tokens" }
         val now = clock.instant()
-        val exp = now.plus(accessTtl)
+        val exp = now.plus(ttl)
         val claims = JWTClaimsSet.Builder()
             .issuer(issuer).subject(p.subject.toString())
             .issueTime(Date.from(now)).expirationTime(Date.from(exp)).jwtID(UUID.randomUUID().toString())
@@ -52,6 +70,10 @@ class JwtService(
             .claim("region_ids", p.regionIds.map(UUID::toString))
             .claim("perms", p.perms.sorted())
             .apply { p.deviceId?.let { claim("device_id", it.toString()) } }
+            .apply {
+                p.impersonator?.let { claim("act", mapOf("sub" to it.subject.toString(), "role" to it.role.wire)) }
+                p.emulationSessionId?.let { claim("emu_sid", it.toString()); claim("scope", "read") }
+            }
             .build()
         val jwt = SignedJWT(JWSHeader.Builder(JWSAlgorithm.ES256).keyID(keys.keyId).type(com.nimbusds.jose.JOSEObjectType.JWT).build(), claims)
         jwt.sign(signer)
@@ -79,7 +101,19 @@ class JwtService(
                 regionIds = (c.getStringListClaim("region_ids") ?: emptyList()).map(UUID::fromString),
                 perms = (c.getStringListClaim("perms") ?: emptyList()).toSet(),
                 deviceId = c.getStringClaim("device_id")?.let(UUID::fromString),
+                impersonator = c.getJSONObjectClaim("act")?.let { act ->
+                    val actRole = Role.entries.firstOrNull { it.wire == act["role"] } ?: throw InvalidTokenException("bad act")
+                    if (actRole !in RolePermissions.ADMIN_ROLES) throw InvalidTokenException("bad act")
+                    Impersonator(UUID.fromString(act["sub"] as String), actRole)
+                },
+                emulationSessionId = c.getStringClaim("emu_sid")?.let(UUID::fromString),
             )
+            // an emulation token is all-or-nothing: act + emu_sid + scope=read, a device-less field_tech
+            if (principal.impersonator != null || principal.emulationSessionId != null) {
+                if (principal.impersonator == null || principal.emulationSessionId == null || principal.role != Role.FIELD_TECH ||
+                    principal.deviceId != null || c.getStringClaim("scope") != "read"
+                ) throw InvalidTokenException("bad emulation token")
+            }
             verified.put(token, Verified(principal, exp.plus(skew)))
             return principal
         } catch (e: InvalidTokenException) {
@@ -87,5 +121,9 @@ class JwtService(
         } catch (e: Exception) {
             throw InvalidTokenException("malformed token")
         }
+    }
+
+    companion object {
+        val MAX_EMULATION_TTL: Duration = Duration.ofMinutes(10)
     }
 }

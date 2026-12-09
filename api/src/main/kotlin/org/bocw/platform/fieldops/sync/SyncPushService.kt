@@ -61,7 +61,7 @@ class SyncPushService(
     private val mapper: ObjectMapper,
 ) {
     fun push(req: PushRequest): PushResponse {
-        val actor = CurrentActor.require(Role.FIELD_TECH)
+        val actor = CurrentActor.require(Role.FIELD_TECH).also { CurrentActor.requireNotEmulated() }
         if (req.operations.size > MAX_OPS) throw PiiAccess.validation("operations", "operations.too_many")
         val results = req.operations.map { process(actor.subject, actor.deviceId, it) }
         audit.record("sync.push", "sync", null, detail = results.groupingBy { it.status }.eachCount().mapKeys { "n_${it.key}" }.mapValues { it.value.toString() } + ("count" to results.size.toString()))

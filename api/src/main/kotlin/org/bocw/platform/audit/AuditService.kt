@@ -18,6 +18,7 @@ import java.util.concurrent.locks.ReentrantLock
 import org.bocw.platform.common.AuthenticatedPrincipal
 import org.bocw.platform.common.RequestIdFilter
 import org.bocw.platform.common.Role
+import org.bocw.platform.common.WriteDelegation
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Service
@@ -27,21 +28,35 @@ import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.web.context.request.RequestContextHolder
 import org.springframework.web.context.request.ServletRequestAttributes
 
-/** Who did it. Normally derived from the security context; background jobs pass [SYSTEM]. */
-data class AuditActor(val type: String, val id: UUID?, val role: String?) {
+/**
+ * Who did it. Normally derived from the security context; background jobs pass [SYSTEM]. [detail] is merged into the row's
+ * `detail` (and therefore into the hash chain): under an emulation token the actor is the REAL admin and detail carries
+ * `as_tech` and `emulation_session`.
+ */
+data class AuditActor(val type: String, val id: UUID?, val role: String?, val detail: Map<String, String> = emptyMap()) {
     companion object {
         val SYSTEM = AuditActor("system", null, Role.SYSTEM.wire)
 
-        fun of(p: AuthenticatedPrincipal) = AuditActor(
-            type = when (p.role) {
-                Role.WORKER -> "worker"
-                Role.FIELD_TECH -> "field_tech"
-                Role.SYSTEM -> "system"
-                else -> "admin"
-            },
-            id = p.subject,
-            role = p.role.wire,
-        )
+        fun of(p: AuthenticatedPrincipal): AuditActor {
+            p.impersonator?.let { admin ->
+                return AuditActor(
+                    type = "admin",
+                    id = admin.subject,
+                    role = admin.role.wire,
+                    detail = mapOf("as_tech" to p.subject.toString(), "emulation_session" to p.emulationSessionId.toString()),
+                )
+            }
+            return AuditActor(
+                type = when (p.role) {
+                    Role.WORKER -> "worker"
+                    Role.FIELD_TECH -> "field_tech"
+                    Role.SYSTEM -> "system"
+                    else -> "admin"
+                },
+                id = p.subject,
+                role = p.role.wire,
+            )
+        }
     }
 }
 
@@ -94,7 +109,9 @@ class AuditService(
         actor: AuditActor, action: String, entity: String, entityId: UUID?, reason: String?,
         detail: Map<String, String>, ip: String?, requestId: String?,
     ) {
-        val p = Pending(Instant.now(clock).truncatedTo(ChronoUnit.MICROS), actor, action, entity, entityId, reason, ip, requestId, canonicalDetail(detail))
+        // the actor's own detail (emulation ids) and an active write delegation cannot be overridden by the caller's detail
+        val merged = detail + (WriteDelegation.current()?.let { mapOf("via" to it) } ?: emptyMap()) + actor.detail
+        val p = Pending(Instant.now(clock).truncatedTo(ChronoUnit.MICROS), actor, action, entity, entityId, reason, ip, requestId, canonicalDetail(merged))
         queue.add(p)
         while (!p.done.isDone) {
             if (flushLock.tryLock()) {

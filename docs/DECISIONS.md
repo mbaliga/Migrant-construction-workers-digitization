@@ -295,3 +295,30 @@ One line per decision, grouped by module. Newest decisions are appended to their
 - capture: voice transcripts are returned with digit runs of 8 or more masked for callers lacking either restricted-field permission — techs still need to review the transcript, so it is redacted rather than withheld
 - jobs: MlJobService.claim runs recoverExpired and notifies onDead itself, so a job that dies by lease expiry on its last attempt sends the bundle to needs_review whichever node recovers it
 - audit: added `claim.read`, `claim.list`, `consent.list`, `enrollment.read`, `enrollment.list` (worker id or counts only), matching dependant.list/nominee.list
+
+## Field team and emulation (APPS_PLAN §6.1–6.2)
+
+- migrations: V70 (field team RLS, invites) and V71 (emulation_session), the numbers the plan reserved; V72+ left to the admin worker override
+- rls: `field_tech` is visible to super_admin/system, to state admins and coordinators inside their regions, and to a tech for their OWN row only (not colleagues; rep5 proposed plain `region_visible`, which would have shown techs each other's encrypted phones)
+- rls: `device`, `tech_enrollment_code` and `tech_invite` inherit visibility from `field_tech`; codes and invites are never visible to the field_tech role
+- rls: `admin_user` shows an admin only their own row; login, refresh, the JWT device/emulation checks, OIDC/dev login and the dev seeder run under `RlsContext.system()`
+- rls: device/tech lookups in ShiftService and BundleService moved inside the tech's RLS transaction (they ran in autocommit, which now sees nothing)
+- rls: `analytics.tech_daily_metrics` joins `field_tech`, so an admin sees a tech's history only while the tech is assigned in their regions; accepted (staff metrics, region change is rare)
+- techs: new status `invited`; login still needs `active`; the first successful device enrolment flips invited -> active and marks the invite accepted
+- techs: phone encrypted under the tech's own key (`KeyOwner.fieldTech`, new purpose `staff_data`) and blind-indexed; unique among non-exited techs so an exited tech's number can be re-used
+- techs: the phone appears only in the audited detail view, never in lists, audit detail, job payloads or logs; employee code is generated as `T-` + 6 digits when omitted
+- techs: PATCH uses `version` in the body (409 `version_conflict` + `current_version`); techs are not synced, so no conflict_review row is created
+- techs: `status` via PATCH only between active and on_leave; exit is its own idempotent endpoint (devices, refresh tokens, codes, pending invites revoked; open emulation sessions closed)
+- invites: one endpoint `POST /v1/admin/techs/{id}/invite {channel}`; `sms` sends link and code as two separate SMS from a `notification` job; `in_person` returns the code once and never sends it
+- invites: the job payload holds the invite id only; the code is stored encrypted under the tech key (`tech_invite.code_enc`) until sent, then wiped; a dead job marks the invite failed and revokes the code
+- invites: deep link `https://ankita.support/join?e=<employee_code>` (base `bocw.identity.invite-link-base`); the link SMS goes first, then the code SMS
+- jobs: `notification` jobs now have ONE in-process handler (`jobs.NotificationJobHandler`) dispatching on `payload.type` to `NotificationSender` beans; the eligibility notices moved behind it (JobRunner maps a kind to a single handler, so two handlers would have silently shadowed each other)
+- purge: nightly at 03:15 IST under a transaction advisory lock; deletes OTP challenges, login challenges, refresh tokens, enrolment codes and unaccepted invites 24 h (`purge-grace-hours`) after expiry/use/revocation; refresh tokens are kept until their own expiry so rotated-token reuse is still detected
+- emulation: perm `emulate_tech` for super_admin, state_admin and district_coordinator; the tech must be active and inside the admin's regions (404 otherwise, the same as RLS-hidden rows)
+- emulation: the session lives exactly as long as its single token (10 min, configurable lower); the plan's 30-minute session is not used because the token cannot be refreshed: the app starts a new session (with a reason) to continue
+- emulation: token perms are the tech's perms ∩ the admin's perms and region_ids the tech's regions ∩ the admin's, so emulation never widens what the admin could see; PII level is the tech's (full), justified by the mandatory reason and per-request audit
+- emulation: starting a new session ends the admin's open one (`superseded`); only the starting admin or a super admin may end a session; state admins and coordinators see the history of sessions about techs in their regions
+- emulation: the JWT filter checks `emulation_session` (open, unexpired, admin active, tech not exited) on every request, bypassing the verify cache, so ending a session or exiting the tech kills the token immediately
+- emulation: read-only is enforced three times: EmulationGuardFilter (GET/HEAD allow-list, 403 `emulation_read_only`, audited `emulation.denied_write`), `CurrentActor.require()` refusing emulation principals on non-GET requests, and no `device_id` (no bundle or shift signature possible)
+- audit: under emulation the actor is the real admin (`actor_type=admin`, admin id and role) with `detail.as_tech` and `detail.emulation_session`; carried by `AuditActor.detail` so the hash chain covers it
+- audit: `ConflictAdmin.asWriter` no longer swaps the principal's role to field_tech; a scoped `WriteDelegation` capability lets admin roles pass the field-tech write checks, so RLS keeps the admin's scope and audit rows name the admin with `detail.via=conflict_resolution`

@@ -33,13 +33,17 @@ class RegionService(private val jdbc: JdbcTemplate) {
     }
 }
 
-/** Looks up login subjects. Worker rows are behind RLS, so login lookups run under the `system` context. */
+/**
+ * Looks up login subjects. Worker, field_tech, device and admin_user rows are behind RLS, so these lookups run under the `system`
+ * context. They are called at login, on refresh and from the JWT filter, never inside a caller's own transaction.
+ */
 @Component
 class SubjectLookup(
     private val jdbc: JdbcTemplate,
     private val rls: RlsTransactions,
     private val blind: BlindIndex,
     private val regions: RegionService,
+    private val clock: java.time.Clock,
 ) {
     /** Worker id for a (normalised) phone via phone_bidx; null for unknown or deceased/deleted workers. */
     fun workerIdByPhone(e164: String): UUID? {
@@ -62,8 +66,8 @@ class SubjectLookup(
      */
     fun load(kind: String, id: UUID, deviceId: UUID?): AuthenticatedPrincipal? = when (kind) {
         "worker" -> if (workerActive(id)) AuthenticatedPrincipal(id, Role.WORKER, emptyList(), RolePermissions.effective(Role.WORKER)) else null
-        "field_tech" -> loadTech(id, deviceId)
-        "admin" -> loadAdmin(id)
+        "field_tech" -> rls.run(RlsContext.system()) { loadTech(id, deviceId) }
+        "admin" -> rls.run(RlsContext.system()) { loadAdmin(id) }
         else -> null
     }
 
@@ -97,7 +101,23 @@ class SubjectLookup(
         return AuthenticatedPrincipal(id, role, regionIds, RolePermissions.effective(role, row.perms))
     }
 
-    fun deviceActive(deviceId: UUID): Boolean = jdbc.queryForObject(
-        "SELECT count(*) FROM device WHERE id = ? AND revoked_at IS NULL AND deleted_at IS NULL", Int::class.java, deviceId,
-    )!! > 0
+    fun deviceActive(deviceId: UUID): Boolean = rls.run(RlsContext.system()) {
+        jdbc.queryForObject(
+            "SELECT count(*) FROM device WHERE id = ? AND revoked_at IS NULL AND deleted_at IS NULL", Int::class.java, deviceId,
+        )!! > 0
+    }
+
+    /**
+     * True while emulation session [sessionId] of [adminId] over [techId] is open and unexpired, the admin is still active and the
+     * tech has not exited. Read from the database on EVERY request (never from the token cache) so ending a session kills its token at once.
+     */
+    fun emulationActive(sessionId: UUID, adminId: UUID, techId: UUID): Boolean = rls.run(RlsContext.system()) {
+        jdbc.queryForObject(
+            """SELECT count(*) FROM emulation_session s
+                 JOIN admin_user a ON a.id = s.admin_id AND a.status = 'active' AND a.deleted_at IS NULL
+                 JOIN field_tech t ON t.id = s.tech_id AND t.status <> 'exited' AND t.deleted_at IS NULL
+                WHERE s.id = ? AND s.admin_id = ? AND s.tech_id = ? AND s.ended_at IS NULL AND s.expires_at > ?""",
+            Int::class.java, sessionId, adminId, techId, ts(clock.instant()),
+        )!! > 0
+    }
 }

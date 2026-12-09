@@ -451,7 +451,7 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
     fun `fan-out walks all workers in batches and chains a continuation`() {
         val ws = (1..3).map { enrolled(approveOn = null) }
         owner.update("DELETE FROM job WHERE kind = 'eligibility_recompute'")
-        val handler = EligibilityJobHandler(recompute, notifications, named, rls, EligibilityProperties(batchSize = 2), clock)
+        val handler = EligibilityJobHandler(recompute, named, rls, EligibilityProperties(batchSize = 2), clock)
         val run = UUID.randomUUID()
         queue.enqueue(JobKind.ELIGIBILITY_RECOMPUTE, mapOf("fanout" to true, "run_id" to run.toString(), "reason" to "test", "after" to null), dedupeKey = "eligibility-fanout:$run:start")
         val first = queue.claim(listOf(JobKind.ELIGIBILITY_RECOMPUTE), "t", 1).single()

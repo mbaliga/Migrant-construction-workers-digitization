@@ -23,7 +23,8 @@ field + code and never echoes submitted values. 401 = no/expired/invalid token (
 covers rows hidden by region, 409 = state or version conflict (`version_conflict` carries `current_version` and `conflict_id`), 422 = validation,
 429 = throttled (`Retry-After`). Frequent codes: `validation_failed`, `malformed_json`, `version_conflict`, `invalid_credentials`, `invalid_signature`,
 `replay_detected`, `shift_already_open`, `no_open_shift`, `device_revoked`, `device_not_owned`, `payload_hash_invalid`, `payload_hash_mismatch`,
-`consent_required`, `otp_rate_limited`, `internal_error`. Full per-endpoint lists are in each operation's description.
+`consent_required`, `otp_rate_limited`, `emulation_read_only`, `duplicate_phone`, `tech_not_invitable`, `internal_error`. Full per-endpoint lists are
+in each operation's description.
 
 ## Authentication flows
 
@@ -33,12 +34,21 @@ All tokens are ES256 JWTs (`Authorization: Bearer ...`, 15 min by default) with 
 | Persona | Flow |
 |---|---|
 | Worker | `POST /v1/auth/worker/otp/request {phone}` -> SMS code -> `POST /v1/auth/worker/otp/verify {phone, code}` -> tokens. Optional 4-digit PIN fallback: `POST /v1/auth/worker/pin/set` (authenticated), then `POST /v1/auth/worker/pin/login {phone, pin}`; forgotten PIN: OTP with `purpose=pin_reset` then `POST /v1/auth/worker/pin/reset`. Five wrong PINs lock the PIN for a while. |
-| Field tech | One-time: admin issues a code (`POST /v1/admin/techs/{id}/enrollment-code`), the app generates an ECDSA P-256 key in Android Keystore and calls `POST /v1/devices/enroll {code, public_key, ...}`. Every login: `POST /v1/auth/tech/challenge {employee_code}` -> sign `bocw-tech-login/v1\n{challenge_id}\n{nonce}\n{device_id}\n{employee_code}` with the device key -> `POST /v1/auth/tech/login`. The JWT carries `device_id`. A revoked device gets `403 device_revoked`. |
+| Field tech | One-time: an admin creates the tech (`POST /v1/admin/techs`, status `invited`) and invites them (`POST /v1/admin/techs/{id}/invite {channel: sms \| in_person}`): by SMS the tech gets the deep link `https://ankita.support/join?e=<employee_code>` and the one-time code as two separate messages; in person the admin reads the code from the response (the older `POST /v1/admin/techs/{id}/enrollment-code` still works). The app generates an ECDSA P-256 key in Android Keystore and calls `POST /v1/devices/enroll {code, public_key, ...}`. Every login: `POST /v1/auth/tech/challenge {employee_code}` -> sign `bocw-tech-login/v1\n{challenge_id}\n{nonce}\n{device_id}\n{employee_code}` with the device key -> `POST /v1/auth/tech/login`. The JWT carries `device_id`. A revoked device gets `403 device_revoked`. The first enrolment turns an `invited` tech `active`. |
 | Admin | Production: external OIDC provider, `POST /v1/auth/admin/oidc {id_token}` exchanges it for our JWT (role, regions, perms come from `admin_user`). Dev profile only: `POST /v1/auth/admin/login {username, password}`. |
 
 Roles: `super_admin` (all regions), `state_admin`, `district_coordinator` (their `region_ids`), `field_tech` (their region), `worker` (own record).
 Permissions in `perms`: `view_pii`, `view_social_category` (super/state admin, and the worker for their own record), `view_aadhaar_ref`, `manage_techs`,
-`manage_devices`, `view_audit`, `run_analytics`, `export_data`. Region scoping is enforced in the database (row-level security), not only in controllers.
+`manage_devices`, `view_audit`, `run_analytics`, `export_data`, `emulate_tech` (super/state admin, district coordinator). Region scoping is enforced in
+the database (row-level security, including the field team tables `field_tech`, `device`, `admin_user`, `tech_enrollment_code`, `tech_invite`,
+`emulation_session`), not only in controllers.
+
+**View as tech (emulation).** `POST /v1/admin/emulation {tech_id, reason}` returns a read-only access token for a tech in the admin's regions:
+`sub` = tech, `role` = field_tech, `act` = `{sub, role}` of the admin, `emu_sid`, `scope: read`, no `device_id`, `region_ids` = tech regions ∩
+admin regions, at most 10 minutes and **no refresh token**. It may only GET/HEAD `/v1/auth/me`, `/v1/me/**`, `/v1/sync`, `/v1/shifts/current`,
+`/v1/bundles*`, `/v1/workers*` (not social category / Aadhaar), `/v1/claims*`; anything else is `403 emulation_read_only`. Every response carries
+`X-Emulation-Session: <id>` (show a banner and a countdown from `session.expires_at`). `POST /v1/admin/emulation/{id}/end` (admin token) kills it
+at once; starting a new session ends the admin's previous one. Audit rows of the session name the admin, with `as_tech` and `emulation_session`.
 
 ## Worker app
 
@@ -91,7 +101,10 @@ Details and the proof that the cursor cannot skip rows: [`sync.md`](sync.md). **
 | `GET /v1/admin/workers/{id}/eligibility?as_of=` | Eligibility as of a date, with the rule that decided it. |
 | `GET/POST/PUT/DELETE /v1/admin/scheme-rules` | Scheme rule management (super/state admin); changes queue an eligibility recompute. |
 | `GET /v1/admin/shifts` | Shift list with integrity flags, region scoped. |
-| `POST /v1/admin/techs/{id}/enrollment-code`, `POST|DELETE /v1/admin/devices/{id}/revoke` | Field tech device lifecycle. |
+| `POST /v1/admin/techs`, `GET /v1/admin/techs`, `GET/PATCH /v1/admin/techs/{id}` | Field team (`manage_techs`, region scoped): create (status `invited`, phone encrypted), list (never the phone), detail (with phone, audited), version-checked edit (409 `version_conflict`). |
+| `POST /v1/admin/techs/{id}/invite`, `POST /v1/admin/techs/{id}/exit` | Invite by SMS (link + code as two SMS, sent by a job) or in person (code in the response); exit revokes every device, refresh token, unused code and pending invite. |
+| `GET /v1/admin/devices`, `POST /v1/admin/techs/{id}/enrollment-code`, `POST|DELETE /v1/admin/devices/{id}/revoke` | Field tech device lifecycle (device list has no key material). |
+| `POST /v1/admin/emulation`, `POST /v1/admin/emulation/{id}/end`, `GET /v1/admin/emulation` | View the app as a tech (read-only, see above) and the session history. |
 | `GET /v1/admin/conflicts`, `GET /v1/admin/conflicts/{id}`, `POST /v1/admin/conflicts/{id}/resolve` | Offline-sync conflict review (`keep_server`, `apply_client`, `merge`). |
 | `GET /v1/claims`, `GET /v1/claims/stale`, `PATCH /v1/claims/{id}`, `PATCH /v1/claims/{id}/status` | Claims pipeline, stuck-claim list, status machine. |
 | `GET /v1/bundles`, `PATCH /v1/bundles/{id}/fields` | Review queue for captures needing review. |

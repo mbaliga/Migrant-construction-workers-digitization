@@ -67,7 +67,7 @@ class BundleService(
 
     /** @return the response and whether the bundle was newly created (201) or already existed (200). */
     fun create(raw: String): Pair<BundleCreatedResponse, Boolean> {
-        val actor = CurrentActor.require(Role.FIELD_TECH)
+        val actor = CurrentActor.require(Role.FIELD_TECH).also { CurrentActor.requireNotEmulated() }
         val p = try {
             BundleRequestParser.parse(raw, props)
         } catch (e: BundleValidationException) {
@@ -84,15 +84,20 @@ class BundleService(
         if (!java.security.MessageDigest.isEqual(p.computedHash, p.payloadHash)) {
             throw reject(actor, p.id, HttpStatus.UNPROCESSABLE_ENTITY, "payload_hash_invalid", "payload_hash is not the SHA-256 of the canonical bundle payload")
         }
-        val device = named.query(
-            "SELECT tech_id, public_key, revoked_at IS NOT NULL FROM device WHERE id = :id AND deleted_at IS NULL", mapOf("id" to deviceId),
-        ) { rs, _ -> DeviceRow(rs.getObject(1, UUID::class.java), rs.getBytes(2), rs.getBoolean(3)) }.firstOrNull()
+        // device and field_tech are behind RLS (V70): read them inside the tech's own RLS transaction
+        val device = tx.runAsCurrent {
+            named.query(
+                "SELECT tech_id, public_key, revoked_at IS NOT NULL FROM device WHERE id = :id AND deleted_at IS NULL", mapOf("id" to deviceId),
+            ) { rs, _ -> DeviceRow(rs.getObject(1, UUID::class.java), rs.getBytes(2), rs.getBoolean(3)) }.firstOrNull()
+        }
         if (device == null || device.techId != actor.subject) throw reject(actor, p.id, HttpStatus.FORBIDDEN, "device_not_owned", "Device does not belong to this technician")
         if (device.revoked) throw reject(actor, p.id, HttpStatus.FORBIDDEN, "device_revoked", "Device has been revoked")
         if (!verifier.verify(device.publicKey, p.payloadHash, p.signature)) {
             throw reject(actor, p.id, HttpStatus.UNPROCESSABLE_ENTITY, "invalid_signature", "Signature does not verify against the device key")
         }
-        val region = named.query("SELECT assigned_region_id FROM field_tech WHERE id = :id AND deleted_at IS NULL", mapOf("id" to actor.subject)) { rs, _ -> rs.getObject(1, UUID::class.java) }.firstOrNull()
+        val region = tx.runAsCurrent {
+            named.query("SELECT assigned_region_id FROM field_tech WHERE id = :id AND deleted_at IS NULL", mapOf("id" to actor.subject)) { rs, _ -> rs.getObject(1, UUID::class.java) }.firstOrNull()
+        }
         if (region == null || region !in actor.regionIds) throw reject(actor, p.id, HttpStatus.FORBIDDEN, "no_region_assigned", "The technician has no region assigned")
 
         val created = try {

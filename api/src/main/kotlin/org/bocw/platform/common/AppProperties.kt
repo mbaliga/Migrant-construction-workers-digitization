@@ -10,6 +10,7 @@ data class AppProperties(
     val crypto: Crypto = Crypto(),
     val storage: Storage = Storage(),
     val mlWorker: MlWorker = MlWorker(),
+    val emulation: Emulation = Emulation(),
 ) {
     data class Jwt(
         val issuer: String = "bocw-platform",
@@ -34,6 +35,15 @@ data class AppProperties(
         val enrollmentCodeTtlHours: Long = 24,
         val loginChallengeTtlSeconds: Long = 120,
         val devAdminLogin: DevAdminLogin = DevAdminLogin(),
+        /** Base of the invite deep link sent by SMS (`<base>?e=<employee_code>`); Android App Links on the domain open the Field app. */
+        val inviteLinkBase: String = "https://ankita.support/join",
+        /** The nightly purge deletes expired codes, challenges, OTPs, refresh tokens and unaccepted invites this long after expiry. */
+        val purgeGraceHours: Long = 24,
+    )
+
+    /** Admin "view as tech" sessions. The session lives as long as its single token (no refresh); capped at 10 minutes. */
+    data class Emulation(
+        val tokenTtlMinutes: Long = 10,
     )
 
     /** Dev-only admin password login (profile `dev` sets enabled=true) plus the demo admins seeded at startup. */
