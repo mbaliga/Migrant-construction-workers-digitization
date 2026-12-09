@@ -8,7 +8,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import support.ankita.api.http.ApiException
+import support.ankita.api.http.OfflineException
 import org.bocw.shared.id.Uuid7
 import support.ankita.api.http.Session
 import support.ankita.api.model.Profile
@@ -35,6 +38,10 @@ import java.time.Instant
 data class TechIdentity(val employeeCode: String, val deviceId: String, val techId: String)
 
 /** A signed check-in/out that could not be sent yet: re-sent byte for byte, so the server sees one event. */
+/** A signed capture bundle made without signal (plan §3 T4–T9: capture fully offline); re-sent by the sync agent. */
+@Serializable
+data class PendingBundle(val id: String, val body: kotlinx.serialization.json.JsonObject, val createdAt: String)
+
 @Serializable
 data class PendingShiftEvent(val kind: String, val body: String, val createdAt: String)
 
@@ -107,6 +114,38 @@ class FieldApp : Application(), SyncAgentProvider {
             if (value == null) core.files.delete("pending-shift.json") else core.files.write("pending-shift.json", json.encodeToString(PendingShiftEvent.serializer(), value))
         }
 
+    /** Signed bundles waiting for signal, oldest first (encrypted at rest like every SecureFiles entry). */
+    var pendingBundles: List<PendingBundle>
+        get() = core.files.read("pending-bundles.json")?.let { runCatching { json.decodeFromString(ListSerializer(PendingBundle.serializer()), it) }.getOrNull() } ?: emptyList()
+        private set(value) {
+            if (value.isEmpty()) core.files.delete("pending-bundles.json") else core.files.write("pending-bundles.json", json.encodeToString(ListSerializer(PendingBundle.serializer()), value))
+        }
+
+    /** Keeps a sealed bundle for later; the server is idempotent on the bundle id, so a re-send after a lost response is safe. */
+    fun queueBundle(id: String, body: kotlinx.serialization.json.JsonObject) = synchronized(bundleLock) {
+        pendingBundles = pendingBundles.filter { it.id != id } + PendingBundle(id, body, Instant.now().toString())
+    }
+
+    private val bundleLock = Any()
+
+    /**
+     * Sends stored bundles in order; stops at the first network failure. A bundle the server refuses for good (4xx other than auth and
+     * rate limiting) is kept and skipped, so it is never silently lost. Returns how many are still pending.
+     */
+    suspend fun flushPendingBundles(): Int {
+        for (b in pendingBundles) {
+            try {
+                core.api.createBundle(b.body)
+                synchronized(bundleLock) { pendingBundles = pendingBundles.filter { it.id != b.id } }
+            } catch (e: OfflineException) {
+                break
+            } catch (e: ApiException) {
+                if (e.status == 401 || e.status == 429 || e.status >= 500) break
+            }
+        }
+        return pendingBundles.size
+    }
+
     var lastSyncAt: String?
         get() = core.files.read("last-sync")
         set(value) {
@@ -130,6 +169,7 @@ class FieldApp : Application(), SyncAgentProvider {
             if (!core.api.isSignedIn() || emulation != null) return true
             if (core.tokens.current()?.role != "field_tech") return true
             flushPendingShiftEvent()
+            flushPendingBundles()
             SyncRunner(core.api, queue, mirror).runOnce()
             lastSyncAt = Instant.now().toString()
             return true

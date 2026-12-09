@@ -21,7 +21,9 @@ data class AuthTokens(
 @Serializable data class TechChallengeBody(val employeeCode: String)
 @Serializable data class TechChallengeResponse(val challengeId: String, val nonce: String, val expiresInSeconds: Long)
 @Serializable data class TechLoginBody(val employeeCode: String, val deviceId: String, val challengeId: String, val signature: String)
-@Serializable data class OidcLoginBody(val idToken: String)
+@Serializable data class OidcLoginBody(val idToken: String, val nonce: String? = null, val loginBinding: String? = null)
+/** Server-issued, single-use nonce for one OIDC sign-in; [loginBinding] stays on the phone (never sent to the IdP). */
+@Serializable data class OidcStartResponse(val nonce: String, val loginBinding: String, val expiresIn: Long = 600)
 @Serializable data class AdminLoginBody(val username: String, val password: String)
 
 @Serializable

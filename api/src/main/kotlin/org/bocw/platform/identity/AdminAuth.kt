@@ -35,7 +35,15 @@ import org.springframework.web.bind.annotation.RestController
  * Claims we need from a verified external (OIDC) id_token. [email] is only used to link a first login to an admin_user row, and only
  * when the IdP says it is verified ([emailVerified]).
  */
-data class OidcIdentity(val subject: String, val email: String?, val emailVerified: Boolean = false)
+data class OidcIdentity(
+    val subject: String,
+    val email: String?,
+    val emailVerified: Boolean = false,
+    /** `iss` + `jti` of the token when it has a jti; null = the whole token is the replay key. */
+    val replayKey: String? = null,
+    /** Until when the token could be accepted (exp + skew); null = one hour from now. */
+    val expiresAt: java.time.Instant? = null,
+)
 
 /** Verifies an id_token from the NGO's identity provider (Keycloak/Entra/Google Workspace...). */
 interface OidcTokenVerifier {
@@ -61,6 +69,58 @@ class OidcConfig {
     fun oidcTokenVerifier(props: AppProperties, clock: Clock): OidcTokenVerifier {
         val cfg = props.identity.oidc
         return if (cfg.issuer.isBlank()) StubOidcTokenVerifier() else NimbusOidcTokenVerifier.fromConfig(cfg, clock)
+    }
+}
+
+/**
+ * Replay protection for OIDC sign-in: server-issued single-use nonces bound to the client that asked for them (only hashes are stored),
+ * and a register of exchanged id_tokens (by `iss`+`jti`, or the token hash) kept until the token expires. Expired rows are purged nightly.
+ */
+@Component
+class OidcReplayGuard(private val jdbc: JdbcTemplate, private val rls: RlsTransactions, private val clock: Clock) {
+    private val random = java.security.SecureRandom()
+
+    fun start(): OidcStartResponse {
+        val now = clock.instant()
+        val nonce = randomToken()
+        val binding = randomToken()
+        rls.run(RlsContext.system()) {
+            val pending = jdbc.queryForObject("SELECT count(*) FROM oidc_login_nonce WHERE expires_at > ?", Int::class.java, ts(now))!!
+            if (pending >= MAX_PENDING) throw org.bocw.platform.common.TooManyRequestsException("Too many sign-ins in progress", retryAfterSeconds = 60)
+            jdbc.update(
+                "INSERT INTO oidc_login_nonce (nonce_hash, binding_hash, expires_at) VALUES (?, ?, ?)",
+                sha256(nonce), sha256(binding), ts(now.plus(NONCE_TTL)),
+            )
+        }
+        return OidcStartResponse(nonce, binding, NONCE_TTL.seconds)
+    }
+
+    /** Atomically consumes the nonce: true once, for the right binding, before expiry. */
+    fun consumeNonce(nonce: String, binding: String): Boolean = rls.run(RlsContext.system()) {
+        jdbc.query(
+            "DELETE FROM oidc_login_nonce WHERE nonce_hash = ? AND binding_hash = ? AND expires_at > ? RETURNING 1",
+            { rs, _ -> rs.getInt(1) }, sha256(nonce), sha256(binding), ts(clock.instant()),
+        ).isNotEmpty()
+    }
+
+    /** Records the token; false when it was exchanged before. */
+    fun firstUse(idToken: String, identity: OidcIdentity): Boolean {
+        val now = clock.instant()
+        val until = identity.expiresAt?.takeIf { it.isAfter(now) } ?: now.plus(java.time.Duration.ofHours(1))
+        return rls.run(RlsContext.system()) {
+            jdbc.update(
+                "INSERT INTO oidc_token_seen (token_hash, expires_at) VALUES (?, ?) ON CONFLICT (token_hash) DO NOTHING",
+                sha256(identity.replayKey ?: "token\n$idToken"), ts(until),
+            ) == 1
+        }
+    }
+
+    private fun randomToken(): String = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(random::nextBytes))
+    private fun sha256(s: String): ByteArray = MessageDigest.getInstance("SHA-256").digest(s.toByteArray())
+
+    companion object {
+        val NONCE_TTL: java.time.Duration = java.time.Duration.ofMinutes(10)
+        const val MAX_PENDING = 10_000
     }
 }
 
@@ -170,26 +230,49 @@ class AdminAuthController(
     private val devLogin: ObjectProvider<DevAdminLoginService>,
     private val oidc: OidcTokenVerifier,
     private val admin: AdminAuthService,
+    private val replay: OidcReplayGuard,
+    private val props: AppProperties,
 ) {
     @PostMapping("/login")
     @Operation(summary = "DEV ONLY: username/password admin login", description = "404 unless the `dev` profile enabled `bocw.identity.dev-admin-login`.")
     fun login(@Valid @RequestBody body: AdminLoginBody): AuthTokens =
         (devLogin.ifAvailable ?: throw NotFoundException()).login(body.username, body.password)
 
+    @PostMapping("/oidc/start")
+    @Operation(
+        summary = "Start an OIDC sign-in: a server-issued, single-use nonce",
+        description = "Returns a random `nonce` (put it in the authorization request) and a `login_binding` (keep it on the phone, never send it to the IdP). " +
+            "Both must come back to `/oidc` within `expires_in` seconds; the pair is consumed on first use. 501 `oidc_not_configured` while no issuer is configured; " +
+            "429 `too_many_requests` when too many sign-ins are pending.",
+    )
+    fun oidcStart(): OidcStartResponse {
+        if (oidc is StubOidcTokenVerifier) throw OidcNotConfiguredException()
+        return replay.start()
+    }
+
     @PostMapping("/oidc")
     @Operation(
         summary = "Exchange an external OIDC id_token for our JWT",
-        description = "For admins signing in on the phone with Authorization Code + PKCE (AppAuth): send the IdP's `id_token` and the `nonce` the app put in the " +
-            "authorization request. The token is checked against the configured issuer's JWKS (signature, `iss`, `aud`, `azp`, `exp`/`iat`/`nbf` with 60 s skew, " +
-            "`nonce`). 501 `oidc_not_configured` while no issuer is configured; 401 `invalid_credentials` for any invalid token. Role, regions and permissions come from " +
-            "admin_user only (never from IdP claims): the user must exist there, matched by `oidc_subject`, or on first login by a VERIFIED email (then the subject is stored).",
+        description = "For admins signing in on the phone with Authorization Code + PKCE (AppAuth): call `/oidc/start` first, put its `nonce` in the authorization " +
+            "request, then send the IdP's `id_token` with that `nonce` and the `login_binding`. The token is checked against the configured issuer's JWKS (signature, " +
+            "`iss`, `aud`, `azp`, `exp`/`iat`/`nbf` with 60 s skew, `nonce`); the server-issued nonce is consumed (single use, 10 min) and the token itself is " +
+            "recorded until it expires, so an id_token is accepted once only. 501 `oidc_not_configured` while no issuer is configured; 401 `invalid_credentials` for " +
+            "any invalid, replayed or unbound token. Role, regions and permissions come from admin_user only (never from IdP claims): the user must exist there, " +
+            "matched by `oidc_subject`, or on first login by a VERIFIED email (then the subject is stored).",
     )
     fun oidcLogin(@Valid @RequestBody body: OidcLoginBody): AuthTokens {
+        val nonce = body.nonce?.takeIf { it.isNotBlank() }
+        val binding = body.loginBinding?.takeIf { it.isNotBlank() }
         val identity = try {
-            oidc.verify(body.idToken, body.nonce?.takeIf { it.isNotBlank() })
+            oidc.verify(body.idToken, nonce)
         } catch (e: InvalidTokenException) {
             throw UnauthorizedException("Invalid credentials", "invalid_credentials")
         }
+        // the nonce must be one this server issued, to this client (binding), unused and unexpired; consumed whatever happens next
+        if (props.identity.oidc.requireNonce || nonce != null || binding != null) {
+            if (nonce == null || binding == null || !replay.consumeNonce(nonce, binding)) throw UnauthorizedException("Invalid credentials", "invalid_credentials")
+        }
+        if (!replay.firstUse(body.idToken, identity)) throw UnauthorizedException("Invalid credentials", "invalid_credentials")
         return admin.loginByOidc(identity)
     }
 }

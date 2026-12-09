@@ -26,9 +26,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import support.ankita.api.http.ApiException
-import support.ankita.api.model.DashboardCard
+import support.ankita.api.model.DashboardResponse
 import support.ankita.api.model.TechCreateRequest
 import support.ankita.api.model.TechItem
 import support.ankita.api.model.WorkerFields
@@ -94,11 +95,11 @@ fun AdminRooms(set: RoomSet.AdminRooms, onSignedOut: () -> Unit, onEmulationStar
     }
 }
 
+/** The server's canned dashboards (`GET /v1/admin/dashboard/{name}`); each answers several tiles. */
 private val CARDS = listOf(
-    "funnel" to R.string.f_card_funnel,
+    "overview" to R.string.f_card_overview,
+    "field-team" to R.string.f_card_field_team,
     "renewals" to R.string.f_card_renewals,
-    "categories" to R.string.f_card_categories,
-    "field_team" to R.string.f_card_field_team,
 )
 
 /** A2 Overview: de-identified cards (small groups already suppressed by the server). */
@@ -133,12 +134,18 @@ private fun CardBody(card: String) {
 }
 
 @Composable
-private fun CardTable(c: DashboardCard) {
-    if (c.columns.isNotEmpty()) Text(c.columns.joinToString("  ·  ") { it.name }, style = MaterialTheme.typography.labelLarge)
-    c.rows.take(20).forEach { row ->
-        Text(row.joinToString("  ·  ") { (it as? JsonPrimitive)?.content ?: it.toString() }, style = MaterialTheme.typography.bodyMedium)
+private fun CardTable(d: DashboardResponse) {
+    // one small table per tile; tiles the admin may not see are left out by the server (omitted_tiles)
+    d.tiles.forEach { t ->
+        Text(t.title, style = MaterialTheme.typography.titleSmall)
+        if (t.columns.isNotEmpty()) Text(t.columns.joinToString("  ·  ") { it.name }, style = MaterialTheme.typography.labelLarge)
+        if (t.rows.isEmpty()) Text("—", style = MaterialTheme.typography.bodyMedium)
+        t.rows.take(20).forEach { row ->
+            Text(row.joinToString("  ·  ") { (it as? JsonPrimitive)?.content ?: if (it is JsonNull) "—" else it.toString() }, style = MaterialTheme.typography.bodyMedium)
+        }
+        if (t.truncated || t.rows.size > 20) Text("…", style = MaterialTheme.typography.bodySmall)
     }
-    c.caveats.forEach { Text("ⓘ $it", style = MaterialTheme.typography.bodySmall) }
+    d.caveats.forEach { Text("ⓘ $it", style = MaterialTheme.typography.bodySmall) }
 }
 
 /** A5 Field team. */
@@ -184,6 +191,33 @@ private fun TeamScreen(caps: Set<String>, onInvite: () -> Unit, onViewAs: (TechI
     }
 }
 
+/**
+ * Picks a region id (the server types `assigned_region_id` / `region_id` as a UUID): the admin's regions from `/v1/me/regions` (every
+ * region for a super admin), or the last profile's regions without signal. Districts are listed by name, never as raw ids.
+ */
+@Composable
+private fun RegionPicker(selected: String, onSelect: (String) -> Unit) {
+    val app = LocalFieldApp.current
+    val load = rememberLoad(Unit) {
+        runCatching { app.core.api.regions() }.getOrElse { e -> app.lastProfile?.regions?.takeIf { it.isNotEmpty() } ?: throw e }
+    }
+    Text(stringResource(R.string.f_region), style = MaterialTheme.typography.titleMedium)
+    when (val s = load.state) {
+        Load.Loading -> Text("…")
+        is Load.Failed -> Text("⚠ " + stringResource(ErrorText.of(s.error)))
+        is Load.Ready -> {
+            if (s.value.isEmpty()) Text(stringResource(R.string.f_region_none), style = MaterialTheme.typography.bodyMedium)
+            // districts first (where techs and workers are placed), then whole states
+            s.value.sortedWith(compareBy({ it.district == null }, { it.state }, { it.district })).forEach { r ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = selected == r.id, onClick = { onSelect(r.id) })
+                    Text(listOfNotNull(r.district, r.state).joinToString(", ").ifBlank { "—" })
+                }
+            }
+        }
+    }
+}
+
 /** A6 Invite: create the tech record, then send the invite by SMS or show the code to read out in person. */
 @Composable
 private fun InviteScreen(onBack: () -> Unit) {
@@ -203,7 +237,7 @@ private fun InviteScreen(onBack: () -> Unit) {
         CapsuleField(name, { name = it.take(100) }, stringResource(R.string.f_full_name))
         CapsuleField(phone, { phone = it.filter(Char::isDigit).take(10) }, stringResource(R.string.f_phone), keyboard = KeyboardType.Phone,
             error = phoneError?.let { stringResource(support.ankita.core.R.string.core_err_validation) })
-        CapsuleField(region, { region = it.trim().take(64) }, stringResource(R.string.f_region))
+        RegionPicker(region) { region = it }
         Text(stringResource(R.string.f_languages), style = MaterialTheme.typography.titleMedium)
         listOf("te" to "తెలుగు", "hi" to "हिंदी", "en" to "English").forEach { (code, label) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -344,7 +378,7 @@ private fun AddOrOverrideScreen() {
         CapsuleField(phone, { phone = it.filter(Char::isDigit).take(10) }, stringResource(R.string.f_phone), keyboard = KeyboardType.Phone,
             error = phoneError?.let { stringResource(support.ankita.core.R.string.core_err_validation) })
         CapsuleField(district, { district = it.take(60) }, stringResource(R.string.f_district))
-        if (mode == "new") CapsuleField(region, { region = it.trim().take(64) }, stringResource(R.string.f_region))
+        if (mode == "new") RegionPicker(region) { region = it }
         val short = reason.isNotBlank() && FormRules.reason(reason) != null
         CapsuleField(reason, { reason = it.take(500) }, stringResource(R.string.f_reason), singleLine = false,
             error = if (short) stringResource(R.string.f_reason_short) else null)

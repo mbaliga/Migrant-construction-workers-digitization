@@ -100,6 +100,24 @@ jobs:
             exit 1
           fi
 
+      - name: Check the admin sign-in settings (field app)
+        # Not secrets: repository VARIABLES (Settings > Secrets and variables > Actions > Variables). Without an issuer the release
+        # build has no admin sign-in at all (the dev password login exists in debug builds only).
+        if: inputs.app == 'field'
+        env:
+          OIDC_ISSUER: ${{ vars.OIDC_ISSUER }}
+          OIDC_CLIENT_ID: ${{ vars.OIDC_CLIENT_ID }}
+        run: |
+          if [ -z "$OIDC_ISSUER" ]; then
+            echo "::error::Repository variable OIDC_ISSUER is not set: the field app would ship without admin sign-in (see docs/PLAY_RELEASE.md)"
+            exit 1
+          fi
+          # both end up in a Java string literal (BuildConfig): allow URL / id characters only
+          printf '%s' "$OIDC_ISSUER" | grep -Eq '^https://[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$' || { echo "::error::OIDC_ISSUER must be an https URL"; exit 1; }
+          if [ -n "$OIDC_CLIENT_ID" ]; then
+            printf '%s' "$OIDC_CLIENT_ID" | grep -Eq '^[A-Za-z0-9._:@-]+$' || { echo "::error::OIDC_CLIENT_ID has unexpected characters"; exit 1; }
+          fi
+
       - name: Decode upload keystore
         env:
           KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -116,9 +134,16 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          OIDC_ISSUER: ${{ vars.OIDC_ISSUER }}
+          OIDC_CLIENT_ID: ${{ vars.OIDC_CLIENT_ID }}
         run: |
+          oidc=()
+          if [ "$APP" = "field" ]; then
+            oidc+=("-PoidcIssuer=$OIDC_ISSUER")
+            [ -z "$OIDC_CLIENT_ID" ] || oidc+=("-PoidcClientId=$OIDC_CLIENT_ID")
+          fi
           ./gradlew -p apps -Papps.android=true --console=plain \
-            -PversionCode="$VERSION_CODE" -PversionName="$VERSION_NAME" \
+            -PversionCode="$VERSION_CODE" -PversionName="$VERSION_NAME" "${oidc[@]}" \
             :api-client:test ":$APP:bundleRelease"
 
       - name: Verify the bundle is signed

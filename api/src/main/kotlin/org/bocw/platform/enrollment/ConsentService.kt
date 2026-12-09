@@ -35,6 +35,8 @@ class ConsentService(
     private val clock: Clock,
     private val events: DomainEvents,
     private val family: FamilyService,
+    private val withdrawalHooks: org.springframework.beans.factory.ObjectProvider<ConsentWithdrawalHook>,
+    private val deletions: org.bocw.platform.capture.storage.ObjectDeletions,
 ) {
     companion object {
         /** `voice_assist` (V75): worker-scoped speech (free-text clips, spoken questions); optional, never needed for activation. */
@@ -153,6 +155,15 @@ class ConsentService(
                 }
             }
             named.update("UPDATE consent SET withdrawn_at = now(), version = version + 1 WHERE id = :id", mapOf("id" to consentId))
+            // the last active consent for a purpose is gone: modules holding data under that purpose delete it in this transaction, and
+            // their stored objects are queued for deletion (retried) with it
+            val stillActive = named.queryForObject(
+                "SELECT count(*) FROM consent WHERE worker_id = :w AND purpose = :p AND withdrawn_at IS NULL AND deleted_at IS NULL", mapOf("w" to workerId, "p" to c.purpose), Int::class.java,
+            )!!
+            if (stillActive == 0) {
+                val keys = withdrawalHooks.orderedStream().toList().flatMap { it.onWithdrawn(workerId, c.purpose) }.filter { it.isNotBlank() }.distinct()
+                if (keys.isNotEmpty()) deletions.enqueue(keys, "consent_withdrawn")
+            }
             events.eligibilityRecompute(workerId, "consent.withdrawn")
             changed = true
             WithdrawResponse(named.query("$select WHERE id = :id", mapOf("id" to consentId)) { rs, _ -> view(rs) }.first(), newStatus)
@@ -160,4 +171,13 @@ class ConsentService(
         if (changed) audit.record("consent.withdrawn", "consent", consentId, detail = mapOf("worker_id" to workerId.toString(), "purpose" to response.consent.purpose))
         return response
     }
+}
+
+/**
+ * A module that keeps worker data only under a consent purpose (e.g. `voice_assist`). [onWithdrawn] runs in the withdrawal transaction, under
+ * the caller's RLS context, when the worker has no active consent left for [purpose]; it deletes or clears its rows for that purpose and
+ * returns storage object keys to delete (queued with their base and staging relatives).
+ */
+fun interface ConsentWithdrawalHook {
+    fun onWithdrawn(workerId: UUID, purpose: String): List<String>
 }

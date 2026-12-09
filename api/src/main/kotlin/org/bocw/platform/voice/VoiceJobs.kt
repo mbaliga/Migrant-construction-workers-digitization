@@ -52,6 +52,7 @@ class VoiceMlJobs(
     private val audit: AuditService,
     private val objects: EncryptedObjects,
     private val deletions: ObjectDeletions,
+    private val voice: VoiceService,
 ) : MlJobExtension {
     private val json = ObjectMapper()
     override val kinds: Set<JobKind> = setOf(JobKind.TTS, JobKind.ASR_QUERY)
@@ -64,17 +65,24 @@ class VoiceMlJobs(
     // ------------------------------------------------------------------ claim
 
     override fun claimPayload(job: ClaimedJob, ttl: Duration): JsonNode? = when (job.kind) {
-        JobKind.TTS -> uuid(job.payload, "tts_clip_id")?.let { ttsPayload(it, ttl) }
+        JobKind.TTS -> uuid(job.payload, "tts_clip_id")?.let { ttsPayload(it, job.payload, ttl) }
         JobKind.ASR_QUERY -> uuid(job.payload, "voice_query_id")?.let { queryPayload(job, it) }
         else -> null
     }
 
-    private fun ttsPayload(clipId: UUID, ttl: Duration): JsonNode? {
-        val clip = tx.run(RlsContext.system()) { clips.byId(clipId) }?.takeIf { it.status == "queued" } ?: return null
+    private fun ttsPayload(clipId: UUID, payload: JsonNode, ttl: Duration): JsonNode? {
+        val row = tx.run(RlsContext.system()) { clips.byId(clipId) }
+        if (row == null) {
+            // the clip was erased after an earlier attempt may already have PUT plaintext audio to its staging key
+            discardClipStaging(null, payload, "tts_clip_gone")
+            return null
+        }
+        val clip = row.takeIf { it.status == "queued" } ?: return null
         val text = if (clip.scope == "public") clip.text else runCatching { columns.forRow("tts_clip", clip.id, clip.workerId!!).dec("text_enc", clip.textEnc) }.getOrNull()
         if (text.isNullOrBlank()) {
             // the worker's key is gone (erased) or the row is damaged: nothing to synthesise
             tx.run(RlsContext.system()) { named.update("UPDATE tts_clip SET status = 'failed', updated_at = now() WHERE id = :id AND status = 'queued'", mapOf("id" to clip.id)) }
+            discardClipStaging(clip, payload, "tts_clip_failed")
             return null
         }
         // worker clips: the ml-worker PUTs plaintext to the staging key only; the result seals it under the worker's key (public clips stay plain)
@@ -85,11 +93,22 @@ class VoiceMlJobs(
     }
 
     private fun queryPayload(job: ClaimedJob, id: UUID): JsonNode? {
+        var withdrawnKey: String? = null
         val row = tx.run(RlsContext.system()) {
-            named.query(
-                "SELECT language_hint FROM voice_query WHERE id = :id AND deleted_at IS NULL AND status = 'transcribing' AND audio_deleted_at IS NULL", mapOf("id" to id),
-            ) { rs, _ -> listOf(rs.getString(1)) }.firstOrNull()
-        } ?: return null
+            val r = named.query(
+                "SELECT language_hint, worker_id, audio_object_key FROM voice_query WHERE id = :id AND deleted_at IS NULL AND status = 'transcribing' AND audio_deleted_at IS NULL FOR UPDATE",
+                mapOf("id" to id),
+            ) { rs, _ -> Triple(rs.getString(1), rs.getObject(2, UUID::class.java), rs.getString(3)) }.firstOrNull() ?: return@run null
+            if (!voice.hasVoiceAssist(r.second)) {
+                // voice_assist withdrawn after the question was sent: it is not transcribed, and its audio goes
+                named.update("UPDATE voice_query SET status = 'failed', content_dek_enc = NULL, updated_at = now(), version = version + 1 WHERE id = :id", mapOf("id" to id))
+                withdrawnKey = r.third
+                return@run null
+            }
+            listOf(r.first)
+        }
+        withdrawnKey?.let { deleteAudio(id, it) }
+        if (row == null) return null
         val out = json.createObjectNode().put("voice_query_id", id.toString()).put("content_path", MlJobService.contentPath(job.id))
         if (row[0] != null) out.put("language_hint", row[0]) else out.putNull("language_hint")
         return out
@@ -114,12 +133,12 @@ class VoiceMlJobs(
     override fun applyResult(jobId: UUID, payload: JsonNode, req: MlResultRequest) {
         val kind = named.queryForObject("SELECT kind FROM job WHERE id = :id", mapOf("id" to jobId), String::class.java)
         when (kind) {
-            JobKind.TTS.wire -> applyTts(jobId, uuid(payload, "tts_clip_id") ?: throw invalid("job" to "bad_payload"), req)
+            JobKind.TTS.wire -> applyTts(jobId, uuid(payload, "tts_clip_id") ?: throw invalid("job" to "bad_payload"), payload, req)
             else -> applyQuery(jobId, uuid(payload, "voice_query_id") ?: throw invalid("job" to "bad_payload"), req)
         }
     }
 
-    private fun applyTts(jobId: UUID, clipId: UUID, req: MlResultRequest) {
+    private fun applyTts(jobId: UUID, clipId: UUID, payload: JsonNode, req: MlResultRequest) {
         val r = req.tts ?: throw invalid("tts" to "required_for_tts_job")
         val errors = mutableListOf<Pair<String, String>>()
         if (r.engine.isBlank() || r.engine.length > 100) errors += "tts.engine" to "invalid"
@@ -171,10 +190,26 @@ class VoiceMlJobs(
             queue.complete(jobId, evenIfRequeued = true)
         }
         sealed?.let { s -> if (committed) objects.discardStaging(pre!!.objectKey, "tts_sealed") else objects.discardSealed(s.storageKey) }
+        // the clip is gone (erased: its deletion job may have run before the ml-worker's PUT) or its worker was erased: the plaintext goes now
+        if (!committed && (pre == null || erased)) discardClipStaging(pre, payload, "tts_clip_gone")
         if (mismatch) {
             val outcome = queue.fail(jobId, "uploaded audio missing or does not match the result")
-            if (outcome?.dead == true) onDead(DeadJob(jobId, JobKind.TTS, null, json.createObjectNode().put("tts_clip_id", clipId.toString()), "audio mismatch"))
+            if (outcome?.dead == true) onDead(DeadJob(jobId, JobKind.TTS, null, payload, "audio mismatch"))
         }
+    }
+
+    /**
+     * Deletes the plaintext staging copy a worker clip's ml-worker PUT may have left (now, else through the retried `object_delete` job).
+     * The key comes from the clip row, or from the job payload when the row is gone; public clips have none.
+     */
+    private fun discardClipStaging(clip: ClipRow?, payload: JsonNode, reason: String) {
+        val key = if (clip != null) {
+            if (clip.scope != "worker") return
+            S3Storage.stagingKey(S3Storage.baseKey(clip.objectKey))
+        } else {
+            payload.path("staging_key").asText("").takeIf { it.startsWith(S3Storage.STAGING_PREFIX + "tts/w/") } ?: return
+        }
+        if (runCatching { storage.delete(key) }.isFailure) deletions.enqueueNow(listOf(key), reason, withRelatives = false)
     }
 
     private fun clipOwner(workerId: UUID, clipId: UUID) = ObjectOwner(KeyOwner.worker(workerId), KeyPurpose.WORKER_DATA, "tts_clip", clipId)
@@ -229,7 +264,12 @@ class VoiceMlJobs(
     override fun onDead(job: DeadJob) {
         when (job.kind) {
             JobKind.TTS -> uuid(job.payload, "tts_clip_id")?.let { id ->
-                tx.run(RlsContext.system()) { named.update("UPDATE tts_clip SET status = 'failed', updated_at = now() WHERE id = :id AND status = 'queued'", mapOf("id" to id)) }
+                val clip = tx.run(RlsContext.system()) {
+                    named.update("UPDATE tts_clip SET status = 'failed', updated_at = now() WHERE id = :id AND status = 'queued'", mapOf("id" to id))
+                    clips.byId(id)
+                }
+                // a ready clip's staging copy was already removed when it was sealed
+                if (clip?.status != "ready") discardClipStaging(clip, job.payload, "tts_clip_dead")
             }
             JobKind.ASR_QUERY -> uuid(job.payload, "voice_query_id")?.let { id ->
                 val key = tx.run(RlsContext.system()) {
@@ -287,8 +327,17 @@ class TtsPrerender(
 
 /** Worker erasure: worker-scoped clips are deleted (rows and audio), spoken questions lose transcript and audio. */
 @Component
-class VoiceErasure(private val named: NamedParameterJdbcTemplate) : WorkerErasureHook {
-    override fun eraseWorker(workerId: UUID): List<String> {
+class VoiceErasure(private val named: NamedParameterJdbcTemplate) : WorkerErasureHook, org.bocw.platform.enrollment.ConsentWithdrawalHook {
+    /**
+     * Withdrawing `voice_assist` removes what it allowed: the worker's clips and spoken questions (transcripts, audio) go as on erasure, the
+     * worker's keys stay. In-flight jobs find their rows failed or gone and stop (no transcription, no audio kept).
+     */
+    override fun onWithdrawn(workerId: UUID, purpose: String): List<String> =
+        if (purpose == "voice_assist") eraseVoice(workerId, "consent_withdrawn") else emptyList()
+
+    override fun eraseWorker(workerId: UUID): List<String> = eraseVoice(workerId, "erasure")
+
+    private fun eraseVoice(workerId: UUID, reason: String): List<String> {
         // keys are returned for the queued deletion (with their base and staging relatives); the objects are already unreadable (worker key shredded)
         val keys = named.query("SELECT object_key FROM tts_clip WHERE worker_id = :w", mapOf("w" to workerId)) { rs, _ -> rs.getString(1) } +
             named.query("SELECT audio_object_key FROM voice_query WHERE worker_id = :w", mapOf("w" to workerId)) { rs, _ -> rs.getString(1) }
@@ -296,9 +345,9 @@ class VoiceErasure(private val named: NamedParameterJdbcTemplate) : WorkerErasur
         named.update(
             """UPDATE voice_query SET transcript_enc = NULL, transcript_en_enc = NULL, audio_deleted_at = coalesce(audio_deleted_at, now()),
                       status = CASE WHEN status IN ('awaiting_upload', 'transcribing') THEN 'failed' ELSE status END,
-                      deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), updated_at = now(), version = version + 1
+                      deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, :reason), updated_at = now(), version = version + 1
                WHERE worker_id = :w""",
-            mapOf("w" to workerId),
+            mapOf("w" to workerId, "reason" to reason),
         )
         named.update("UPDATE voice_query SET content_dek_enc = NULL WHERE worker_id = :w", mapOf("w" to workerId))
         return keys

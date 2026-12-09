@@ -137,7 +137,7 @@ private fun EmulatedRooms(app: FieldApp, set: RoomSet.EmulatedTechRooms, onEnd: 
 suspend fun startEmulation(app: FieldApp, techId: String, techDisplay: String, reason: String) {
     val admin = app.core.api.currentSession() ?: error("not signed in")
     val r = app.core.api.startEmulation(techId, reason)
-    val expires = Instant.parse(r.expiresAt)
-    app.emulation = Emulation(r.sessionId, r.techDisplay ?: techDisplay, expires, admin)
+    val expires = Instant.parse(r.session.expiresAt)
+    app.emulation = Emulation(r.session.id, r.session.techEmployeeCode ?: techDisplay, expires, admin)
     app.core.api.useSession(Session(r.accessToken, null, "field_tech", expires.toEpochMilli()))
 }

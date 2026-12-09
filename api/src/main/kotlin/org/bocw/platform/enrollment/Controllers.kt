@@ -230,7 +230,7 @@ class ConsentController(private val consents: ConsentService) {
     @PostMapping("/v1/workers/{id}/consents/{consentId}/withdraw")
     @Operation(
         summary = "Withdraw a consent",
-        description = "`research`, `voice_assist`: no further effect on the worker (voice features stop). `benefit_tracking`: an active worker returns to `draft` (re-consent to re-activate). `enrollment` cannot be withdrawn (409 `withdrawal_not_supported`; request erasure). Idempotent.",
+        description = "`research`: no further effect on the worker. `voice_assist` (the last active one): voice features stop and the data they kept is deleted in the same transaction (the worker's clips, spoken questions with their transcripts; stored audio queued for deletion); a question in flight is not transcribed. `benefit_tracking`: an active worker returns to `draft` (re-consent to re-activate). `enrollment` cannot be withdrawn (409 `withdrawal_not_supported`; request erasure). Idempotent.",
     )
     fun withdraw(@PathVariable id: UUID, @PathVariable consentId: UUID): WithdrawResponse = consents.withdraw(id, consentId)
 }

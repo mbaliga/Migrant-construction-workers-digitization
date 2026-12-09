@@ -142,10 +142,17 @@ class VoiceQueryService(
         val actor = CurrentActor.require(Role.WORKER)
         var sealed: SealOutcome.Sealed? = null
         var committed = false
+        var withdrawnKey: String? = null
         try {
             tx.runAsCurrent {
                 val r = load(id, actor.subject, lock = true) ?: throw NotFoundException("Voice query not found", "voice_query_not_found")
                 if (r.status != "awaiting_upload") return@runAsCurrent
+                if (!voice.hasVoiceAssist(actor.subject)) {
+                    // voice_assist was withdrawn after create: nothing is sealed, sent or transcribed; the upload is deleted below
+                    named.update("UPDATE voice_query SET status = 'failed', updated_at = now(), version = version + 1 WHERE id = :id", mapOf("id" to id))
+                    withdrawnKey = r.key
+                    return@runAsCurrent
+                }
                 if (Instant.now(clock).isAfter(r.expiresAt)) throw ConflictException("The upload window has closed; record the question again", "voice_query_expired")
                 val o = storage.head(S3Storage.stagingKey(r.key)) ?: throw ConflictException("The recording has not been uploaded", "upload_missing")
                 var problem = when {
@@ -173,6 +180,10 @@ class VoiceQueryService(
             committed = sealed != null
         } finally {
             sealed?.let { s -> if (committed) objects.discardStaging(s.storageKey, "voice_query_sealed") else objects.discardSealed(s.storageKey) }
+        }
+        withdrawnKey?.let { k ->
+            objects.discardStaging(k, "voice_query_consent_withdrawn")
+            throw org.bocw.platform.common.ForbiddenException("The worker has not consented to voice assistance", "voice_assist_consent_required")
         }
         return view(id, actor.subject, audited = false)
     }

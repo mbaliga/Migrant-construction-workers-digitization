@@ -39,6 +39,8 @@
     <string name="f_never_synced">Not synced yet</string>
     <string name="f_sync_result">Sent %1$d, office review %2$d, not saved %3$d, received %4$d</string>
     <string name="f_summary">Enrollments this week: %1$s · Hours: %2$s</string>
+    <string name="f_summary_more">Shifts: %1$d · Workers registered: %2$d · Enrollments in total: %3$d</string>
+    <string name="f_summary_quality">Fields corrected: %1$s · Flagged check-ins: %2$d · Renewals due in 30 days: %3$d · Open conflicts: %4$d</string>
     <string name="f_summary_missing">Your numbers appear here once the server provides them.</string>
     <string name="f_pending_event">A signed check-in/out is waiting for signal and will be sent automatically.</string>
     <string name="f_checkin_title">Check in</string>
@@ -75,6 +77,7 @@
     <string name="f_age">Age</string>
     <string name="f_consent_text">Read this aloud to the worker in their language: the NGO will register you with the welfare board, keep your details safe, and use them only for your benefits. You can ask us to stop at any time.</string>
     <string name="f_consent_given">The worker agrees</string>
+    <string name="f_bundle_queued">No signal: saved on this phone, signed. It is sent automatically when there is signal.</string>
     <string name="f_bundle_sent">Sent. The office will process it; you can follow it in the queue.</string>
     <string name="f_next">Next</string>
     <string name="f_me_title">Me</string>
@@ -86,10 +89,9 @@
     <string name="f_forget_device">Remove this phone\'s key</string>
     <string name="f_forget_confirm">Remove the key from this phone? You will need a new invite to sign in again.</string>
     <string name="f_overview_title">Overview</string>
-    <string name="f_card_funnel">Enrollment funnel</string>
-    <string name="f_card_renewals">Renewals due in 30/60/90 days</string>
-    <string name="f_card_categories">Category totals (groups under 10 shown as &lt;10)</string>
-    <string name="f_card_field_team">Field team this week</string>
+    <string name="f_card_overview">Overview: enrollments, welfare funnel, renewals, categories (groups under 10 shown as &lt;10)</string>
+    <string name="f_card_renewals">Renewals due</string>
+    <string name="f_card_field_team">Field team, last 7 days</string>
     <string name="f_card_unavailable">Not available yet on this server.</string>
     <string name="f_team_title">Field team</string>
     <string name="f_team_none">No field techs yet</string>
@@ -98,6 +100,7 @@
     <string name="f_send_invite">Send invite</string>
     <string name="f_invite_title">Invite a field tech</string>
     <string name="f_region">Region</string>
+    <string name="f_region_none">No region is assigned to you. Ask a super admin.</string>
     <string name="f_languages">Languages</string>
     <string name="f_channel_sms">By SMS</string>
     <string name="f_channel_in_person">In person</string>

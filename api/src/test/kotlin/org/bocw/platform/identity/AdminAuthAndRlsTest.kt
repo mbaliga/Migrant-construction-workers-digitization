@@ -10,6 +10,7 @@ import org.springframework.context.annotation.Import
 import org.springframework.context.annotation.Primary
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.transaction.annotation.Transactional
@@ -113,12 +114,41 @@ class AdminAuthAndRlsTest : IdentityTestBase() {
 class OidcLoginTest : IdentityTestBase() {
     @Test
     fun `verified id token is exchanged for our jwt, invalid one is refused`() {
-        val ok = mvc.perform(postJson("/v1/auth/admin/oidc", mapOf("id_token" to "valid:abc"))).andExpect(status().isOk).andReturn()
+        val st = start()
+        val ok = mvc.perform(postJson("/v1/auth/admin/oidc", mapOf("id_token" to "valid:abc", "nonce" to st.first, "login_binding" to st.second))).andExpect(status().isOk).andReturn()
         val t = json(ok)
         assertEquals("state_admin", t["role"].asText())
         assertEquals("sub-abc", owner.queryForObject("SELECT oidc_subject FROM admin_user WHERE lower(email) = 'state@demo.bocw.example'", String::class.java))
         mvc.perform(get("/v1/auth/me").header("Authorization", "Bearer ${t["access_token"].asText()}")).andExpect(status().isOk)
-        mvc.perform(postJson("/v1/auth/admin/oidc", mapOf("id_token" to "forged"))).andExpect(status().isUnauthorized)
+        val st2 = start()
+        mvc.perform(postJson("/v1/auth/admin/oidc", mapOf("id_token" to "forged", "nonce" to st2.first, "login_binding" to st2.second))).andExpect(status().isUnauthorized)
         owner.update("UPDATE admin_user SET oidc_subject = NULL WHERE lower(email) = 'state@demo.bocw.example'")
     }
-}
+
+    private fun start(): Pair<String, String> {
+        val r = json(mvc.perform(post("/v1/auth/admin/oidc/start")).andExpect(status().isOk).andReturn())
+        assertEquals(600, r["expires_in"].asInt())
+        return r["nonce"].asText() to r["login_binding"].asText()
+    }
+
+    @Test
+    fun `the nonce is server-issued, bound and single use, and an id token is accepted once`() {
+        // no nonce, or a nonce the server never issued (e.g. read back from a stolen token): refused
+        mvc.perform(postJson("/v1/auth/admin/oidc", mapOf("id_token" to "valid:r1"))).andExpect(status().isUnauthorized)
+        mvc.perform(postJson("/v1/auth/admin/oidc", mapOf("id_token" to "valid:r1", "nonce" to "made-up", "login_binding" to "x"))).andExpect(status().isUnauthorized)
+        // the right nonce with someone else's binding: refused (and not consumed by the attempt)
+        val a = start()
+        mvc.perform(postJson("/v1/auth/admin/oidc", mapOf("id_token" to "valid:r1", "nonce" to a.first, "login_binding" to "wrong"))).andExpect(status().isUnauthorized)
+        mvc.perform(postJson("/v1/auth/admin/oidc", mapOf("id_token" to "valid:r1", "nonce" to a.first, "login_binding" to a.second))).andExpect(status().isOk)
+        // replays: the same nonce again, and the same token with a fresh nonce
+        mvc.perform(postJson("/v1/auth/admin/oidc", mapOf("id_token" to "valid:r2", "nonce" to a.first, "login_binding" to a.second))).andExpect(status().isUnauthorized)
+        val b = start()
+        mvc.perform(postJson("/v1/auth/admin/oidc", mapOf("id_token" to "valid:r1", "nonce" to b.first, "login_binding" to b.second))).andExpect(status().isUnauthorized)
+        // only hashes are stored
+        assertEquals(0, owner.queryForObject("SELECT count(*) FROM oidc_login_nonce WHERE encode(nonce_hash, 'escape') LIKE ?", Int::class.java, "%${b.first}%"))
+        // an expired nonce is refused
+        val c = start()
+        owner.update("UPDATE oidc_login_nonce SET expires_at = now() - interval '1 second'")
+        mvc.perform(postJson("/v1/auth/admin/oidc", mapOf("id_token" to "valid:r3", "nonce" to c.first, "login_binding" to c.second))).andExpect(status().isUnauthorized)
+        owner.update("UPDATE admin_user SET oidc_subject = NULL WHERE lower(email) = 'state@demo.bocw.example'")
+    }}

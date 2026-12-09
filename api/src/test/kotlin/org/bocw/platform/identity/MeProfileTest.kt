@@ -56,6 +56,16 @@ class MeProfileTest : SyncTestBase() {
     }
 
     @Test
+    fun `region picker - every region for a super admin, own regions for others, admins only`() {
+        val all = get("/v1/me/regions", superToken()).expect(200).body().map { it["id"].asText() }.toSet()
+        assertTrue(all.containsAll(setOf(AdminDemo.HYD.toString(), AdminDemo.WGL.toString())))
+        val hyd = get("/v1/me/regions", hydToken()).expect(200).body()
+        assertTrue(hyd.any { it["id"].asText() == AdminDemo.HYD.toString() && it["district"].asText() == "Hyderabad" })
+        assertFalse(hyd.any { it["id"].asText() == AdminDemo.WGL.toString() })
+        assertEquals("admin_only", get("/v1/me/regions", newTechIn().token).expect(403).body()["code"].asText())
+    }
+
+    @Test
     fun `under emulation the profile is the tech's, read only, with the banner`() {
         val (techId, code) = newTech(region = AdminDemo.HYD)
         val start = post("/v1/admin/emulation", hydToken(), mapOf("tech_id" to techId.toString(), "reason" to "tech reports an empty worker list")).expect(201).body()

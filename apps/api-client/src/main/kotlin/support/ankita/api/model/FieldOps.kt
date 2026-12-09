@@ -50,14 +50,26 @@ data class SyncPage(
     val serverTime: String,
 )
 
+/**
+ * One `/v1/sync/push` operation. `patch` (default, [op] null) changes a record: [baseVersion] + [patch]. `create` adds a record made
+ * offline: [entityId] is the client UUIDv7 the server keeps, [data] the REST create body, [workerId] the owner for child records.
+ */
 @Serializable
 data class PushOperation(
     val opId: String,
     val entity: String,
     val entityId: String,
-    val baseVersion: Int,
-    val patch: JsonObject,
-)
+    val baseVersion: Int? = null,
+    val patch: JsonObject? = null,
+    val op: String? = null,
+    val workerId: String? = null,
+    val data: JsonObject? = null,
+) {
+    companion object {
+        fun create(opId: String, entity: String, entityId: String, data: JsonObject, workerId: String? = null) =
+            PushOperation(opId, entity, entityId, op = "create", workerId = workerId, data = data)
+    }
+}
 
 @Serializable data class PushRequest(val operations: List<PushOperation>)
 
@@ -77,13 +89,22 @@ data class PushResult(
 
 @Serializable data class PushResponse(val results: List<PushResult>)
 
-/** `GET /v1/me/tech-summary` (plan §3 T2/T12): the tech's own numbers. Optional fields; shape follows the design note. */
+/** `GET /v1/me/tech-summary` (plan §3 T2/T12): the tech's own week (Monday to today, India time), counts only. Mirrors the server DTO. */
 @Serializable
 data class TechSummary(
-    val enrollmentsToday: Int? = null,
-    val enrollmentsWeek: Int? = null,
-    val hoursWeek: Double? = null,
-    val qualityScore: Double? = null,
-    val renewalsNearSite: Int? = null,
-    val queued: Int? = null,
+    val techId: String,
+    val employeeCode: String? = null,
+    val weekStart: String,
+    val shiftsThisWeek: Int,
+    val hoursOnSiteThisWeek: Double,
+    val onShiftNow: Boolean = false,
+    val workersRegisteredThisWeek: Int,
+    val enrollmentsThisWeek: Int,
+    val enrollmentsTotal: Int,
+    /** Percent of captured fields corrected by hand this week; null when nothing was captured. */
+    val correctionRatePct: Double? = null,
+    val flaggedCheckIns: Int = 0,
+    /** The server's wire name has no underscore before the digits. */
+    @kotlinx.serialization.SerialName("renewals_due30d") val renewalsDue30d: Int = 0,
+    val openConflicts: Int = 0,
 )

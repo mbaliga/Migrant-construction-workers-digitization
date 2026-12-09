@@ -1,0 +1,19 @@
+{
+  "name": "overview",
+  "tiles": [
+    {
+      "id": "renewals_due",
+      "title": "Renewals due in 30 / 60 / 90 days",
+      "columns": [
+        {"name": "bucket", "type": "text", "semantic": "dimension"},
+        {"name": "workers", "type": "bigint", "semantic": "count"}
+      ],
+      "rows": [["30", "<10"], ["60", 42]],
+      "suppressed_groups": 1,
+      "truncated": false
+    }
+  ],
+  "omitted_tiles": ["category_totals"],
+  "caveats": ["Groups under 10 are shown as <10"],
+  "generated_at": "2026-12-09T10:00:00Z"
+}

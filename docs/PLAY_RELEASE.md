@@ -120,6 +120,14 @@ Repository → *Settings → Secrets and variables → Actions → New repositor
 | `ANDROID_KEY_PASSWORD` | key password |
 | `PLAY_SERVICE_ACCOUNT_JSON` | the full service-account JSON key |
 
+Field app only, *Variables* tab (not secrets; they are compiled into the app): the workflow refuses to build the field
+app without `OIDC_ISSUER`, because a release build has no other admin sign-in.
+
+| Variable | Value |
+|---|---|
+| `OIDC_ISSUER` | exact `iss` of the NGO's identity provider, `https://...` (same as the api's `bocw.identity.oidc.issuer`) |
+| `OIDC_CLIENT_ID` | the field app's public client id at the IdP (default `ankita-field`); must be in the api's `bocw.identity.oidc.audiences` |
+
 Repository → *Settings → Environments*:
 
 - `play-production`: add **required reviewers** (two NGO maintainers) and restrict deployment branches to `main`.
@@ -172,6 +180,6 @@ Use staged rollouts in Play Console for production (start at 10%).
 - [ ] Replace the PLACEHOLDER NGO and grievance contacts in `apps/worker/src/main/res/values/config.xml`
 - [ ] `https://ankita.support/.well-known/assetlinks.json` lists the field app's **Play app signing** certificate
       SHA-256 (from Play Console → App integrity), so invite links open the app directly
-- [ ] OIDC client for the field app registered at the NGO's identity provider; build with
-      `-PoidcIssuer=... -PoidcClientId=...` (add them as workflow inputs or `gradle.properties` once known)
+- [ ] OIDC client for the field app registered at the NGO's identity provider (public client, PKCE, redirect
+      `support.ankita.field:/oauth2redirect`); repository variables `OIDC_ISSUER` / `OIDC_CLIENT_ID` set
 - [ ] Pre-launch report in Play Console reviewed (crashes, accessibility, low-end devices)

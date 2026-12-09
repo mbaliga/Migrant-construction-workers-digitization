@@ -94,6 +94,15 @@ data class AdminLoginBody(@field:NotBlank @field:Size(max = 200) val username: S
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class OidcLoginBody(
     @field:NotBlank @field:Size(max = 8000) val idToken: String = "",
-    @field:Size(max = 200) @field:Schema(description = "The nonce sent in the authorization request; required when the server enforces nonces (default)")
+    @field:Size(max = 200) @field:Schema(description = "The nonce from POST /v1/auth/admin/oidc/start that went into the authorization request; required when the server enforces nonces (default)")
     val nonce: String? = null,
+    @field:Size(max = 200) @field:Schema(description = "The login_binding from POST /v1/auth/admin/oidc/start (never sent to the IdP); required with the nonce")
+    val loginBinding: String? = null,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class OidcStartResponse(
+    @field:Schema(description = "Random, single use: put it in the authorization request's `nonce` parameter") val nonce: String,
+    @field:Schema(description = "Random secret kept by the client; send it back with the id_token") val loginBinding: String,
+    @field:Schema(description = "Seconds until the nonce expires") val expiresIn: Long,
 )

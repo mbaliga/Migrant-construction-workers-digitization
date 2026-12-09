@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import support.ankita.api.http.OfflineException
 import support.ankita.api.signing.BundleSigning
 import support.ankita.api.signing.Canonical
 import support.ankita.api.validation.FormRules
@@ -67,6 +68,7 @@ fun EnrollScreen(onDone: () -> Unit, capture: DocumentCapture = NoDocumentCaptur
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var sent by remember { mutableStateOf(false) }
+    var queuedOffline by remember { mutableStateOf(false) }
     val bundleId = remember { app.newId() }
     val noFix = stringResource(R.string.f_location_none)
 
@@ -98,7 +100,8 @@ fun EnrollScreen(onDone: () -> Unit, capture: DocumentCapture = NoDocumentCaptur
             else -> {
                 Text(stringResource(R.string.f_step_sign), style = MaterialTheme.typography.titleMedium)
                 if (sent) {
-                    StateChip(StateGlyph.FULL, stringResource(R.string.f_bundle_sent))
+                    if (queuedOffline) StateChip(StateGlyph.HALF, stringResource(R.string.f_bundle_queued))
+                    else StateChip(StateGlyph.FULL, stringResource(R.string.f_bundle_sent))
                     BigButton(stringResource(support.ankita.core.R.string.core_back), onDone)
                 } else {
                     BigButton(stringResource(R.string.f_sign_and_send), icon = Icons.Filled.Lock, accent = true, enabled = !busy, onClick = {
@@ -130,7 +133,14 @@ fun EnrollScreen(onDone: () -> Unit, capture: DocumentCapture = NoDocumentCaptur
                                     ),
                                 )
                                 val sealed = BundleSigning.seal(app.signer, envelope)
-                                app.core.api.createBundle(sealed.body)
+                                try {
+                                    app.core.api.createBundle(sealed.body)
+                                } catch (e: OfflineException) {
+                                    // no signal: the signed bundle is kept on the phone and sent by the sync agent (same id: idempotent)
+                                    app.queueBundle(bundleId, sealed.body)
+                                    support.ankita.core.sync.SyncWorker.kick(context)
+                                    queuedOffline = true
+                                }
                                 sent = true
                             } catch (e: Exception) {
                                 error = context.getString(ErrorText.of(e))

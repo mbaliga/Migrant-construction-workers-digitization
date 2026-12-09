@@ -21,7 +21,7 @@ import org.slf4j.LoggerFactory
  * (cached; an unknown `kid` triggers a rate-limited refresh, so IdP key rotation needs no restart), one of the configured algorithms
  * (never `none` or HMAC), `iss` equal to the configured issuer, `aud` containing a configured client id (and `azp`, when present or when
  * there are several audiences, being one of them), `exp`/`nbf`/`iat` against the injected clock with a small skew, and the `nonce` the app
- * sent. Only `sub`, `email` and `email_verified` leave this class: roles, regions and permissions always come from `admin_user`.
+ * sent. Only `sub`, `email` and `email_verified` (plus `jti`/`exp`, for the replay register) leave this class: roles, regions and permissions always come from `admin_user`.
  */
 class NimbusOidcTokenVerifier(
     private val issuer: String,
@@ -77,7 +77,9 @@ class NimbusOidcTokenVerifier(
         val sub = claims.subject?.takeIf { it.isNotBlank() && it.length <= 255 } ?: fail("sub")
         val email = claims.getStringClaim("email")?.trim()?.takeIf { it.isNotEmpty() && it.length <= 320 }
         val verified = claims.getClaim("email_verified").let { it == true || it == "true" }
-        return OidcIdentity(sub, email, verified)
+        // replay register key: the IdP's token id when it has one (scoped by issuer); the caller hashes the whole token otherwise
+        val jti = claims.jwtid?.takeIf { it.isNotBlank() && it.length <= 255 }
+        return OidcIdentity(sub, email, verified, replayKey = jti?.let { "$issuer\n$it" }, expiresAt = exp.plus(skew))
     }
 
     private fun constantTimeEquals(a: String, b: String) = MessageDigest.isEqual(a.toByteArray(), b.toByteArray())

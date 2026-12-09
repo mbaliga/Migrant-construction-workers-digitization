@@ -95,7 +95,7 @@ private fun TodayScreen(onShift: (ShiftEvent.Kind) -> Unit, onEnroll: () -> Unit
     var shift by remember { mutableStateOf<ShiftDto?>(null) }
     var summary by remember { mutableStateOf<TechSummary?>(null) }
     var offline by remember { mutableStateOf(false) }
-    var queued by remember { mutableStateOf(app.queue.size()) }
+    var queued by remember { mutableStateOf(app.queue.size() + app.pendingBundles.size) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var tick by remember { mutableStateOf(0) }
@@ -111,7 +111,7 @@ private fun TodayScreen(onShift: (ShiftEvent.Kind) -> Unit, onEnroll: () -> Unit
         }
         // Optional endpoint: absent (404) or not yet deployed -> the card says so.
         summary = runCatching { app.core.api.techSummary() }.getOrNull()
-        queued = app.queue.size()
+        queued = app.queue.size() + app.pendingBundles.size
     }
 
     FScreen(stringResource(R.string.f_today_title)) {
@@ -139,8 +139,16 @@ private fun TodayScreen(onShift: (ShiftEvent.Kind) -> Unit, onEnroll: () -> Unit
         val s = summary
         if (s != null) {
             Text(
-                stringResource(R.string.f_summary, s.enrollmentsWeek?.toString() ?: "–", s.hoursWeek?.let { "%.1f".format(it) } ?: "–"),
+                stringResource(R.string.f_summary, s.enrollmentsThisWeek.toString(), "%.1f".format(s.hoursOnSiteThisWeek)),
                 style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(R.string.f_summary_more, s.shiftsThisWeek, s.workersRegisteredThisWeek, s.enrollmentsTotal),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                stringResource(R.string.f_summary_quality, s.correctionRatePct?.let { "%.0f%%".format(it) } ?: "–", s.flaggedCheckIns, s.renewalsDue30d, s.openConflicts),
+                style = MaterialTheme.typography.bodyMedium,
             )
         } else {
             Text(stringResource(R.string.f_summary_missing), style = MaterialTheme.typography.bodyMedium)

@@ -1,0 +1,19 @@
+{
+  "session": {
+    "id": "0190a1b2-0000-7000-8000-000000000001",
+    "admin_id": "0190a1b2-0000-7000-8000-000000000002",
+    "admin_role": "district_coordinator",
+    "tech_id": "0190a1b2-0000-7000-8000-000000000003",
+    "tech_employee_code": "EMP-0007",
+    "region_ids": ["0190a1b2-0000-7000-8000-000000000004"],
+    "reason": "Tech reports an empty worker list since Monday",
+    "scope": "read",
+    "started_at": "2026-12-09T10:00:00Z",
+    "expires_at": "2026-12-09T10:10:00Z",
+    "active": true
+  },
+  "access_token": "eyJ.fake.token",
+  "expires_in": 600,
+  "token_type": "Bearer",
+  "role": "field_tech"
+}

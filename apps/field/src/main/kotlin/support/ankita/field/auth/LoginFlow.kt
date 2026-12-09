@@ -152,6 +152,9 @@ private fun StaffSignIn(onBack: () -> Unit, onSignedIn: () -> Unit) {
     DisposableEffect(oidc) { onDispose { oidc.dispose() } }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // the server-issued nonce + binding of the sign-in in progress (single use); saveable: the activity may be recreated behind the browser
+    var pendingNonce by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingBinding by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var user by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     val generic = stringResource(support.ankita.core.R.string.core_err_generic)
@@ -159,7 +162,12 @@ private fun StaffSignIn(onBack: () -> Unit, onSignedIn: () -> Unit) {
         scope.launch {
             try {
                 val idToken = oidc.idTokenFrom(result.data)
-                app.core.api.adminOidcLogin(idToken)
+                val start = support.ankita.api.model.OidcStartResponse(
+                    pendingNonce ?: throw OidcException("no sign-in in progress"), pendingBinding ?: throw OidcException("no sign-in in progress"),
+                )
+                pendingNonce = null
+                pendingBinding = null
+                app.core.api.adminOidcLogin(idToken, start)
                 onSignedIn()
             } catch (e: OidcException) {
                 error = generic
@@ -177,7 +185,10 @@ private fun StaffSignIn(onBack: () -> Unit, onSignedIn: () -> Unit) {
                 error = null
                 scope.launch {
                     try {
-                        launcher.launch(oidc.authorizationIntent())
+                        val start = app.core.api.adminOidcStart()
+                        pendingNonce = start.nonce
+                        pendingBinding = start.loginBinding
+                        launcher.launch(oidc.authorizationIntent(start.nonce))
                     } catch (e: Exception) {
                         error = generic
                         busy = false

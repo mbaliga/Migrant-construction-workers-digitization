@@ -108,12 +108,17 @@ class TtsClips(
                ON CONFLICT (cache_key) DO NOTHING RETURNING id""",
             p.addValue("id", id).addValue("key", key).addValue("label", props.engineLabel).addValue("obj", objectKey).addValue("ct", CONTENT_TYPE).addValue("creator", creator),
         ) { rs, _ -> rs.getObject(1, UUID::class.java) }.firstOrNull()
-        if (inserted != null) enqueue(id)
+        if (inserted != null) enqueue(id, if (p.getValue("scope") == "worker") S3Storage.stagingKey(objectKey) else null)
         return byKey(key)!!
     }
 
-    private fun enqueue(clipId: UUID) {
-        val job = queue.enqueue(JobKind.TTS, mapOf("tts_clip_id" to clipId.toString()), dedupeKey = "tts:$clipId", maxAttempts = 3)
+    /**
+     * [stagingKey]: worker clips only. Kept in the job so the plaintext the ml-worker PUT there can still be deleted when the clip row is gone
+     * (the worker was erased while the job was in flight). Ids and a keyed hash only: never the text.
+     */
+    private fun enqueue(clipId: UUID, stagingKey: String?) {
+        val payload = buildMap { put("tts_clip_id", clipId.toString()); stagingKey?.let { put("staging_key", it) } }
+        val job = queue.enqueue(JobKind.TTS, payload, dedupeKey = "tts:$clipId", maxAttempts = 3)
         named.update("UPDATE tts_clip SET job_id = :j WHERE id = :id", mapOf("j" to job, "id" to clipId))
     }
 
@@ -121,8 +126,10 @@ class TtsClips(
     private fun requeueIfFailed(c: ClipRow, creator: UUID?, budget: Budget): ClipRow? {
         if (c.status != "failed") return c
         if (!withinBudget(creator, budget)) return c
-        named.update("UPDATE tts_clip SET status = 'queued', updated_at = now(), version = version + 1 WHERE id = :id AND status = 'failed'", mapOf("id" to c.id))
-        enqueue(c.id)
+        named.update(
+            "UPDATE tts_clip SET status = 'queued', staging_cleared_at = NULL, updated_at = now(), version = version + 1 WHERE id = :id AND status = 'failed'", mapOf("id" to c.id),
+        )
+        enqueue(c.id, if (c.scope == "worker") S3Storage.stagingKey(S3Storage.baseKey(c.objectKey)) else null)
         return byId(c.id)
     }
 

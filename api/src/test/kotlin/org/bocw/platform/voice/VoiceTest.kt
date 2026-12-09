@@ -29,6 +29,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 class VoiceTest : CaptureTestBase() {
     @Autowired lateinit var prerender: TtsPrerender
     @Autowired lateinit var deletions: org.bocw.platform.capture.storage.ObjectDeletions
+    @Autowired lateinit var sweep: VoiceStagingSweep
 
     private val scholarship = UUID.fromString("018f4000-0000-7000-8000-000000000004")
 
@@ -381,5 +382,104 @@ class VoiceTest : CaptureTestBase() {
         assertNull(s3.get("incoming/vq/$w/$qid"))
         val q = owner.queryForMap("SELECT transcript_enc, deleted_at, status FROM voice_query WHERE id = ?::uuid", qid)
         assertNull(q["transcript_enc"]); assertNotNull(q["deleted_at"]); assertEquals("failed", q["status"])
+    }
+
+    // ---------------------------------------------------------------- consent withdrawal + staging clean-up
+
+    private fun withdrawVoiceSql(w: UUID) = owner.update("UPDATE consent SET withdrawn_at = now() WHERE worker_id = ? AND purpose = 'voice_assist'", w)
+
+    @Test
+    fun `withdrawing voice_assist deletes clips and questions, and an in-flight question is not transcribed`() {
+        val w = newWorker()
+        voiceConsent(w)
+        val clipId = call("/v1/voice/tts", workerTok(w), mapOf("text" to "Fakeperson nominee two", "lang" to "te")).expect(202).body()["clip_id"].asText()
+        render(clipId)
+        val clipKey = owner.queryForObject("SELECT object_key FROM tts_clip WHERE id = ?::uuid", String::class.java, clipId)!!
+        val audio = "mock-query:renewal".toByteArray()
+        val done = newQuery(w, audio)["id"].asText()
+        s3.put("incoming/vq/$w/$done", audio, "audio/mp4")
+        call("/v1/voice/queries/$done/complete", workerTok(w), emptyMap<String, Any>()).expect(202)
+        val consentId = owner.queryForObject("SELECT id FROM consent WHERE worker_id = ? AND purpose = 'voice_assist'", UUID::class.java, w)
+        call("/v1/workers/$w/consents/$consentId/withdraw", workerTok(w), emptyMap<String, Any>()).expect(200)
+        assertEquals(0, owner.queryForObject("SELECT count(*) FROM tts_clip WHERE worker_id = ?", Int::class.java, w))
+        val q = owner.queryForMap("SELECT status, deleted_reason, content_dek_enc FROM voice_query WHERE id = ?::uuid", done)
+        assertEquals("failed", q["status"]); assertEquals("consent_withdrawn", q["deleted_reason"]); assertNull(q["content_dek_enc"])
+        assertTrue(owner.queryForList("SELECT payload::text FROM job WHERE kind = 'object_delete'", String::class.java).any { it.contains(clipKey) && it.contains("consent_withdrawn") })
+        // the transcription job is no longer offered (its row failed) and its content is gone
+        assertNull(claimVoice("asr_query", "voice_query_id", done))
+        call("/v1/voice/queries/$done", workerTok(w)).expect(404)
+        call("/v1/voice/tts/$clipId/audio", workerTok(w)).expect(404)
+    }
+
+    @Test
+    fun `without voice_assist a sent question is neither sealed nor transcribed, and its audio is deleted`() {
+        val w = newWorker()
+        voiceConsent(w)
+        val audio = "mock-query:my_schemes".toByteArray()
+        // withdrawn between create and complete: 403, the upload is deleted, nothing is queued
+        val a = newQuery(w, audio)["id"].asText()
+        s3.put("incoming/vq/$w/$a", audio, "audio/mp4")
+        withdrawVoiceSql(w)
+        assertEquals("voice_assist_consent_required", call("/v1/voice/queries/$a/complete", workerTok(w), emptyMap<String, Any>()).expect(403).body()["code"].asText())
+        assertNull(s3.get("incoming/vq/$w/$a"))
+        assertEquals("failed", owner.queryForObject("SELECT status FROM voice_query WHERE id = ?::uuid", String::class.java, a))
+        assertEquals(0, owner.queryForObject("SELECT count(*) FROM job WHERE kind = 'asr_query' AND payload->>'voice_query_id' = ?", Int::class.java, a))
+        // withdrawn between complete and the ml-worker's claim: the job is not handed out and the sealed audio goes
+        voiceConsent(w)
+        val b = newQuery(w, audio)["id"].asText()
+        s3.put("incoming/vq/$w/$b", audio, "audio/mp4")
+        call("/v1/voice/queries/$b/complete", workerTok(w), emptyMap<String, Any>()).expect(202)
+        val sealedKey = owner.queryForObject("SELECT audio_object_key FROM voice_query WHERE id = ?::uuid", String::class.java, b)!!
+        withdrawVoiceSql(w)
+        assertNull(claimVoice("asr_query", "voice_query_id", b))
+        val row = owner.queryForMap("SELECT status, content_dek_enc, audio_deleted_at FROM voice_query WHERE id = ?::uuid", b)
+        assertEquals("failed", row["status"]); assertNull(row["content_dek_enc"]); assertNotNull(row["audio_deleted_at"])
+        assertNull(s3.get(sealedKey))
+    }
+
+    @Test
+    fun `plaintext clip audio is deleted when the clip was erased in flight or its job died`() {
+        val w = newWorker()
+        voiceConsent(w)
+        // erased while the ml-worker was synthesising: its late PUT is removed when the result arrives
+        val c1 = call("/v1/voice/tts", workerTok(w), mapOf("text" to "Fakeperson one", "lang" to "te")).expect(202).body()["clip_id"].asText()
+        val job = claimVoice("tts", "tts_clip_id", c1)!!
+        val staging = objectKeyOf(job["payload"]["put_url"].asText())
+        assertTrue(owner.queryForObject("SELECT payload->>'staging_key' FROM job WHERE id = ?::uuid", String::class.java, job["job_id"].asText()) == staging)
+        owner.update("DELETE FROM tts_clip WHERE id = ?::uuid", c1)
+        val audio = "RIFF-late-put".toByteArray()
+        s3.put(staging, audio, "audio/wav")
+        assertEquals(204, result(job["job_id"].asText(), ttsBody(audio)).response.status)
+        assertNull(s3.get(staging), "staging plaintext removed although the clip row is gone")
+        // a job that dies after its PUT: the staging copy goes with it
+        val c2 = call("/v1/voice/tts", workerTok(w), mapOf("text" to "Fakeperson two", "lang" to "te")).expect(202).body()["clip_id"].asText()
+        val job2 = claimVoice("tts", "tts_clip_id", c2)!!
+        val staging2 = objectKeyOf(job2["payload"]["put_url"].asText())
+        s3.put(staging2, "RIFF-x".toByteArray(), "audio/wav")
+        owner.update("UPDATE job SET max_attempts = attempts WHERE id = ?::uuid", job2["job_id"].asText())
+        result(job2["job_id"].asText(), ttsBody("RIFF-other-bytes".toByteArray()))
+        assertEquals("failed", owner.queryForObject("SELECT status FROM tts_clip WHERE id = ?::uuid", String::class.java, c2))
+        assertNull(s3.get(staging2))
+    }
+
+    @Test
+    fun `the sweep deletes staging copies of expired questions and failed worker clips once`() {
+        val w = newWorker()
+        voiceConsent(w)
+        val audio = "mock-query:renewal".toByteArray()
+        val q = newQuery(w, audio)["id"].asText()
+        s3.put("incoming/vq/$w/$q", audio, "audio/mp4")      // uploaded, never completed
+        val c = call("/v1/voice/tts", workerTok(w), mapOf("text" to "Fakeperson three", "lang" to "te")).expect(202).body()["clip_id"].asText()
+        val clipKey = owner.queryForObject("SELECT object_key FROM tts_clip WHERE id = ?::uuid", String::class.java, c)!!
+        s3.put("incoming/$clipKey", "RIFF-left".toByteArray(), "audio/wav")
+        sweep.sweep()
+        assertNotNull(s3.get("incoming/vq/$w/$q"), "the upload window is still open")
+        owner.update("UPDATE voice_query SET expires_at = now() - interval '2 days' WHERE id = ?::uuid", q)   // well before the (possibly fixed) test clock
+        owner.update("UPDATE tts_clip SET status = 'failed', updated_at = now() - interval '2 days' WHERE id = ?::uuid", c)
+        val r = sweep.sweep()
+        assertTrue(r.queries >= 1 && r.clips >= 1, r.toString())
+        assertNull(s3.get("incoming/vq/$w/$q")); assertNull(s3.get("incoming/$clipKey"))
+        assertNotNull(owner.queryForObject("SELECT staging_cleared_at FROM voice_query WHERE id = ?::uuid", java.sql.Timestamp::class.java, q))
+        assertNotNull(owner.queryForObject("SELECT staging_cleared_at FROM tts_clip WHERE id = ?::uuid", java.sql.Timestamp::class.java, c))
     }
 }

@@ -17,7 +17,8 @@ class OidcException(message: String) : Exception(message)
 
 /**
  * Admin sign-in on the phone: OpenID Connect Authorization Code + PKCE via AppAuth (system browser / Custom Tab,
- * never a WebView). The id_token is exchanged at `POST /v1/auth/admin/oidc`. Issuer and client id are build
+ * never a WebView). The nonce comes from the server (`POST /v1/auth/admin/oidc/start`, single use); the id_token is exchanged
+ * at `POST /v1/auth/admin/oidc` with that nonce and its binding. Issuer and client id are build
  * settings (`-PoidcIssuer=... -PoidcClientId=...`); with no issuer the button explains it is not set up.
  */
 class Oidc(context: Context, private val issuer: String, private val clientId: String, private val redirectUri: String) {
@@ -25,7 +26,8 @@ class Oidc(context: Context, private val issuer: String, private val clientId: S
 
     val configured: Boolean get() = issuer.isNotBlank()
 
-    suspend fun authorizationIntent(): Intent {
+    /** [nonce]: the server-issued nonce from `POST /v1/auth/admin/oidc/start`; the IdP puts it in the id_token. */
+    suspend fun authorizationIntent(nonce: String): Intent {
         val config = suspendCancellableCoroutine<AuthorizationServiceConfiguration> { cont ->
             AuthorizationServiceConfiguration.fetchFromIssuer(Uri.parse(issuer)) { cfg, ex ->
                 when {
@@ -36,6 +38,7 @@ class Oidc(context: Context, private val issuer: String, private val clientId: S
         }
         val request = AuthorizationRequest.Builder(config, clientId, ResponseTypeValues.CODE, Uri.parse(redirectUri))
             .setScope("openid profile email")
+            .setNonce(nonce)
             .build() // AppAuth adds PKCE (S256) and state by default
         return service.getAuthorizationRequestIntent(request)
     }

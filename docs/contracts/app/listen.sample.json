@@ -1,0 +1,36 @@
+{
+  "scheme_code": "SCHOLARSHIP",
+  "lang": "te",
+  "segments": [
+    {
+      "phrase_id": "scheme.name",
+      "lang": "te",
+      "params": {"scheme_code": "SCHOLARSHIP"},
+      "text": "Scholarship",
+      "needs_review": true,
+      "clip": {
+        "clip_id": "0190a1b2-0000-7000-8000-000000000005",
+        "scope": "public",
+        "status": "ready",
+        "lang": "te",
+        "voice": "default",
+        "url": "https://storage.example.test/tts/p/abc.wav?X-Amz-Signature=fake",
+        "expires_at": "2026-12-09T11:00:00Z",
+        "content_type": "audio/wav",
+        "duration_ms": 1800,
+        "bytes": 57600,
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "cache_key_hex": "abababababababababababababababab",
+        "text": "Scholarship",
+        "retry_after_seconds": null
+      }
+    },
+    {
+      "phrase_id": "listen.amount",
+      "lang": "te",
+      "params": {"amount": "5000"},
+      "text": "Amount 5000 rupees",
+      "needs_review": true
+    }
+  ]
+}

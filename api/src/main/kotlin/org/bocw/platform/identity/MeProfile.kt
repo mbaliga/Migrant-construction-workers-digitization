@@ -109,6 +109,23 @@ class MeService(
         )
     }
 
+    /**
+     * Regions an admin can pick when assigning a tech or placing a new worker: every region for a super admin, otherwise the token's
+     * (already expanded) regions. Names only, no counts.
+     */
+    fun regions(): List<RegionView> {
+        val p = CurrentActor.require()
+        if (p.role !in RolePermissions.ADMIN_ROLES) throw ForbiddenException("Admins only", "admin_only")
+        if (p.role != Role.SUPER_ADMIN && p.regionIds.isEmpty()) return emptyList()
+        return rls.run(RlsContext.system()) {
+            val where = if (p.role == Role.SUPER_ADMIN) "" else " AND id IN (:ids)"
+            named.query(
+                "SELECT id, district, state FROM region WHERE deleted_at IS NULL$where ORDER BY state, district NULLS FIRST, id",
+                MapSqlParameterSource("ids", p.regionIds),
+            ) { rs, _ -> RegionView(rs.getObject(1, UUID::class.java), rs.getString(2), rs.getString(3)) }
+        }
+    }
+
     private fun employeeCode(techId: UUID): String? =
         named.query("SELECT employee_code FROM field_tech WHERE id = :id", mapOf("id" to techId)) { rs, _ -> rs.getString(1) }.firstOrNull()
 
@@ -177,11 +194,19 @@ class MeController(private val me: MeService) {
     )
     fun profile(): MeProfile = me.profile()
 
+    @GetMapping("/v1/me/regions")
+    @Operation(
+        summary = "Regions the calling admin can choose from",
+        description = "For pickers (assign a tech, place a new worker): every state and district for a super admin, otherwise the admin's own regions with their districts. " +
+            "Admins only (403 `admin_only`).",
+    )
+    fun regions(): List<RegionView> = me.regions()
+
     @GetMapping("/v1/me/tech-summary")
     @Operation(
         summary = "A field tech's own week: shifts, hours, enrollments, data quality, flags, renewals due nearby",
         description = "Field techs only (403 `field_tech_only`); also readable while an admin views as that tech. Counts only, never personal data. Week = Monday to today, India time. " +
-            "`renewals_due_30d` counts workers in the tech's region(s) whose renewal falls due within 30 days. Audit `tech_summary.read`.",
+            "`renewals_due30d` counts workers in the tech's region(s) whose renewal falls due within 30 days. Audit `tech_summary.read`.",
     )
     fun techSummary(): TechSummary = me.techSummary()
 }

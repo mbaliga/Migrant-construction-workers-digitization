@@ -1,0 +1,15 @@
+{
+  "tech_id": "0190a1b2-0000-7000-8000-000000000003",
+  "employee_code": "EMP-0007",
+  "week_start": "2026-12-07",
+  "shifts_this_week": 3,
+  "hours_on_site_this_week": 14.5,
+  "on_shift_now": true,
+  "workers_registered_this_week": 4,
+  "enrollments_this_week": 6,
+  "enrollments_total": 120,
+  "correction_rate_pct": 12.5,
+  "flagged_check_ins": 1,
+  "renewals_due30d": 9,
+  "open_conflicts": 2
+}

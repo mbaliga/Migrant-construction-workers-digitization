@@ -797,8 +797,11 @@ paths:
       tags:
       - Consent
       summary: Withdraw a consent
-      description: "`research`, `voice_assist`: no further effect on the worker (voice\
-        \ features stop). `benefit_tracking`: an active worker returns to `draft`\
+      description: "`research`: no further effect on the worker. `voice_assist` (the\
+        \ last active one): voice features stop and the data they kept is deleted\
+        \ in the same transaction (the worker's clips, spoken questions with their\
+        \ transcripts; stored audio queued for deletion); a question in flight is\
+        \ not transcribed. `benefit_tracking`: an active worker returns to `draft`\
         \ (re-consent to re-activate). `enrollment` cannot be withdrawn (409 `withdrawal_not_supported`;\
         \ request erasure). Idempotent."
       operationId: withdraw
@@ -1652,11 +1655,14 @@ paths:
       - "Auth: admin"
       summary: Exchange an external OIDC id_token for our JWT
       description: "For admins signing in on the phone with Authorization Code + PKCE\
-        \ (AppAuth): send the IdP's `id_token` and the `nonce` the app put in the\
-        \ authorization request. The token is checked against the configured issuer's\
-        \ JWKS (signature, `iss`, `aud`, `azp`, `exp`/`iat`/`nbf` with 60 s skew,\
-        \ `nonce`). 501 `oidc_not_configured` while no issuer is configured; 401 `invalid_credentials`\
-        \ for any invalid token. Role, regions and permissions come from admin_user\
+        \ (AppAuth): call `/oidc/start` first, put its `nonce` in the authorization\
+        \ request, then send the IdP's `id_token` with that `nonce` and the `login_binding`.\
+        \ The token is checked against the configured issuer's JWKS (signature, `iss`,\
+        \ `aud`, `azp`, `exp`/`iat`/`nbf` with 60 s skew, `nonce`); the server-issued\
+        \ nonce is consumed (single use, 10 min) and the token itself is recorded\
+        \ until it expires, so an id_token is accepted once only. 501 `oidc_not_configured`\
+        \ while no issuer is configured; 401 `invalid_credentials` for any invalid,\
+        \ replayed or unbound token. Role, regions and permissions come from admin_user\
         \ only (never from IdP claims): the user must exist there, matched by `oidc_subject`,\
         \ or on first login by a VERIFIED email (then the subject is stored)."
       operationId: oidcLogin
@@ -1673,6 +1679,26 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/AuthTokens"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/auth/admin/oidc/start:
+    post:
+      tags:
+      - "Auth: admin"
+      summary: "Start an OIDC sign-in: a server-issued, single-use nonce"
+      description: "Returns a random `nonce` (put it in the authorization request)\
+        \ and a `login_binding` (keep it on the phone, never send it to the IdP).\
+        \ Both must come back to `/oidc` within `expires_in` seconds; the pair is\
+        \ consumed on first use. 501 `oidc_not_configured` while no issuer is configured;\
+        \ 429 `too_many_requests` when too many sign-ins are pending."
+      operationId: oidcStart
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/OidcStartResponse"
         default:
           $ref: "#/components/responses/Error"
   /v1/auth/admin/login:
@@ -3557,7 +3583,7 @@ paths:
         \ flags, renewals due nearby"
       description: "Field techs only (403 `field_tech_only`); also readable while\
         \ an admin views as that tech. Counts only, never personal data. Week = Monday\
-        \ to today, India time. `renewals_due_30d` counts workers in the tech's region(s)\
+        \ to today, India time. `renewals_due30d` counts workers in the tech's region(s)\
         \ whose renewal falls due within 30 days. Audit `tech_summary.read`."
       operationId: techSummary
       responses:
@@ -3705,6 +3731,32 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/SchemeExplanation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/me/regions:
+    get:
+      tags:
+      - Me
+      summary: Regions the calling admin can choose from
+      description: "For pickers (assign a tech, place a new worker): every state and\
+        \ district for a super admin, otherwise the admin's own regions with their\
+        \ districts. Admins only (403 `admin_only`)."
+      operationId: regions
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RegionView"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -6358,12 +6410,36 @@ components:
           type:
           - string
           - "null"
-          description: The nonce sent in the authorization request; required when
-            the server enforces nonces (default)
+          description: The nonce from POST /v1/auth/admin/oidc/start that went into
+            the authorization request; required when the server enforces nonces (default)
+          maxLength: 200
+          minLength: 0
+        login_binding:
+          type: string
+          description: The login_binding from POST /v1/auth/admin/oidc/start (never
+            sent to the IdP); required with the nonce
           maxLength: 200
           minLength: 0
       required:
       - id_token
+    OidcStartResponse:
+      type: object
+      properties:
+        nonce:
+          type: string
+          description: "Random, single use: put it in the authorization request's\
+            \ `nonce` parameter"
+        login_binding:
+          type: string
+          description: Random secret kept by the client; send it back with the id_token
+        expires_in:
+          type: integer
+          format: int64
+          description: Seconds until the nonce expires
+      required:
+      - expires_in
+      - login_binding
+      - nonce
     AdminLoginBody:
       type: object
       properties:
@@ -7781,6 +7857,22 @@ components:
       - lang
       - scheme_code
       - segments
+    RegionView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        district:
+          type:
+          - string
+          - "null"
+        state:
+          type:
+          - string
+          - "null"
+      required:
+      - id
     EmulationBanner:
       type: object
       properties:
@@ -7858,22 +7950,6 @@ components:
       - role
       - subject
       - ui_mode
-    RegionView:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        district:
-          type:
-          - string
-          - "null"
-        state:
-          type:
-          - string
-          - "null"
-      required:
-      - id
     ClaimPage:
       type: object
       properties:

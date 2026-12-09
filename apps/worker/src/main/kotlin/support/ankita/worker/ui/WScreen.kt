@@ -51,9 +51,9 @@ class ListenController(private val app: WorkerApp, private val scope: CoroutineS
                 val outcome = app.speaker.speak(text, lang)
                 if (outcome == Speaker.Outcome.LANGUAGE_UNAVAILABLE || outcome == Speaker.Outcome.ENGINE_UNAVAILABLE) {
                     val played = schemeCode != null && runCatching {
-                        val playlist = app.core.api.listen(schemeCode, lang)
-                        app.clips.play(playlist.items.map { it.url })
-                        playlist.items.isNotEmpty()
+                        val urls = app.core.api.listen(schemeCode, lang).playableUrls()
+                        app.clips.play(urls)
+                        urls.isNotEmpty()
                     }.getOrDefault(false)
                     if (!played) onUnavailable()
                 }

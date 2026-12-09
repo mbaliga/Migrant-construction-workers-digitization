@@ -106,9 +106,12 @@ class BocwApi(
         return login(send("POST", "/v1/auth/tech/login", body(TechLoginBody(employeeCode, deviceId, ch.challengeId, sig)), auth = false))
     }
 
-    /** Exchange an OIDC id_token (from AppAuth, PKCE) for an API session. */
-    suspend fun adminOidcLogin(idToken: String): AuthTokens =
-        login(send("POST", "/v1/auth/admin/oidc", body(OidcLoginBody(idToken)), auth = false))
+    /** Step 1 of admin OIDC sign-in: a server-issued nonce (goes into the authorization request) and its binding (kept here). */
+    suspend fun adminOidcStart(): OidcStartResponse = send("POST", "/v1/auth/admin/oidc/start", "{}".toRequestBody(JSON), auth = false)
+
+    /** Step 2: exchange the id_token (from AppAuth, PKCE) with the nonce and binding from [adminOidcStart]; each pair works once. */
+    suspend fun adminOidcLogin(idToken: String, start: OidcStartResponse): AuthTokens =
+        login(send("POST", "/v1/auth/admin/oidc", body(OidcLoginBody(idToken, start.nonce, start.loginBinding)), auth = false))
 
     /** Dev profile only on the server; the field app offers it in debug builds only. */
     suspend fun adminDevLogin(username: String, password: String): AuthTokens =
@@ -142,7 +145,7 @@ class BocwApi(
         cachedGet("me.schemes." + language(), "/v1/me/schemes", ListSerializer(SchemeChip.serializer()))
 
     /** Server-rendered "Listen" clips for one scheme: fallback when on-device text-to-speech lacks the language. */
-    suspend fun listen(schemeCode: String, lang: String): ListenPlaylist =
+    suspend fun listen(schemeCode: String, lang: String): ListenResponse =
         send("GET", url("/v1/me/schemes/${seg(schemeCode)}/listen") { addQueryParameter("lang", lang) })
 
     suspend fun worker(id: String): Fetched<WorkerDetail> = cachedGet("worker.$id", "/v1/workers/${seg(id)}", WorkerDetail.serializer())
@@ -218,6 +221,9 @@ class BocwApi(
 
     suspend fun techSummary(): TechSummary = send("GET", "/v1/me/tech-summary")
 
+    /** Regions the admin can pick (assign a tech, place a new worker): all for a super admin. */
+    suspend fun regions(): List<RegionRef> = send("GET", "/v1/me/regions")
+
     /** Exact-match lookups (`phone`, `ration_card`, `name`); free-text search runs on the synced local copy. */
     suspend fun findWorkers(phone: String? = null, name: String? = null, limit: Int = 50, offset: Int = 0): WorkerPage =
         send("GET", url("/v1/workers") {
@@ -268,7 +274,7 @@ class BocwApi(
             addQueryParameter("offset", offset.toString())
         })
 
-    suspend fun dashboard(card: String): DashboardCard = send("GET", "/v1/admin/dashboard/${seg(card)}")
+    suspend fun dashboard(name: String): DashboardResponse = send("GET", "/v1/admin/dashboard/${seg(name)}")
 
     suspend fun adminShifts(flagged: Boolean? = null, techId: String? = null, limit: Int = 50): ShiftPage =
         send("GET", url("/v1/admin/shifts") {

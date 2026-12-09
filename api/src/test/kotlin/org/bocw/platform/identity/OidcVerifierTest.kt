@@ -70,6 +70,10 @@ class OidcVerifierTest {
         assertFalse(verifier().verify(rs(claims(verified = null)), "n-123").emailVerified)
         // skew: expired 30 seconds ago is still inside the 60 second allowance
         verifier().verify(rs(claims(exp = now.minusSeconds(30))), "n-123")
+        // replay register inputs: iss + jti when present (else the caller hashes the token), until exp + skew
+        assertEquals(null, id.replayKey); assertEquals(now.plusSeconds(360), id.expiresAt)
+        val withJti = JWTClaimsSet.Builder(claims()).jwtID("jti-1").build()
+        assertEquals("$issuer\njti-1", verifier().verify(rs(withJti), "n-123").replayKey)
     }
 
     @Test

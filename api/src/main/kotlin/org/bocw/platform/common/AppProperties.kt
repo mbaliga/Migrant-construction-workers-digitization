@@ -52,7 +52,7 @@ data class AppProperties(
         val audiences: List<String> = emptyList(),
         /** Token signature algorithms accepted. */
         val algorithms: List<String> = listOf("RS256", "ES256", "PS256"),
-        /** The id_token must carry the nonce the app sent (the app passes it to /v1/auth/admin/oidc). */
+        /** The id_token must carry a nonce this server issued (/v1/auth/admin/oidc/start), consumed on use. */
         val requireNonce: Boolean = true,
         val clockSkewSeconds: Long = 60,
         /** JWKS cache: keys are re-fetched after this long, or at once (rate limited) when a token names an unknown key id. */
