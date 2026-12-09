@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Worker App</title>
+<meta name="claude:search" content="A clickable phone prototype of a welfare app for construction workers: pick a language, sign in with a phone number and PIN, see which schemes are active or unlock soon, listen to any scheme read aloud, apply for a claim, renew membership, manage family and nominee, and get help. Clean white screens with violet pill buttons, capsule inputs and a screen index beside the phone, like a mobile app mock-up.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+Telugu:wght@400;500&family=Noto+Sans+Devanagari:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE  calm, plain words for a worker reading on a cheap phone in bright sun; every word can be heard
+   IDEA   the worker's welfare card: one record, schemes as stamps that are active, waiting or due
+   PICTURE the phone itself, live, with a screen index beside it like the field tech prototype
+   COLOUR and TYPE  Hyle: white and #F9F9F9 fields, ink #2C2C2C, violet #7A6BFF accent, radium = on this phone, cyan = cloud; Inter + Noto for Telugu and Hindi
+   LAYOUT index left, phone centre, notes right; below 900px the index becomes a scrolling row above the phone */
+:root{color-scheme:light dark;--h:52px;
+ --bg:light-dark(#FFFFFF,#121212);--base:light-dark(#F9F9F9,#1E1E1E);--panel:light-dark(#F3F2F7,#242424);--ink:light-dark(#2C2C2C,#ECECEC);--dim:light-dark(#6B6B72,#A2A2AA);
+ --line:light-dark(#E6E5EC,#2E2E33);--hair:light-dark(#EEEDF2,#2A2A2E);--violet:#7A6BFF;--vsoft:light-dark(#EEEBFF,#2A2640);--native:light-dark(#5f8a00,#9fd400);--cloud:light-dark(#0a8aa3,#33c3dc);
+ --warn:light-dark(#b86e00,#f0a43a);--danger:light-dark(#c4362b,#ff7a6e);--stage:light-dark(#EFEEF4,#0b0b0c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--stage);color:var(--ink);font:16px/1.5 Inter,"Noto Sans Telugu","Noto Sans Devanagari",system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--violet);outline-offset:2px}
+.stage{display:grid;grid-template-columns:220px 390px minmax(0,300px);gap:40px;justify-content:center;align-items:start;padding:40px 24px 60px}
+.side h1{font-size:22px;line-height:1.15;margin:0 0 4px;font-weight:600}.side p{color:var(--dim);font-size:14px;margin:0 0 18px}
+#index{list-style:none;margin:0;padding:0;display:grid;gap:2px;position:sticky;top:24px}
+#index .grp{font-size:13px;color:var(--dim);padding:14px 10px 4px}
+#index button{width:100%;text-align:left;border:0;background:none;padding:9px 10px;border-radius:12px;font-size:14px;display:flex;gap:10px}
+#index button span{color:var(--dim);width:18px;text-align:right}
+#index button[aria-current=true]{background:var(--vsoft);color:var(--ink)}
+.notes{font-size:14px;color:var(--dim);display:grid;gap:12px}.notes h2{font-size:15px;color:var(--ink);margin:0;font-weight:600}.notes p{margin:0}
+.phone{width:390px;height:844px;background:var(--bg);border-radius:44px;box-shadow:0 0 0 10px light-dark(#1b1b1f,#2a2a2e),0 30px 80px rgba(20,16,60,.22);position:relative;overflow:hidden;display:flex;flex-direction:column}
+.status{height:40px;flex:none;display:flex;justify-content:space-between;align-items:end;padding:0 28px 4px;font-size:13px;font-weight:600}
+.bar{display:flex;align-items:center;gap:8px;padding:8px 18px 10px;flex:none}.bar h2{font-size:22px;font-weight:600;margin:0;flex:1;line-height:1.15}.bar h2 small{display:block;font-size:13px;font-weight:400;color:var(--dim)}
+.back{border:0;background:var(--base);width:44px;height:44px;border-radius:50%;display:grid;place-items:center}
+.body{flex:1;overflow-y:auto;padding:4px 18px 24px;display:flex;flex-direction:column;gap:16px}
+.pane{background:var(--base);border-radius:22px;padding:16px;display:grid;gap:8px}
+.pane.violet{background:var(--violet);color:#fff}.pane.violet .lab,.pane.violet .sub{color:rgba(255,255,255,.82)}
+.lab{font-size:13px;color:var(--dim)}.sub{font-size:14px;color:var(--dim);margin:0}.big{font-size:30px;line-height:1.1;font-weight:600}
+.row{display:flex;align-items:center;gap:10px}.grow{flex:1}
+.h3{font-size:15px;font-weight:600;margin:0}.note{font-size:13px;color:var(--dim);margin:0}
+.btn{border:0;border-radius:999px;min-height:var(--h);padding:0 22px;font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--violet);color:#fff}
+.btn.ghost{background:none;box-shadow:inset 0 0 0 1px var(--line);color:var(--ink)}.btn.plain{background:var(--bg);color:var(--ink)}.btn.wide{width:100%}
+.btn.listen{background:var(--vsoft);color:var(--ink);min-height:44px;padding:0 16px}.btn.listen[aria-pressed=true]{background:var(--violet);color:#fff}
+.cap{display:flex;align-items:center;gap:10px;height:var(--h);border-radius:999px;background:var(--base);padding:0 20px}
+.cap input{border:0;background:none;outline:0;font:inherit;font-size:18px;flex:1;letter-spacing:.04em;color:var(--ink)}
+.cap .pre{color:var(--dim)}
+.list{display:grid;gap:8px}
+.item{display:flex;align-items:center;gap:12px;background:var(--base);border:0;border-radius:18px;padding:12px 14px;text-align:left;width:100%}
+.item .t{font-weight:500}.item .m{font-size:13px;color:var(--dim)}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:3px 10px 3px 7px;border-radius:999px;white-space:nowrap;background:var(--bg);box-shadow:inset 0 0 0 1px var(--line)}
+.chip.on{color:var(--native);box-shadow:inset 0 0 0 1px currentColor}.chip.wait{color:var(--violet);box-shadow:inset 0 0 0 1px currentColor}
+.chip.due{color:var(--warn);box-shadow:inset 0 0 0 1px currentColor}.chip.run{color:var(--cloud);box-shadow:inset 0 0 0 1px currentColor}
+.prov{font-size:12px;display:inline-flex;gap:5px;align-items:center}.prov.n{color:var(--native)}.prov.c{color:var(--cloud)}
+.tabs{display:flex;flex:none;border-top:1px solid var(--hair);padding:6px 10px 18px;background:var(--bg)}
+.tabs button{flex:1;border:0;background:none;display:grid;justify-items:center;gap:2px;font-size:12px;padding:6px 0;border-radius:16px;color:var(--dim)}
+.tabs button[aria-current=page]{color:var(--ink);background:var(--vsoft)}
+.langs{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.lang{border:0;background:var(--base);border-radius:20px;padding:16px 14px;text-align:left;display:grid;gap:2px;min-height:84px}
+.lang b{font-size:20px;font-weight:500}.lang span{font-size:13px;color:var(--dim)}.lang[aria-pressed=true]{background:var(--violet);color:#fff}.lang[aria-pressed=true] span{color:rgba(255,255,255,.8)}
+.otp{display:flex;gap:10px;justify-content:center}.otp i{width:46px;height:56px;border-radius:16px;background:var(--base);display:grid;place-items:center;font-style:normal;font-size:22px}
+.otp i.f{box-shadow:inset 0 0 0 2px var(--violet)}
+.dots{display:flex;gap:16px;justify-content:center;padding:8px 0}.dots i{width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--ink)}.dots i.f{background:var(--ink)}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.pad button{height:58px;border:0;border-radius:20px;background:var(--base);font-size:22px}
+.steps{display:grid;gap:0;padding-left:6px}.st{display:grid;grid-template-columns:22px 1fr;gap:12px;padding-bottom:16px;position:relative}
+.st:before{content:"";position:absolute;left:10px;top:22px;bottom:0;width:2px;background:var(--line)}.st:last-child:before{display:none}
+.st .d{width:22px;height:22px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--line);background:var(--bg)}.st.done .d{background:var(--native);box-shadow:none}.st.now .d{box-shadow:inset 0 0 0 6px var(--violet)}
+.st .m{font-size:13px;color:var(--dim)}
+.mic{width:120px;height:120px;border-radius:50%;border:0;background:var(--violet);color:#fff;display:grid;place-items:center;margin:0 auto;box-shadow:0 0 0 12px var(--vsoft)}
+.mic.rec{animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 22px var(--vsoft)}}
+@media (prefers-reduced-motion:reduce){.mic.rec{animation:none}}
+.card{border-radius:24px;padding:18px;background:linear-gradient(135deg,#7A6BFF,#5a4be0);color:#fff;display:grid;gap:10px}
+.card .lab{color:rgba(255,255,255,.8)}
+.toast{position:absolute;left:16px;right:16px;bottom:92px;background:var(--ink);color:var(--bg);border-radius:18px;padding:12px 16px;font-size:14px;display:flex;gap:10px;align-items:center}
+.sheet{position:absolute;inset:auto 0 0 0;background:var(--bg);border-radius:28px 28px 0 0;box-shadow:0 -20px 60px rgba(0,0,0,.25);padding:26px 20px 30px;display:grid;gap:14px;transform:translateY(110%);transition:transform .25s}
+.sheet.open{transform:none}.sheet p{font-size:18px;margin:0}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.3);opacity:0;pointer-events:none;transition:opacity .25s}.scrim.open{opacity:1;pointer-events:auto}
+@media (max-width:900px){.stage{grid-template-columns:minmax(0,390px);padding:16px 12px 40px}.side{order:-1}#index{position:static;display:flex;overflow-x:auto;gap:6px;padding-bottom:6px}#index .grp{display:none}#index li{flex:none}#index button{white-space:nowrap;background:var(--bg)}.notes{order:2}}
+@media (max-width:420px){.phone{width:100%;height:780px;border-radius:30px;box-shadow:0 0 0 6px light-dark(#1b1b1f,#2a2a2e)}}
+</style>
+</head>
+<body>
+<div class="stage">
+  <aside class="side"><h1>Worker App</h1><p>Prototype for construction and migrant workers. Tap through the phone or pick a screen.</p><ul id="index" aria-label="Screens"></ul></aside>
+  <main class="phone" id="phone" aria-label="Worker app on a phone"></main>
+  <aside class="notes">
+    <h2>What this shows</h2>
+    <p>Every screen has a Listen button. Workers who cannot read hear the same words in their language.</p>
+    <p>States are a glyph plus a word, never colour alone: Active now, Unlocks on, Claim in progress, Renewal due.</p>
+    <p><span class="prov n">● On this phone</span> means saved offline and waiting. <span class="prov c">● In the cloud</span> means the board has it.</p>
+    <p>The worker sees only their own record. Aadhaar shows the last 4 digits; caste category is never shown here.</p>
+    <p class="note">Names, numbers and amounts are samples, not real people or official rates.</p>
+  </aside>
+</div>
+<script>
+{
+const phone = document.getElementById('phone');
+const LANGS = [['te', 'తెలుగు', 'Telugu'], ['hi', 'हिन्दी', 'Hindi'], ['en', 'English', 'English'], ['bn', 'বাংলা', 'Bengali'], ['or', 'ଓଡ଼ିଆ', 'Odia'], ['bho', 'भोजपुरी', 'Bhojpuri']];
+const L = {
+  te: { home: 'హోమ్', me: 'నేను', help: 'సహాయం', schemes: 'నా పథకాలు', listen: 'వినండి', hello: 'నమస్తే' },
+  hi: { home: 'होम', me: 'मैं', help: 'मदद', schemes: 'मेरी योजनाएँ', listen: 'सुनें', hello: 'नमस्ते' },
+  bho: { home: 'होम', me: 'हम', help: 'मदद', schemes: 'हमार योजना', listen: 'सुनीं', hello: 'प्रणाम' }
+};
+const S = { screen: 'lang', lang: 'hi', otp: '', pin: '', listening: '', rec: '', claim: 0, renewed: false, toast: '', nominee: 'Rekha Devi', sheet: null, research: false };
+const t = (k, en) => { const x = (L[S.lang] || {})[k]; return x && S.lang !== 'en' ? `${en}<small>${x}</small>` : en; };
+
+/* glyphs: shape plus word, never colour alone */
+const G = {
+  full: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="currentColor"/></svg>',
+  half: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 2a6 6 0 0 1 0 12z" fill="currentColor"/></svg>',
+  empty: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
+  alert: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 15 14H1z" fill="currentColor"/><path d="M8 6v4M8 11.6v.4" stroke="var(--bg)" stroke-width="1.6" stroke-linecap="round"/></svg>'
+};
+const P = { back: 'M15 5l-7 7 7 7', home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', me: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6', help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17v.1', sound: 'M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12', mic: 'M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3', phone: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z', chat: 'M4 5h16v11H9l-5 4z', check: 'M5 12l5 5 9-10', next: 'M9 5l7 7-7 7', card: 'M3 6h18v12H3zM3 10h18' };
+const ic = (k, s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[k]}"/></svg>`;
+const btn = (label, act, cls = '') => `<button class="btn ${cls}" data-act="${act}">${label}</button>`;
+const listen = (id, text) => `<button class="btn listen" data-listen="${id}" data-say="${text.replace(/"/g, '&quot;')}" aria-pressed="${S.listening === id}">${ic('sound', 20)}${S.listening === id ? 'Stop' : t('listen', 'Listen').replace('<small>', ' · ').replace('</small>', '')}</button>`;
+
+/* sample worker and schemes */
+const SCHEMES = [
+  { k: 'edu', name: 'Education help for children', state: 'on', word: 'Active now', who: 'For Sonu, class 7', amt: '₹5,000 a year', say: 'Education help for your son Sonu is active now. You can apply once a year with his school fee receipt and marks card. The money goes to your bank account.', docs: ['School bonafide letter', 'Last year’s marks card', 'Bank passbook'] },
+  { k: 'acc', name: 'Accident cover', state: 'on', word: 'Active now', who: 'For you, at any work site', amt: 'Up to ₹6,00,000', say: 'Accident cover is active now. If you are hurt at work, call the helpline the same day. A field worker will help your family file the claim.', docs: ['Hospital record or FIR', 'Your welfare card', 'Bank passbook'] },
+  { k: 'mat', name: 'Maternity help', state: 'run', word: 'Claim in progress', who: 'For Rekha Devi', amt: '₹30,000', say: 'The maternity claim for Rekha Devi is in progress. The board has checked the documents. Payment is expected within thirty days.', docs: ['Hospital discharge summary', 'Birth certificate', 'Bank passbook'] },
+  { k: 'mar', name: 'Marriage gift', state: 'wait', word: 'Unlocks 14 Mar 2027', who: 'After 1 year of membership', amt: '₹30,000', say: 'The marriage gift unlocks on fourteen March twenty twenty-seven, one year after you joined. You can apply for up to two daughters.', docs: ['Marriage certificate', 'Wedding invitation', 'Bank passbook'] },
+  { k: 'ren', name: 'Membership renewal', state: 'due', word: 'Renewal due 14 Mar 2027', who: 'Keeps every scheme active', amt: '₹12 a year', say: 'Your membership renewal is due on fourteen March twenty twenty-seven. If you do not renew, your schemes stop. Renewing costs twelve rupees a year.', docs: [] }
+];
+const SG = { on: G.full, run: G.half, wait: G.empty, due: G.alert };
+let cur = SCHEMES[0];
+
+const SCREENS = [['Start', 'lang', 'Choose language'], ['Start', 'login', 'Phone number'], ['Start', 'otp', 'Code from SMS'], ['Start', 'pin', 'Set a PIN'],
+  ['Schemes', 'home', 'My schemes'], ['Schemes', 'scheme', 'Scheme detail'], ['Schemes', 'apply', 'Apply for help'], ['Schemes', 'claims', 'Claim tracker'],
+  ['Me', 'me', 'My record'], ['Me', 'card', 'Welfare card'], ['Me', 'renew', 'Renew membership'], ['Me', 'family', 'Family and nominee'], ['Me', 'data', 'My data and consent'],
+  ['Help', 'help', 'Help'], ['Help', 'ask', 'Ask by voice'], ['Help', 'grievance', 'Raise a complaint']];
+
+function head(title, back, sub) { return `<div class="status"><span>9:41</span><span>4G ▮▮▮</span></div><div class="bar">${back ? `<button class="back" data-go="${back}" aria-label="Back">${ic('back')}</button>` : ''}<h2>${title}${sub ? `<small>${sub}</small>` : ''}</h2></div>`; }
+function tabs() {
+  const on = { home: 'home', scheme: 'home', apply: 'home', claims: 'home', me: 'me', card: 'me', renew: 'me', family: 'me', data: 'me', help: 'help', ask: 'help', grievance: 'help' }[S.screen];
+  return `<nav class="tabs" aria-label="Sections">${[['home', 'Home', 'home'], ['me', 'Me', 'me'], ['help', 'Help', 'help']].map(([k, l, i]) => `<button data-go="${k}" ${on === k ? 'aria-current="page"' : ''}>${ic(i)}<span>${l}${S.lang !== 'en' && L[S.lang] ? ' · ' + L[S.lang][k] : ''}</span></button>`).join('')}</nav>`;
+}
+const chip = (s) => `<span class="chip ${s.state}">${SG[s.state]}${s.word}</span>`;
+
+const V = {
+  lang() {
+    return head('Choose your language', '', 'You can change this any time') + `<div class="body">
+      <div class="langs">${LANGS.map(([k, n, e]) => `<button class="lang" data-lang="${k}" aria-pressed="${S.lang === k}"><b>${n}</b><span>${e}</span></button>`).join('')}</div>
+      <p class="note">The app reads every screen aloud in this language. Telugu and Hindi work without signal; others need signal the first time.</p>
+      ${btn('Continue', 'go:login', 'wide')}</div>`;
+  },
+  login() {
+    return head('Your phone number', 'lang', 'The one you gave when you registered') + `<div class="body">
+      <div class="cap"><span class="pre">+91</span><input id="ph" inputmode="numeric" maxlength="10" value="98765 43210" aria-label="Phone number"></div>
+      <p class="note">We send a 6-digit code by SMS. No one from the board will ever ask you for this code.</p>
+      ${listen('login', 'Type your phone number. We will send a six digit code by SMS. Never share this code with anyone.')}
+      <div class="grow"></div>${btn('Send code', 'go:otp', 'wide')}
+      <button class="btn ghost wide" data-go="help">I don’t have this phone any more</button></div>`;
+  },
+  otp() {
+    const d = S.otp.padEnd(6, ' ').split('');
+    return head('Code from SMS', 'login', 'Sent to 98••• ••210') + `<div class="body">
+      <div class="otp" role="img" aria-label="${S.otp.length} of 6 digits entered">${d.map((c, i) => `<i class="${i === S.otp.length ? 'f' : ''}">${c.trim()}</i>`).join('')}</div>
+      <p class="note" style="text-align:center">Code arrives in a few seconds · Resend in 0:24</p>
+      <div class="grow"></div>${pad('otp')}</div>`;
+  },
+  pin() {
+    return head('Set a 4-digit PIN', 'otp', 'Opens the app without SMS next time') + `<div class="body">
+      <div class="dots" role="img" aria-label="${S.pin.length} of 4 digits">${[0, 1, 2, 3].map((i) => `<i class="${i < S.pin.length ? 'f' : ''}"></i>`).join('')}</div>
+      <p class="note" style="text-align:center">Don’t use your birth year. After 5 wrong tries the app asks for an SMS code again.</p>
+      <div class="grow"></div>${pad('pin')}</div>`;
+  },
+  home() {
+    return head('Namaste, Sanjay', '', 'Welfare card TS-BOCW-2026-118560') + `<div class="body">
+      <div class="pane violet"><div class="row"><div class="grow"><div class="lab">Membership</div><div class="big">Active</div></div>${ic('check', 30)}</div>
+        <p class="sub">Until 14 Mar 2027 · 3 schemes you can use today</p></div>
+      <div class="row"><h3 class="h3 grow">${t('schemes', 'My schemes').replace('<small>', ' · <span class="note">').replace('</small>', '</span>')}</h3>${listen('home', 'You have five schemes. Education help and accident cover are active now. The maternity claim is in progress. The marriage gift unlocks in March. Renew your membership by fourteen March.')}</div>
+      <div class="list">${SCHEMES.map((s, i) => `<button class="item" data-scheme="${i}"><span class="grow"><span class="t">${s.name}</span><br><span class="m">${s.who}</span><br>${chip(s)}</span>${ic('next', 18)}</button>`).join('')}</div>
+      <p class="note"><span class="prov c">● In the cloud</span> · updated today 08:10</p></div>` + tabs();
+  },
+  scheme() {
+    const s = cur, act = s.k === 'ren' ? 'go:renew' : s.state === 'run' ? 'go:claims' : s.state === 'on' ? 'go:apply' : '';
+    return head(s.name, 'home') + `<div class="body">
+      <div class="pane"><div class="row"><span class="grow">${chip(s)}</span></div><div class="big">${s.amt}</div><p class="sub">${s.who}</p></div>
+      ${listen('sch-' + s.k, s.say)}
+      <p style="margin:0">${s.say}</p>
+      ${s.docs.length ? `<div><h3 class="h3">Keep these ready</h3><div class="list" style="margin-top:8px">${s.docs.map((d) => `<div class="item">${G.empty}<span class="grow">${d}</span></div>`).join('')}</div></div>` : ''}
+      ${act ? btn(s.k === 'ren' ? 'Renew now' : s.state === 'run' ? 'See claim progress' : 'Apply for this', act, 'wide') : '<p class="note">You will get an SMS the day it unlocks.</p>'}</div>` + tabs();
+  },
+  apply() {
+    const s = cur.state === 'on' ? cur : SCHEMES[0];
+    return head('Apply: ' + s.name, 'scheme') + `<div class="body">
+      <p class="note">Take a photo of each paper. A field worker checks them before they go to the board, so mistakes are fixed early.</p>
+      <div class="list">${s.docs.map((d, i) => `<button class="item" data-act="photo"><span>${i < S.claim ? G.full : G.empty}</span><span class="grow"><span class="t">${d}</span><br><span class="m">${i < S.claim ? 'Photo saved · <span class="prov n">● On this phone</span>' : 'Tap to take a photo'}</span></span></button>`).join('')}</div>
+      ${listen('apply', 'Take a photo of each paper in the list. A field worker checks them before they go to the board.')}
+      ${S.claim >= s.docs.length ? btn('Send for checking', 'submit', 'wide') : `<p class="note">${S.claim} of ${s.docs.length} papers added. You can stop and finish later; nothing is lost.</p>`}</div>` + tabs();
+  },
+  claims() {
+    const st = [['Applied', '2 Nov 2026 · with field worker Lakshmi R.', 'done'], ['Papers checked', '6 Nov 2026 · all papers clear', 'done'], ['Board review', 'Since 9 Nov · usually 2 to 3 weeks', 'now'], ['Payment to bank', 'S.B.I. Bihta ••4417', ''], ['Done', '', '']];
+    return head('Maternity help', 'home', 'Claim MAT-2026-00417') + `<div class="body">
+      <div class="pane"><div class="row">${G.half}<span class="grow">Claim in progress</span><span class="prov c">● In the cloud</span></div><div class="big">₹30,000</div><p class="sub">For Rekha Devi · expected by 9 Dec 2026</p></div>
+      ${listen('claim', 'Your maternity claim was applied on two November. Papers were checked on six November. It is now with the board. Payment usually comes in two to three weeks.')}
+      <div class="steps">${st.map(([a, b, c]) => `<div class="st ${c}"><span class="d"></span><div><div>${a}${c === 'now' ? ' · now' : c === 'done' ? ' · done' : ''}</div><div class="m">${b}</div></div></div>`).join('')}</div>
+      <button class="btn ghost wide" data-go="grievance">It’s taking too long</button></div>` + tabs();
+  },
+  me() {
+    return head('My record', '', 'What the board has about you') + `<div class="body">
+      ${listen('me', 'This is what the board has about you. Check your name, bank and nominee. If anything is wrong, ask your field worker to correct it.')}
+      <div class="list">${[['Name', 'Sanjay Paswan'], ['Aadhaar', 'Ends in 4417'], ['Work', 'Mason · Gachibowli tower site'], ['Bank', 'S.B.I. Bihta ••4417'], ['Home district', 'Nalanda, Bihar'], ['Registered', '14 Mar 2026 · TS-BOCW-2026-118560']].map(([a, b]) => `<div class="item"><span class="grow"><span class="m">${a}</span><br><span class="t">${b}</span></span></div>`).join('')}</div>
+      <div class="list">${[['card', 'Welfare card', 'Show at the site or the labour office'], ['renew', 'Renew membership', 'Due 14 Mar 2027'], ['family', 'Family and nominee', S.nominee + ' is your nominee'], ['data', 'My data and consent', 'See who looked at your record']].map(([g, a, b]) => `<button class="item" data-go="${g}"><span class="grow"><span class="t">${a}</span><br><span class="m">${b}</span></span>${ic('next', 18)}</button>`).join('')}</div>
+      <p class="note">Something wrong? Your field worker corrects it with a signed change. You can see each change below in My data.</p></div>` + tabs();
+  },
+  card() {
+    return head('Welfare card', 'me') + `<div class="body">
+      <div class="card"><div class="row"><div class="grow"><div class="lab">Telangana building and construction workers</div><div style="font-size:22px;font-weight:600">Sanjay Paswan</div></div>${ic('card', 28)}</div>
+        <div class="row"><svg width="96" height="96" viewBox="0 0 7 7" shape-rendering="crispEdges" style="background:#fff;border-radius:8px;padding:6px" role="img" aria-label="QR code to check this card"><path fill="#2C2C2C" fill-rule="evenodd" d="M0 0h3v3H0zM4 0h3v3H4zM0 4h3v3H0zM1 1v1h1V1zM5 1v1h1V1zM1 5v1h1V5zM4 4h1v1H4zM6 4h1v1H6zM5 5h1v1H5zM4 6h1v1H4zM6 6h1v1H6zM3 3h1v1H3z"/></svg>
+        <div class="grow" style="font-size:14px"><div class="lab">Card number</div>TS-BOCW-2026-118560<div class="lab" style="margin-top:6px">Valid until</div>14 Mar 2027</div></div></div>
+      <p class="note">Works with no signal. An inspector scans the code to check the card is real; it shows no Aadhaar or bank details.</p>
+      ${btn('Save card as a picture', 'save', 'wide')}</div>` + tabs();
+  },
+  renew() {
+    return head('Renew membership', 'me') + `<div class="body">
+      <div class="pane"><div class="lab">Now active until</div><div class="big">${S.renewed ? '14 Mar 2032' : '14 Mar 2027'}</div><p class="sub">${S.renewed ? `${G.full} Renewed for 5 years · receipt sent by SMS` : `${G.alert} Renewal due in 95 days`}</p></div>
+      ${listen('renew', 'Renew for one year for twelve rupees or five years for sixty rupees. You also need a certificate that you worked ninety days in the last year. Your field worker can give it.')}
+      ${S.renewed ? '' : `<div class="list"><div class="item">${G.full}<span class="grow"><span class="t">90 days of work certificate</span><br><span class="m">From Gachibowli tower site · <span class="prov c">● In the cloud</span></span></span></div></div>
+      <div class="row">${btn('1 year · ₹12', 'renew', 'ghost grow')}${btn('5 years · ₹60', 'renew', 'grow')}</div>
+      <p class="note">Pay by UPI here, or in cash to your field worker who gives a printed receipt.</p>`}</div>` + tabs();
+  },
+  family() {
+    const fam = [['Rekha Devi', 'Wife, 28'], ['Sonu', 'Son, 12 · student'], ['Monu', 'Son, 8 · student']];
+    return head('Family and nominee', 'me') + `<div class="body">
+      ${listen('family', 'Your nominee is ' + S.nominee + '. The nominee gets the money if something happens to you. Form 27 asks for your wife or husband first.')}
+      <div class="list">${fam.map(([n, r]) => `<button class="item" data-nominee="${n}"><span>${S.nominee === n ? G.full : G.empty}</span><span class="grow"><span class="t">${n}</span><br><span class="m">${r}</span></span>${S.nominee === n ? '<span class="chip on">Nominee</span>' : ''}</button>`).join('')}</div>
+      <p class="note">To make someone else the nominee, tap their name. The change is checked by your field worker before the board updates it.</p>
+      <button class="btn ghost wide" data-go="help">Add a family member</button></div>` + tabs();
+  },
+  data() {
+    const log = [['Lakshmi R., field worker', 'Viewed your record · 2 Nov 2026'], ['Board officer, Hyderabad', 'Checked maternity papers · 6 Nov 2026'], ['Lakshmi R., field worker', 'Corrected bank branch, signed · 2 Nov 2026']];
+    return head('My data and consent', 'me') + `<div class="body">
+      <div><h3 class="h3">Who looked at your record</h3><div class="list" style="margin-top:8px">${log.map(([a, b]) => `<div class="item"><span class="grow"><span class="t">${a}</span><br><span class="m">${b}</span></span></div>`).join('')}</div></div>
+      <div class="list"><div class="item">${G.full}<span class="grow"><span class="t">Benefit tracking</span><br><span class="m">Needed for the schemes · given 14 Mar 2026</span></span></div>
+        <button class="item" data-act="research" aria-pressed="${S.research}">${S.research ? G.full : G.empty}<span class="grow"><span class="t">Anonymous research</span><br><span class="m">Optional · ${S.research ? 'given · tap to withdraw' : 'not given · nothing changes'}</span></span></button></div>
+      ${listen('data', 'Here you can see everyone who looked at your record. You can stop the anonymous research at any time. You can also ask to delete your data.')}
+      <button class="btn ghost wide" data-act="erase" style="color:var(--danger)">Ask to delete my data</button></div>` + tabs();
+  },
+  help() {
+    return head('Help', '', 'Real people, in your language') + `<div class="body">
+      <button class="item" data-go="ask" style="background:var(--violet);color:#fff">${ic('mic', 26)}<span class="grow"><span class="t">Ask a question by voice</span><br><span class="m" style="color:rgba(255,255,255,.8)">Speak in your language, hear the answer</span></span></button>
+      <div class="list">
+        <a class="item" href="tel:+910000000000" style="color:inherit;text-decoration:none">${ic('phone')}<span class="grow"><span class="t">Call the NGO helpline</span><br><span class="m">1800 000 0000 · 8 am to 8 pm, every day</span></span></a>
+        <a class="item" href="https://wa.me/910000000000" style="color:inherit;text-decoration:none">${ic('chat')}<span class="grow"><span class="t">WhatsApp the NGO</span><br><span class="m">+91 00000 00000 · voice notes are fine</span></span></a>
+        <div class="item">${ic('me')}<span class="grow"><span class="t">Your field worker</span><br><span class="m">Lakshmi R. · at Gachibowli site on weekdays</span></span></div>
+        <button class="item" data-go="grievance">${G.alert}<span class="grow"><span class="t">Raise a complaint</span><br><span class="m">Goes to the grievance officer, answered in 15 days</span></span></button></div>
+      ${listen('help', 'Call the helpline or send a WhatsApp voice note. You can also ask a question by voice, or raise a complaint with the grievance officer.')}
+      <p class="note">Sample numbers shown. The NGO and the board never charge you for help.</p></div>` + tabs();
+  },
+  ask() {
+    const done = S.rec === 'done', rec = S.rec === 'rec';
+    return head('Ask by voice', 'help') + `<div class="body">
+      <p class="note" style="text-align:center">${rec ? 'Listening… tap again when you finish' : 'Tap and speak in ' + LANGS.find((l) => l[0] === S.lang)[2]}</p>
+      <button class="mic ${rec ? 'rec' : ''}" data-act="rec" aria-pressed="${rec}" aria-label="${rec ? 'Stop' : 'Start speaking'}">${ic('mic', 44)}</button>
+      ${done ? `<div class="pane"><div class="lab">You asked</div><div lang="hi">मेरे बेटे की स्कूल फीस के लिए पैसा कब मिलेगा?</div><div class="sub">When will I get money for my son’s school fees?</div></div>
+      <div class="pane"><div class="lab">Answer · from your record</div><p style="margin:0">Education help for Sonu is active. Apply with his school letter and marks card; payment usually comes in 3 to 4 weeks after the board checks it.</p>
+        <div class="row">${listen('ans', 'Education help for Sonu is active. Apply with his school letter and marks card. Payment usually comes three to four weeks after the board checks it.')}<button class="btn ghost" data-scheme="0">Open scheme</button></div></div>
+      <p class="note">Answers come only from your record and the scheme rules. If it’s unsure, it says so and offers to call the NGO.</p>` : ''}</div>` + tabs();
+  },
+  grievance() {
+    return head('Raise a complaint', 'help') + `<div class="body">
+      <div class="list">${['Claim is taking too long', 'Someone asked me for money', 'My details are wrong', 'Something else'].map((x, i) => `<button class="item" data-act="griev">${G.empty}<span class="grow">${x}</span></button>`).join('')}</div>
+      <p class="note">You can also record a voice note instead of choosing. The grievance officer answers within 15 days and you get the reply by SMS and in this app.</p>
+      ${listen('griev', 'Choose what went wrong. The grievance officer answers within fifteen days. If someone asked you for money, tell us. The schemes are free.')}</div>` + tabs();
+  }
+};
+function pad(kind) { return `<div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '', 0, '⌫'].map((n) => n === '' ? '<span></span>' : `<button data-key="${n}" data-pad="${kind}" aria-label="${n === '⌫' ? 'Delete' : n}">${n}</button>`).join('')}</div>`; }
+
+function speak(id, text) {
+  try { speechSynthesis.cancel(); } catch (e) {}
+  if (S.listening === id) { S.listening = ''; return render(); }
+  S.listening = id; render();
+  try {
+    const u = new SpeechSynthesisUtterance(text); u.lang = 'en-IN'; u.rate = .95;
+    u.onend = u.onerror = () => { if (S.listening === id) { S.listening = ''; render(); } };
+    speechSynthesis.speak(u);
+  } catch (e) { S.listening = ''; S.toast = 'Sound is not available here; the app plays it in your language'; render(); }
+}
+function confirmSheet(text, go) { S.sheet = { text, go }; render(); phone.querySelector('.sheet .ghost').focus(); }
+function render() {
+  phone.innerHTML = V[S.screen]() + (S.toast ? `<div class="toast" role="status">${G.full}<span>${S.toast}</span></div>` : '') +
+    `<div class="scrim ${S.sheet ? 'open' : ''}" data-act="sheet-no"></div><div class="sheet ${S.sheet ? 'open' : ''}" role="alertdialog" aria-modal="true" aria-hidden="${!S.sheet}"><p>${S.sheet ? S.sheet.text : ''}</p><button class="btn wide" data-act="sheet-yes">That’s ok</button><button class="btn ghost wide" data-act="sheet-no">Take me back</button></div>`;
+  document.querySelectorAll('#index button').forEach((b) => b.setAttribute('aria-current', String(b.dataset.go === S.screen)));
+}
+function go(s) { try { speechSynthesis.cancel(); } catch (e) {} S.screen = s; S.listening = ''; S.toast = ''; S.sheet = null; if (s === 'otp') S.otp = ''; if (s === 'pin') S.pin = ''; if (s === 'ask') S.rec = ''; render(); const b = phone.querySelector('.body'); if (b) b.scrollTop = 0; }
+function flash(msg) { S.toast = msg; render(); clearTimeout(flash.t); flash.t = setTimeout(() => { S.toast = ''; render(); }, 2600); }
+
+phone.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-go],[data-act],[data-lang],[data-scheme],[data-listen],[data-key],[data-nominee]'); if (!el) return;
+  if (el.dataset.go) return go(el.dataset.go);
+  if (el.dataset.lang) { S.lang = el.dataset.lang; return render(); }
+  if (el.dataset.scheme) { cur = SCHEMES[+el.dataset.scheme]; return go('scheme'); }
+  if (el.dataset.listen) return speak(el.dataset.listen, el.dataset.say);
+  if (el.dataset.nominee) { const n = el.dataset.nominee; if (n === S.nominee) return; return confirmSheet(`Make ${n} your nominee? Your field worker checks it before the board updates it.`, () => { S.nominee = n; flash('Nominee change sent for checking · ● On this phone'); }); }
+  if (el.dataset.key != null) {
+    const k = el.dataset.key, f = el.dataset.pad;
+    if (k === '⌫') S[f] = S[f].slice(0, -1); else S[f] += k;
+    if (f === 'otp' && S.otp.length === 6) return setTimeout(() => go('pin'), 250), render();
+    if (f === 'pin' && S.pin.length === 4) { render(); return setTimeout(() => { go('home'); flash('PIN saved on this phone'); }, 250); }
+    return render();
+  }
+  const a = el.dataset.act;
+  if (a.startsWith('go:')) return go(a.slice(3));
+  if (a === 'sheet-no') { S.sheet = null; return render(); }
+  if (a === 'sheet-yes') { const f = S.sheet && S.sheet.go; S.sheet = null; render(); return f && f(); }
+  if (a === 'submit') return confirmSheet('Send these papers to your field worker for checking?', () => { S.claim = 0; go('claims'); flash('Sent · it uploads by itself when there is signal'); });
+  if (a === 'renew') return confirmSheet('Pay the renewal fee by UPI now?', () => { S.renewed = true; flash('Renewed · receipt sent by SMS'); });
+  if (a === 'save') return flash('Card saved to your photos');
+  if (a === 'research') { S.research = !S.research; return flash(S.research ? 'Research consent given' : 'Research consent withdrawn · nothing else changes'); }
+  if (a === 'erase') return confirmSheet('Ask to delete your data? You will stop getting all scheme benefits. A grievance officer calls you first to confirm.', () => flash('Request sent · the officer will call within 7 days'));
+  if (a === 'griev') return flash('Complaint GRV-2026-0093 raised · reply within 15 days');
+  if (a === 'photo') { S.claim = Math.min(cur.docs.length || 3, S.claim + 1); return flash('Photo saved on this phone'); }
+  if (a === 'rec') { S.rec = S.rec === 'rec' ? 'done' : 'rec'; return render(); }
+});
+phone.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.sheet) { S.sheet = null; render(); } });
+
+const idx = document.getElementById('index'); let grp = '';
+idx.innerHTML = SCREENS.map(([g, k, l], i) => { const h = g !== grp ? `<li class="grp">${g}</li>` : ''; grp = g; return `${h}<li><button data-go="${k}"><span>${i + 1}</span>${l}</button></li>`; }).join('');
+idx.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { if (b.dataset.go === 'scheme') cur = SCHEMES[0]; go(b.dataset.go); } });
+render();
+}
+</script>
+</body>
+</html>
