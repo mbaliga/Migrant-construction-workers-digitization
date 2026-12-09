@@ -150,24 +150,27 @@ class SyncPullService(
         const val MAX_LIMIT = 500
         val ENTITIES = listOf("worker", "dependant", "nominee", "enrollment", "claim", "scheme", "scheme_rule", "site")
         private val PII_ENTITIES = setOf("worker", "dependant", "nominee")
-        private val JSON_COLUMNS = setOf("names_i18n", "conditions")
+        private val JSON_COLUMNS = setOf("names_i18n", "conditions", "geofence")
 
         // Column lists are the PII-minimised contract of the tech app. Deliberately absent: social_category, the Aadhaar reference and number,
-        // date of birth, addresses, ration card, bank data, father/husband, guardian, nominee phone and bank, the geofence.
+        // date of birth, addresses, ration card, bank data, father/husband, guardian, nominee phone and bank. `record_source` says who wrote the
+        // current state (admin_direct / admin_override = "edited by office"). Sites carry their geofence as a GeoJSON Polygon (WGS84) so the app
+        // can show "inside the site" before a check-in; the server still decides with PostGIS.
         private val SPECS = mapOf(
             "worker" to Spec("worker w", "w", """w.id, w.region_id, w.status, w.version, w.deleted_at, w.updated_at, w.full_name_enc, w.phone_enc, w.aadhaar_last4, w.gender, w.birth_year,
-                w.age_declared, w.trade, w.present_district, w.current_site_id, w.employer_name, w.is_migrant, w.preferred_language"""),
-            "dependant" to Spec("dependant d", "d", "d.id, d.worker_id, d.version, d.deleted_at, d.updated_at, d.full_name_enc, d.relation, d.age_at_capture, d.captured_on, d.gender, d.is_student, d.school_class"),
-            "nominee" to Spec("nominee n", "n", "n.id, n.worker_id, n.version, n.deleted_at, n.updated_at, n.full_name_enc, n.dependant_id, n.relation, n.age, n.share_percent, n.is_minor"),
+                w.age_declared, w.trade, w.present_district, w.current_site_id, w.employer_name, w.is_migrant, w.preferred_language, w.record_source"""),
+            "dependant" to Spec("dependant d", "d", "d.id, d.worker_id, d.version, d.deleted_at, d.updated_at, d.full_name_enc, d.relation, d.age_at_capture, d.captured_on, d.gender, d.is_student, d.school_class, d.record_source"),
+            "nominee" to Spec("nominee n", "n", "n.id, n.worker_id, n.version, n.deleted_at, n.updated_at, n.full_name_enc, n.dependant_id, n.relation, n.age, n.share_percent, n.is_minor, n.record_source"),
             "enrollment" to Spec("enrollment e", "e", """e.id, e.worker_id, e.version, e.deleted_at, e.updated_at, e.board, e.form_code, e.application_no, e.registration_no, e.acknowledgement_no,
-                e.membership_term, e.registration_fee_inr, e.membership_fee_inr, e.fee_paid_on, e.declared_on, e.enrolled_on, e.valid_until, e.renewal_due_on, e.status"""),
+                e.membership_term, e.registration_fee_inr, e.membership_fee_inr, e.fee_paid_on, e.declared_on, e.enrolled_on, e.valid_until, e.renewal_due_on, e.status,
+                e.record_source"""),
             "claim" to Spec("claim c JOIN scheme s ON s.id = c.scheme_id", "c", """c.id, c.worker_id, c.version, c.deleted_at, c.updated_at, c.scheme_id, s.code AS scheme_code, c.claimant_type,
                 c.claimant_id, c.filed_on, c.status, c.amount_inr, c.board_ref_no, c.last_followup_at"""),
             "scheme" to Spec("scheme s", "s", """s.id, s.version, s.deleted_at, s.updated_at, s.code, s.name_en, s.names_i18n::text AS names_i18n, s.board, s.state, s.benefit_type, s.amount_inr,
                 s.amount_verified, s.needs_verification, s.description_en"""),
             "scheme_rule" to Spec("scheme_rule r", "r", """r.id, r.version, r.deleted_at, r.updated_at, r.scheme_id, r.waiting_days, r.min_age, r.max_age, r.applies_to,
                 r.conditions::text AS conditions, r.effective_from, r.effective_to"""),
-            "site" to Spec("site s", "s", "s.id, s.region_id, s.version, s.deleted_at, s.updated_at, s.name, s.site_type"),
+            "site" to Spec("site s", "s", "s.id, s.region_id, s.version, s.deleted_at, s.updated_at, s.name, s.site_type, ST_AsGeoJSON(s.geofence::geometry, 6) AS geofence"),
         )
     }
 }

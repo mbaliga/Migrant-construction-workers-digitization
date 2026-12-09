@@ -39,6 +39,24 @@ data class AppProperties(
         val inviteLinkBase: String = "https://ankita.support/join",
         /** The nightly purge deletes expired codes, challenges, OTPs, refresh tokens and unaccepted invites this long after expiry. */
         val purgeGraceHours: Long = 24,
+        /** Admin sign-in through the NGO's identity provider (OIDC). Blank issuer = not configured (the stub answers 501). */
+        val oidc: Oidc = Oidc(),
+    )
+
+    data class Oidc(
+        /** Exact `iss` of the IdP, e.g. https://login.example.org/realms/ngo. */
+        val issuer: String = "",
+        /** JWKS URL of the IdP (from its discovery document). Required when [issuer] is set. */
+        val jwksUri: String = "",
+        /** Accepted `aud` values: the client id(s) of the Field app / admin console. */
+        val audiences: List<String> = emptyList(),
+        /** Token signature algorithms accepted. */
+        val algorithms: List<String> = listOf("RS256", "ES256", "PS256"),
+        /** The id_token must carry the nonce the app sent (the app passes it to /v1/auth/admin/oidc). */
+        val requireNonce: Boolean = true,
+        val clockSkewSeconds: Long = 60,
+        /** JWKS cache: keys are re-fetched after this long, or at once (rate limited) when a token names an unknown key id. */
+        val jwksCacheMinutes: Long = 15,
     )
 
     /** Admin "view as tech" sessions. The session lives as long as its single token (no refresh); capped at 10 minutes. */

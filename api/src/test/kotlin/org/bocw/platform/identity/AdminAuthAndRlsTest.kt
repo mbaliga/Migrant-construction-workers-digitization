@@ -31,8 +31,8 @@ class FakeOidcConfig {
     @Bean
     @Primary
     fun fakeOidc(): OidcTokenVerifier = object : OidcTokenVerifier {
-        override fun verify(idToken: String): OidcIdentity =
-            if (idToken.startsWith("valid:")) OidcIdentity(subject = "sub-" + idToken.removePrefix("valid:"), email = "state@demo.bocw.example")
+        override fun verify(idToken: String, nonce: String?): OidcIdentity =
+            if (idToken.startsWith("valid:")) OidcIdentity(subject = "sub-" + idToken.removePrefix("valid:"), email = "state@demo.bocw.example", emailVerified = true)
             else throw InvalidTokenException("bad")
     }
 }

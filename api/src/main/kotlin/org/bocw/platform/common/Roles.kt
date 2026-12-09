@@ -25,6 +25,8 @@ object Perms {
     const val RUN_ANALYTICS = "run_analytics"
     const val EXPORT_DATA = "export_data"
     const val EMULATE_TECH = "emulate_tech"
+    /** Add or override worker data from the office (plan §6.3): super_admin and state_admin by default, a district coordinator only via admin_user.perms. */
+    const val OVERRIDE_WORKER = "override_worker"
 }
 
 /** The real admin behind an emulation ("view as tech") token: JWT claim `act` (RFC 8693 actor). */

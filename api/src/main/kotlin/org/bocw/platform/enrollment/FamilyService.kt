@@ -11,6 +11,8 @@ import org.bocw.platform.common.AuthenticatedPrincipal
 import org.bocw.platform.common.ConflictException
 import org.bocw.platform.common.CurrentActor
 import org.bocw.platform.common.NotFoundException
+import org.bocw.platform.common.RecordSource
+import org.bocw.platform.common.WorkerWrites
 import org.bocw.platform.common.RlsTransactions
 import org.bocw.platform.common.Role
 import org.bocw.platform.crypto.CryptoException
@@ -34,8 +36,6 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.stereotype.Service
 
-private val WRITERS = arrayOf(Role.FIELD_TECH, Role.SUPER_ADMIN)
-private val NOMINEE_WRITERS = arrayOf(Role.FIELD_TECH, Role.SUPER_ADMIN, Role.WORKER)
 
 /** Dependants (item 5) and nominees (item 6) of a worker, encrypted under the WORKER's data key so one crypto-shred erases the family. */
 @Service
@@ -132,37 +132,39 @@ class FamilyService(
         return if (issues.hasErrors()) null else DepInput(name, relation, age, capturedOn, dob, gender, req.isStudent ?: existing?.isStudent, req.schoolClass ?: existing?.schoolClass, req.disability ?: existing?.disability)
     }
 
-    fun createDependant(workerId: UUID, req: DependantRequest): DependantResponse {
-        val actor = CurrentActor.require(*WRITERS)
+    /** [clientId]: the id chosen offline (sync push create); a server UUIDv7 otherwise. */
+    fun createDependant(workerId: UUID, req: DependantRequest, clientId: UUID? = null): DependantResponse {
+        val actor = WorkerWrites.require()
         val issues = mutableListOf<ValidationIssue>()
         val input = validateDependant(req, null, null, null, issues)
         if (input == null) throw validationFailed(issues)
-        val id = UUID.fromString(org.bocw.shared.id.Uuid7.generate())
+        val id = clientId ?: UUID.fromString(org.bocw.shared.id.Uuid7.generate())
         tx.runAsCurrent {
             requireWorker(workerId)
-            insertDependant(actor, id, workerId, input)
+            insertDependant(actor, id, workerId, input, RecordSource.of(actor, creating = true))
             events.eligibilityRecompute(workerId, "dependant.created")
         }
         audit.record("dependant.create", "dependant", id, detail = mapOf("worker_id" to workerId.toString()))
         return DependantResponse(readDependant(actor, workerId, id), issues.filter { it.severity == Severity.WARNING }.map { IssueDto.of(it) })
     }
 
-    private fun insertDependant(actor: AuthenticatedPrincipal, id: UUID, workerId: UUID, d: DepInput) {
+    private fun insertDependant(actor: AuthenticatedPrincipal, id: UUID, workerId: UUID, d: DepInput, source: String) {
         val rc = columns.forRow("dependant", id, workerId)
         named.update(
-            """INSERT INTO dependant (id, worker_id, full_name_enc, relation, age_at_capture, captured_on, dob_enc, gender, is_student, school_class, disability, created_by)
-               VALUES (:id, :w, :name, :rel, :age, :cap, :dob, :gender, :student, :class, :dis, :by)""",
+            """INSERT INTO dependant (id, worker_id, full_name_enc, relation, age_at_capture, captured_on, dob_enc, gender, is_student, school_class, disability, created_by, record_source)
+               VALUES (:id, :w, :name, :rel, :age, :cap, :dob, :gender, :student, :class, :dis, :by, :src)""",
             MapSqlParameterSource().addValue("id", id).addValue("w", workerId).addValue("name", rc.enc("full_name_enc", d.name)).addValue("rel", d.relation)
                 .addValue("age", d.age).addValue("cap", java.sql.Date.valueOf(d.capturedOn)).addValue("dob", rc.enc("dob_enc", d.dob?.toString()))
-                .addValue("gender", d.gender).addValue("student", d.isStudent).addValue("class", d.schoolClass).addValue("dis", d.disability).addValue("by", actor.subject),
+                .addValue("gender", d.gender).addValue("student", d.isStudent).addValue("class", d.schoolClass).addValue("dis", d.disability).addValue("by", actor.subject).addValue("src", source),
         )
     }
 
     /** From the Form XXVII mapper, inside the worker-creation transaction. */
-    fun insertDependantDraft(actor: AuthenticatedPrincipal, workerId: UUID, d: DependantDraft) {
+    fun insertDependantDraft(actor: AuthenticatedPrincipal, workerId: UUID, d: DependantDraft, source: String) {
         insertDependant(
             actor, UUID.fromString(d.id), workerId,
             DepInput(d.fullName, d.relation, d.ageAtCapture, d.capturedOn.toJava(), d.dob?.toJava(), d.gender?.code, d.isStudent, d.schoolClass, d.disability),
+            source,
         )
     }
 
@@ -175,7 +177,7 @@ class FamilyService(
     }
 
     fun patchDependant(workerId: UUID, id: UUID, req: DependantRequest): DependantResponse {
-        val actor = CurrentActor.require(*WRITERS)
+        val actor = WorkerWrites.require()
         val version = req.version ?: throw PiiAccess.validation("version", "version.required")
         val issues = mutableListOf<ValidationIssue>()
         tx.runAsCurrent {
@@ -187,10 +189,11 @@ class FamilyService(
                 ?: throw validationFailed(issues)
             named.update(
                 """UPDATE dependant SET full_name_enc = :name, relation = :rel, age_at_capture = :age, captured_on = :cap, dob_enc = :dob, gender = :gender,
-                          is_student = :student, school_class = :class, disability = :dis, version = version + 1 WHERE id = :id""",
+                          is_student = :student, school_class = :class, disability = :dis, record_source = :src, version = version + 1 WHERE id = :id""",
                 MapSqlParameterSource().addValue("id", id).addValue("name", rc.enc("full_name_enc", input.name)).addValue("rel", input.relation).addValue("age", input.age)
                     .addValue("cap", java.sql.Date.valueOf(input.capturedOn)).addValue("dob", rc.enc("dob_enc", input.dob?.toString())).addValue("gender", input.gender)
-                    .addValue("student", input.isStudent).addValue("class", input.schoolClass).addValue("dis", input.disability),
+                    .addValue("student", input.isStudent).addValue("class", input.schoolClass).addValue("dis", input.disability)
+                    .addValue("src", RecordSource.of(actor, creating = false)),
             )
             events.eligibilityRecompute(workerId, "dependant.updated")
         }
@@ -199,7 +202,7 @@ class FamilyService(
     }
 
     fun deleteDependant(workerId: UUID, id: UUID, reason: String?) {
-        CurrentActor.require(*WRITERS)
+        WorkerWrites.require()
         val why = PiiAccess.requireReason(reason)
         tx.runAsCurrent {
             val n = named.update(
@@ -306,25 +309,25 @@ class FamilyService(
         return inputs.flatMapIndexed { i, n -> NomineeRules.spouseRule(deps, Relation.normalise(n.relation), "${prefixes[i]}.relation") }
     }
 
-    private fun insertNominee(actor: AuthenticatedPrincipal, id: UUID, workerId: UUID, n: NomInput, share: Percent2) {
+    private fun insertNominee(actor: AuthenticatedPrincipal, id: UUID, workerId: UUID, n: NomInput, share: Percent2, source: String) {
         val rc = columns.forRow("nominee", id, workerId)
         named.update(
             """INSERT INTO nominee (id, worker_id, dependant_id, full_name_enc, father_or_husband_enc, age, relation, phone_enc, share_percent, is_minor, guardian_name_enc,
-                      bank_account_enc, ifsc, created_by)
-               VALUES (:id, :w, :dep, :name, :father, :age, :rel, :phone, :share, :minor, :guardian, :bank, :ifsc, :by)""",
+                      bank_account_enc, ifsc, created_by, record_source)
+               VALUES (:id, :w, :dep, :name, :father, :age, :rel, :phone, :share, :minor, :guardian, :bank, :ifsc, :by, :src)""",
             MapSqlParameterSource().addValue("id", id).addValue("w", workerId).addValue("dep", n.dependantId).addValue("name", rc.enc("full_name_enc", n.name))
                 .addValue("father", rc.enc("father_or_husband_enc", n.father)).addValue("age", n.age).addValue("rel", n.relation).addValue("phone", rc.enc("phone_enc", n.phone))
                 .addValue("share", BigDecimal(share.toString())).addValue("minor", n.isMinor).addValue("guardian", rc.enc("guardian_name_enc", n.guardian))
-                .addValue("bank", rc.enc("bank_account_enc", n.bank)).addValue("ifsc", n.ifsc).addValue("by", actor.subject),
+                .addValue("bank", rc.enc("bank_account_enc", n.bank)).addValue("ifsc", n.ifsc).addValue("by", actor.subject).addValue("src", source),
         )
     }
 
     /** From the Form XXVII mapper, inside the worker-creation transaction. */
-    fun insertNomineeDraft(actor: AuthenticatedPrincipal, workerId: UUID, d: NomineeDraft) {
+    fun insertNomineeDraft(actor: AuthenticatedPrincipal, workerId: UUID, d: NomineeDraft, source: String) {
         insertNominee(
             actor, UUID.fromString(d.id), workerId,
             NomInput(d.dependantId?.let(UUID::fromString), d.fullName, d.fatherOrHusband, d.age, d.relation, d.phone, d.sharePercent, d.isMinor, d.guardianName, d.bankAccount, d.ifsc),
-            d.sharePercent,
+            d.sharePercent, source,
         )
     }
 
@@ -344,14 +347,14 @@ class FamilyService(
     }
 
     fun validateNominees(workerId: UUID, req: NomineesReplaceRequest): NomineeValidationResponse {
-        CurrentActor.require(*NOMINEE_WRITERS)
+        WorkerWrites.require(allowWorker = true)
         val issues = tx.runAsCurrent { requireWorker(workerId); evaluateList(workerId, req).second }
         return NomineeValidationResponse(!issues.hasErrors(), issues.filter { it.severity == Severity.ERROR }.map { IssueDto.of(it) }, issues.filter { it.severity == Severity.WARNING }.map { IssueDto.of(it) })
     }
 
     /** Replace-all: the commit point where shares must sum to 100. The old nominees are soft deleted (reason `replaced`) in the same transaction. */
     fun replaceNominees(workerId: UUID, req: NomineesReplaceRequest): NomineesResponse {
-        val actor = CurrentActor.require(*NOMINEE_WRITERS)
+        val actor = WorkerWrites.require(allowWorker = true)
         val level = PiiAccess.level(actor, null)
         val version = req.version ?: throw PiiAccess.validation("version", "version.required")
         val (views, warnings) = tx.runAsCurrent {
@@ -361,7 +364,8 @@ class FamilyService(
             val (inputs, issues, _) = evaluateList(workerId, req)
             if (issues.hasErrors()) throw validationFailed(issues)
             named.update("UPDATE nominee SET deleted_at = now(), deleted_reason = 'replaced', version = version + 1 WHERE worker_id = :w AND deleted_at IS NULL", mapOf("w" to workerId))
-            inputs.forEach { insertNominee(actor, UUID.fromString(org.bocw.shared.id.Uuid7.generate()), workerId, it, it.share!!) }
+            val source = RecordSource.of(actor, creating = false)
+            inputs.forEach { insertNominee(actor, UUID.fromString(org.bocw.shared.id.Uuid7.generate()), workerId, it, it.share!!, source) }
             events.eligibilityRecompute(workerId, "nominee.replaced")
             listNominees(workerId, level) to issues.filter { it.severity == Severity.WARNING }.map { IssueDto.of(it) }
         }
@@ -369,9 +373,10 @@ class FamilyService(
         return NomineesResponse(views, warnings, nomineeSetVersionFor(workerId))
     }
 
-    fun createNominee(workerId: UUID, req: NomineeRequest): NomineeResponse {
-        val actor = CurrentActor.require(*NOMINEE_WRITERS)
-        val id = UUID.fromString(org.bocw.shared.id.Uuid7.generate())
+    /** [clientId]: the id chosen offline (sync push create); a server UUIDv7 otherwise. */
+    fun createNominee(workerId: UUID, req: NomineeRequest, clientId: UUID? = null): NomineeResponse {
+        val actor = WorkerWrites.require(allowWorker = true)
+        val id = clientId ?: UUID.fromString(org.bocw.shared.id.Uuid7.generate())
         val warnings = tx.runAsCurrent {
             requireWorker(workerId)
             val issues = mutableListOf<ValidationIssue>()
@@ -382,7 +387,7 @@ class FamilyService(
             if (share != null && existing + share.hundredths > Percent2.FULL.hundredths) issues += error("nominee.share_percent", "nominee.shares_sum", "Nominee shares cannot add up to more than 100.")
             if (issues.hasErrors()) throw validationFailed(issues)
             issues += spouseWarnings(workerId, listOf(n), listOf("nominee"))
-            insertNominee(actor, id, workerId, n, share!!)
+            insertNominee(actor, id, workerId, n, share!!, RecordSource.of(actor, creating = true))
             events.eligibilityRecompute(workerId, "nominee.created")
             issues.filter { it.severity == Severity.WARNING }.map { IssueDto.of(it) }
         }
@@ -402,7 +407,7 @@ class FamilyService(
     )!!
 
     fun patchNominee(workerId: UUID, id: UUID, req: NomineeRequest): NomineeResponse {
-        val actor = CurrentActor.require(*NOMINEE_WRITERS)
+        val actor = WorkerWrites.require(allowWorker = true)
         val version = req.version ?: throw PiiAccess.validation("version", "version.required")
         val warnings = tx.runAsCurrent {
             val row = named.query("$nomSelect WHERE id = :id AND worker_id = :w AND deleted_at IS NULL FOR UPDATE", mapOf("id" to id, "w" to workerId)) { rs, _ -> nomRow(rs) }.firstOrNull()
@@ -424,11 +429,12 @@ class FamilyService(
             issues += spouseWarnings(workerId, listOf(n), listOf("nominee"))
             named.update(
                 """UPDATE nominee SET dependant_id = :dep, full_name_enc = :name, father_or_husband_enc = :father, age = :age, relation = :rel, phone_enc = :phone,
-                          share_percent = :share, is_minor = :minor, guardian_name_enc = :guardian, bank_account_enc = :bank, ifsc = :ifsc, version = version + 1 WHERE id = :id""",
+                          share_percent = :share, is_minor = :minor, guardian_name_enc = :guardian, bank_account_enc = :bank, ifsc = :ifsc, record_source = :src,
+                          version = version + 1 WHERE id = :id""",
                 MapSqlParameterSource().addValue("id", id).addValue("dep", n.dependantId).addValue("name", rc.enc("full_name_enc", n.name))
                     .addValue("father", rc.enc("father_or_husband_enc", n.father)).addValue("age", n.age).addValue("rel", n.relation).addValue("phone", rc.enc("phone_enc", n.phone))
                     .addValue("share", BigDecimal(n.share!!.toString())).addValue("minor", n.isMinor).addValue("guardian", rc.enc("guardian_name_enc", n.guardian))
-                    .addValue("bank", rc.enc("bank_account_enc", n.bank)).addValue("ifsc", n.ifsc),
+                    .addValue("bank", rc.enc("bank_account_enc", n.bank)).addValue("ifsc", n.ifsc).addValue("src", RecordSource.of(actor, creating = false)),
             )
             events.eligibilityRecompute(workerId, "nominee.updated")
             issues.filter { it.severity == Severity.WARNING }.map { IssueDto.of(it) }
@@ -439,7 +445,7 @@ class FamilyService(
     }
 
     fun deleteNominee(workerId: UUID, id: UUID, reason: String?) {
-        CurrentActor.require(*NOMINEE_WRITERS)
+        WorkerWrites.require(allowWorker = true)
         val why = PiiAccess.requireReason(reason)
         tx.runAsCurrent {
             val n = named.update(

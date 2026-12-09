@@ -135,28 +135,72 @@ class WorkerRepository(private val named: NamedParameterJdbcTemplate, private va
 
     // ---- list
 
-    class ListRow(val id: UUID, val regionId: UUID, val fullNameEnc: ByteArray, val presentDistrict: String?, val status: String, val trade: String?, val aadhaarLast4: String?, val version: Int, val createdAt: Instant)
+    class ListRow(
+        val id: UUID, val regionId: UUID, val fullNameEnc: ByteArray, val presentDistrict: String?, val status: String, val trade: String?, val aadhaarLast4: String?,
+        val version: Int, val createdAt: Instant, val currentSiteId: UUID?, val recordSource: String, val renewalDueOn: java.time.LocalDate?,
+    )
 
-    fun list(
-        status: String?, trade: String?, district: String?, regionId: UUID?, phoneBidx: ByteArray?, rationBidx: ByteArray?, nameBidx: ByteArray?,
-        limit: Int, offset: Int,
-    ): List<ListRow> {
-        val where = mutableListOf("deleted_at IS NULL")
+    /** Filters of the worker list; every one optional. Blind-index values are already derived. */
+    class ListFilter(
+        val status: String? = null, val trade: String? = null, val district: String? = null, val regionId: UUID? = null,
+        val phoneBidx: ByteArray? = null, val rationBidx: ByteArray? = null, val nameBidx: ByteArray? = null,
+        val siteId: UUID? = null, val enrolledBy: UUID? = null, val renewalDueBefore: java.time.LocalDate? = null,
+    )
+
+    /**
+     * One page under the caller's RLS. [sort] `created_at` (newest first) or `renewal_due_on` (soonest first; only workers with an approved
+     * enrollment). [after] is the keyset position (sort key, id) of the last row of the previous page; [offset] is the legacy alternative.
+     */
+    fun list(f: ListFilter, sort: String, after: Pair<String, UUID>?, limit: Int, offset: Int): List<ListRow> {
+        val where = mutableListOf("w.deleted_at IS NULL")
         val p = MapSqlParameterSource().addValue("limit", limit).addValue("offset", offset)
         fun add(cond: String, name: String, v: Any?) { if (v != null) { where += cond; p.addValue(name, v) } }
-        add("status = :status", "status", status)
-        add("trade = :trade", "trade", trade)
-        add("lower(present_district) = lower(:district)", "district", district)
-        add("region_id = :region", "region", regionId)
-        add("phone_bidx = :phone", "phone", phoneBidx)
-        add("ration_card_bidx = :ration", "ration", rationBidx)
-        add("name_bidx = :name", "name", nameBidx)
+        add("w.status = :status", "status", f.status)
+        add("w.trade = :trade", "trade", f.trade)
+        add("lower(w.present_district) = lower(:district)", "district", f.district)
+        add("w.region_id = :region", "region", f.regionId)
+        add("w.phone_bidx = :phone", "phone", f.phoneBidx)
+        add("w.ration_card_bidx = :ration", "ration", f.rationBidx)
+        add("w.name_bidx = :name", "name", f.nameBidx)
+        add("w.current_site_id = :site", "site", f.siteId)
+        add("(w.created_by = :tech OR EXISTS (SELECT 1 FROM enrollment ex WHERE ex.worker_id = w.id AND ex.created_by = :tech AND ex.deleted_at IS NULL))", "tech", f.enrolledBy)
+        add("r.renewal_due_on < :due", "due", f.renewalDueBefore?.let(java.sql.Date::valueOf))
+        val order = if (sort == "renewal_due_on") {
+            where += "r.renewal_due_on IS NOT NULL"
+            if (after != null) { where += "(r.renewal_due_on, w.id) > (:k_date, :k_id)"; p.addValue("k_date", java.sql.Date.valueOf(after.first)).addValue("k_id", after.second) }
+            "r.renewal_due_on ASC, w.id ASC"
+        } else {
+            if (after != null) { where += "(w.created_at, w.id) < (:k_ts, :k_id)"; p.addValue("k_ts", java.sql.Timestamp.from(Instant.parse(after.first))).addValue("k_id", after.second) }
+            "w.created_at DESC, w.id DESC"
+        }
         return named.query(
-            "SELECT id, region_id, full_name_enc, present_district, status, trade, aadhaar_last4, version, created_at FROM worker WHERE ${where.joinToString(" AND ")} " +
-                "ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset", p,
+            """SELECT w.id, w.region_id, w.full_name_enc, w.present_district, w.status, w.trade, w.aadhaar_last4, w.version, w.created_at, w.current_site_id,
+                      w.record_source, r.renewal_due_on
+                 FROM worker w
+                 LEFT JOIN LATERAL (SELECT min(e.renewal_due_on) AS renewal_due_on FROM enrollment e
+                                     WHERE e.worker_id = w.id AND e.status = 'approved' AND e.deleted_at IS NULL) r ON true
+                WHERE ${where.joinToString(" AND ")}
+                ORDER BY $order LIMIT :limit OFFSET :offset""", p,
         ) { rs, _ ->
             ListRow(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getBytes(3), rs.getString(4), rs.getString(5), rs.getString(6),
-                rs.getString(7)?.trim(), rs.getInt(8), rs.getTimestamp(9).toInstant())
+                rs.getString(7)?.trim(), rs.getInt(8), rs.getTimestamp(9).toInstant(), rs.getObject(10, UUID::class.java), rs.getString(11), rs.getDate(12)?.toLocalDate())
         }
+    }
+}
+
+/** Opaque keyset cursor of the worker list: base64url of `v1|<sort>|<key>|<id>`; a cursor of one sort order is refused by the other. */
+object ListCursor {
+    fun encode(sort: String, key: String, id: UUID): String =
+        java.util.Base64.getUrlEncoder().withoutPadding().encodeToString("v1|$sort|$key|$id".toByteArray())
+
+    fun decode(raw: String, sort: String): Pair<String, UUID> {
+        try {
+            val parts = String(java.util.Base64.getUrlDecoder().decode(raw)).split('|')
+            if (parts.size == 4 && parts[0] == "v1" && parts[1] == sort) {
+                if (sort == "renewal_due_on") java.time.LocalDate.parse(parts[2]) else Instant.parse(parts[2])
+                return parts[2] to UUID.fromString(parts[3])
+            }
+        } catch (e: RuntimeException) { /* falls through */ }
+        throw org.bocw.platform.common.BadRequestException("The cursor is not valid for this sort order; start again without `cursor`", "invalid_cursor")
     }
 }

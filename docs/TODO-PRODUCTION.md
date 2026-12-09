@@ -191,3 +191,12 @@ Consolidated list of everything that stands between this build and a real deploy
 - [ ] Crash handler is a local stub (last crash kept on the device, nothing sent); choose a privacy-reviewed crash reporter or keep none
 - [ ] Android lint has never run locally (no SDK in the build sandbox); first CI run may need small lint fixes or a baseline
 - [ ] Play Console setup (organisation account, both apps, first manual upload, service account, data safety, content rating, listing assets in en/te/hi, privacy policy at https://ankita.support/privacy) per docs/PLAY_RELEASE.md; production waits for backend deployment and the DPDP review
+
+## Admin overrides, offline creates, OIDC, dashboards (APPS_PLAN §6.3–6.4)
+- [ ] Choose and configure the NGO's OIDC provider (issuer, JWKS URL, client ids for the console and the Field app, PKCE, nonce); register admins' IdP subjects or verified emails; test key rotation against the real IdP
+- [ ] Override reasons are redacted in `record_override` on erasure, but the same reason text is also in `audit_log.reason`, which is hash-chained and not redacted; train staff to write reasons without personal data, or add a reason vocabulary / free-text scrubber
+- [ ] Dashboard `reason` is a query parameter (may end up in proxy access logs); move it to a header or drop it if staff put personal data in it
+- [ ] `/v1/me/tech-summary` runs ~10 counting queries per call; add indexes on (created_by, created_at) for worker/enrollment or cache per tech if the app polls it
+- [ ] Offline worker creates are accepted without consents (consents can follow in the same batch, as in REST); decide whether a pushed worker without enrollment consent should be flagged for follow-up
+- [ ] Site geofences are sent in full in the sync pull; simplify polygons (ST_SimplifyPreserveTopology) if large sites make the payload heavy
+- [ ] Grant `override_worker` to district coordinators only through a reviewed admin_user change (no UI yet); review the override history regularly

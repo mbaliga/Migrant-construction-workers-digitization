@@ -48,10 +48,16 @@ data class WorkerWriteResponse(
 data class WorkerListItem(
     val id: UUID, val regionId: UUID, val displayName: String, val presentDistrict: String?, val status: String,
     val trade: String?, val aadhaarLast4: String?, val version: Int, val createdAt: Instant,
+    val currentSiteId: UUID? = null,
+    @field:Schema(description = "Who wrote the current state: tech_capture, tech_typed, admin_direct, admin_override, self_service, import") val recordSource: String? = null,
+    @field:Schema(description = "Renewal due date of the approved enrollment, if any") val renewalDueOn: LocalDate? = null,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
-data class WorkerPage(val items: List<WorkerListItem>, val limit: Int, val offset: Int, val hasMore: Boolean)
+data class WorkerPage(
+    val items: List<WorkerListItem>, val limit: Int, val offset: Int, val hasMore: Boolean,
+    @field:Schema(description = "Opaque keyset cursor for the next page (send as `cursor`); null on the last page") val nextCursor: String? = null,
+)
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class SocialCategoryResponse(val workerId: UUID, val socialCategory: String?)

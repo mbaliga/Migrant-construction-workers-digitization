@@ -73,15 +73,26 @@ class WorkerController(private val workers: WorkerService, private val conflicts
     @GetMapping("/v1/workers")
     @Operation(
         summary = "List workers (paginated, no phone, no social category, Aadhaar last 4 only)",
-        description = "Items hold id, masked display name (initials), district, status, trade, Aadhaar last 4. Region scoping is enforced by row-level security. " +
-            "Exact-match lookups: `phone`, `ration_card`, `name` (blind indexes). `limit` 1-200 (default 50), `offset`; `has_more` tells whether another page exists. Every call is audit logged.",
+        description = "Items hold id, masked display name (initials), district, status, trade, Aadhaar last 4, current site, `record_source` and the renewal due date. " +
+            "Region scoping is enforced by row-level security. Exact-match lookups: `phone`, `ration_card`, `name` (blind indexes). Filters: `status`, `trade`, `district`, " +
+            "`region_id`, `site` (current site id), `enrolled_by` (field tech id: workers the tech registered or enrolled), `renewal_due_before` (YYYY-MM-DD, approved enrollments). " +
+            "`sort`: `created_at` (default, newest first) or `renewal_due_on` (soonest first; only workers with an approved enrollment). Pagination: `limit` 1-200 (default 50); " +
+            "follow `next_cursor` (send it as `cursor`, keyset, stable under inserts) while `has_more`; `offset` still works without a cursor. 400 `invalid_cursor`. Every call is audit logged.",
     )
     fun list(
         @RequestParam("status", required = false) status: String?, @RequestParam("trade", required = false) trade: String?,
         @RequestParam("district", required = false) district: String?, @RequestParam("region_id", required = false) regionId: UUID?,
         @RequestParam("phone", required = false) phone: String?, @RequestParam("ration_card", required = false) rationCard: String?, @RequestParam("name", required = false) name: String?,
+        @RequestParam("site", required = false) site: UUID?, @RequestParam("enrolled_by", required = false) enrolledBy: UUID?,
+        @RequestParam("renewal_due_before", required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE)
+        renewalDueBefore: java.time.LocalDate?,
+        @Parameter(schema = Schema(allowableValues = ["created_at", "renewal_due_on"])) @RequestParam("sort", defaultValue = "created_at") sort: String,
+        @RequestParam("cursor", required = false) cursor: String?,
         @RequestParam("limit", defaultValue = "50") limit: Int, @RequestParam("offset", defaultValue = "0") offset: Int,
-    ): WorkerPage = workers.list(status, trade, district, regionId, phone, rationCard, name, limit.coerceIn(1, 200), offset.coerceAtLeast(0))
+    ): WorkerPage = workers.list(
+        WorkerService.ListQuery(status, trade, district, regionId, phone, rationCard, name, site, enrolledBy, renewalDueBefore, sort, cursor?.takeIf { it.isNotBlank() },
+            limit.coerceIn(1, 200), offset.coerceAtLeast(0)),
+    )
 
     @GetMapping("/v1/workers/{id}")
     @Operation(summary = "Get a worker (audit logged)", description = PII_NOTE + " The social category and the full Aadhaar number are never part of this response.")

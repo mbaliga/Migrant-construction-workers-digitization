@@ -31,30 +31,37 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 
-/** Claims we need from a verified external (OIDC) id_token. */
-data class OidcIdentity(val subject: String, val email: String?)
+/**
+ * Claims we need from a verified external (OIDC) id_token. [email] is only used to link a first login to an admin_user row, and only
+ * when the IdP says it is verified ([emailVerified]).
+ */
+data class OidcIdentity(val subject: String, val email: String?, val emailVerified: Boolean = false)
 
 /** Verifies an id_token from the NGO's identity provider (Keycloak/Entra/Google Workspace...). */
 interface OidcTokenVerifier {
-    /** @throws InvalidTokenException when the token is not valid (signature, issuer, audience, expiry, nonce). */
-    fun verify(idToken: String): OidcIdentity
+    /**
+     * [nonce]: the nonce the app put in the authorization request (Authorization Code + PKCE on the phone); it must come back in the token.
+     * @throws InvalidTokenException when the token is not valid (signature, issuer, audience, expiry, nonce).
+     */
+    fun verify(idToken: String, nonce: String? = null): OidcIdentity
 }
 
-/**
- * Default: no external IdP configured. TODO(production): implement against the IdP's JWKS (issuer + audience + exp +
- * nonce checks) and map `sub`/email to admin_user.oidc_subject/email; see docs/TODO-PRODUCTION.md.
- */
+/** Default when `bocw.identity.oidc.issuer` is not configured: every OIDC login answers 501 `oidc_not_configured`. */
 class StubOidcTokenVerifier : OidcTokenVerifier {
-    override fun verify(idToken: String): OidcIdentity = throw OidcNotConfiguredException()
+    override fun verify(idToken: String, nonce: String?): OidcIdentity = throw OidcNotConfiguredException()
 }
 
 class OidcNotConfiguredException : ApiException(HttpStatus.NOT_IMPLEMENTED, "oidc_not_configured", "External identity provider is not configured")
 
 @Configuration
 class OidcConfig {
+    /** The real verifier (issuer JWKS, cached) when an issuer is configured; the stub otherwise. */
     @Bean
     @ConditionalOnMissingBean(OidcTokenVerifier::class)
-    fun oidcTokenVerifier(): OidcTokenVerifier = StubOidcTokenVerifier()
+    fun oidcTokenVerifier(props: AppProperties, clock: Clock): OidcTokenVerifier {
+        val cfg = props.identity.oidc
+        return if (cfg.issuer.isBlank()) StubOidcTokenVerifier() else NimbusOidcTokenVerifier.fromConfig(cfg, clock)
+    }
 }
 
 /** Issues our JWT for back-office users; the role, regions and permissions always come from admin_user. */
@@ -69,13 +76,15 @@ class AdminAuthService(
 ) {
     // admin_user is behind RLS: login lookups run under the system context
     fun loginByOidc(identity: OidcIdentity): AuthTokens {
+        // an unverified email never links an IdP account to an admin (anyone can put any address on a self-service IdP account)
+        val linkEmail = identity.email?.takeIf { identity.emailVerified }
         val id = rls.run(RlsContext.system()) { jdbc.query(
             """SELECT id FROM admin_user WHERE status = 'active' AND deleted_at IS NULL
                AND (oidc_subject = ? OR (oidc_subject IS NULL AND ?::text IS NOT NULL AND lower(email) = lower(?)))
                ORDER BY (oidc_subject IS NOT NULL) DESC LIMIT 1""",
-            { rs, _ -> rs.getObject(1, UUID::class.java) }, identity.subject, identity.email, identity.email,
+            { rs, _ -> rs.getObject(1, UUID::class.java) }, identity.subject, linkEmail, linkEmail,
         ).firstOrNull()?.also { id ->
-            if (identity.email != null) jdbc.update("UPDATE admin_user SET oidc_subject = ? WHERE id = ? AND oidc_subject IS NULL", identity.subject, id)
+            if (linkEmail != null) jdbc.update("UPDATE admin_user SET oidc_subject = ? WHERE id = ? AND oidc_subject IS NULL", identity.subject, id)
         } } ?: throw UnauthorizedException("Invalid credentials", "invalid_credentials")
         return issue(id, "oidc")
     }
@@ -170,12 +179,14 @@ class AdminAuthController(
     @PostMapping("/oidc")
     @Operation(
         summary = "Exchange an external OIDC id_token for our JWT",
-        description = "Structure only: answers 501 `oidc_not_configured` until an OidcTokenVerifier is wired to the IdP. " +
-            "The user must already exist in admin_user (matched by oidc_subject, or email on first login).",
+        description = "For admins signing in on the phone with Authorization Code + PKCE (AppAuth): send the IdP's `id_token` and the `nonce` the app put in the " +
+            "authorization request. The token is checked against the configured issuer's JWKS (signature, `iss`, `aud`, `azp`, `exp`/`iat`/`nbf` with 60 s skew, " +
+            "`nonce`). 501 `oidc_not_configured` while no issuer is configured; 401 `invalid_credentials` for any invalid token. Role, regions and permissions come from " +
+            "admin_user only (never from IdP claims): the user must exist there, matched by `oidc_subject`, or on first login by a VERIFIED email (then the subject is stored).",
     )
     fun oidcLogin(@Valid @RequestBody body: OidcLoginBody): AuthTokens {
         val identity = try {
-            oidc.verify(body.idToken)
+            oidc.verify(body.idToken, body.nonce?.takeIf { it.isNotBlank() })
         } catch (e: InvalidTokenException) {
             throw UnauthorizedException("Invalid credentials", "invalid_credentials")
         }

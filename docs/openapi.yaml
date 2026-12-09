@@ -13,6 +13,9 @@ servers:
 tags:
 - name: Admin
   description: Back-office operations that do not belong to one entity.
+- name: "Admin: workers"
+  description: "Office add / override of worker records (plan Â§6.3): reason required,\
+    \ provenance recorded, conflicts reviewed."
 - name: Analytics
   description: "De-identified semantic layer, AI query endpoint and audited exports.\
     \ Admin roles only (super_admin, state_admin, district_coordinator)."
@@ -52,6 +55,9 @@ tags:
 - name: Field tech devices
   description: "Device enrolment with a one-time admin-issued code, device revocation\
     \ and signature-based tech login."
+- name: Me
+  description: "The caller's own profile and summaries: what the app should show after\
+    \ login."
 - name: Sync
   description: "Offline sync for field techs: change feed and batch push of the offline\
     \ write queue."
@@ -217,6 +223,98 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/admin/workers/{id}/nominees:
+    put:
+      tags:
+      - "Admin: workers"
+      summary: Replace all nominees from the office (shares must add up to 100)
+      description: "Needs `override_worker` (super_admin and state_admin by default;\
+        \ a district coordinator only when granted in admin_user.perms) and the record\
+        \ inside the caller's regions. The body takes the same fields as the field-tech\
+        \ endpoint plus `reason` (10-500 characters, 422 `reason.required` / `reason.too_short`).\
+        \ Validation, dedupe and the consent rule are identical. The row gets `record_source`\
+        \ `admin_direct` (add) or `admin_override` (change), and an append-only `record_override`\
+        \ row (field names, versions, reason; never values) is written in the same\
+        \ transaction; its id is returned in `X-Record-Override`. `If-Match` (the\
+        \ version you edited) is REQUIRED: 428 `if_match_required` without it. A stale\
+        \ version answers 409 `version_conflict` with `conflict_id`: nothing is overwritten\
+        \ and the change waits in /v1/admin/conflicts like any offline edit (admin\
+        \ overrides never auto-win). The version is the nominee-set version."
+      operationId: replaceNominees_1
+      parameters:
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminNomineesReplaceRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/NomineesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - "Admin: workers"
+      summary: Add a nominee from the office
+      description: "Needs `override_worker` (super_admin and state_admin by default;\
+        \ a district coordinator only when granted in admin_user.perms) and the record\
+        \ inside the caller's regions. The body takes the same fields as the field-tech\
+        \ endpoint plus `reason` (10-500 characters, 422 `reason.required` / `reason.too_short`).\
+        \ Validation, dedupe and the consent rule are identical. The row gets `record_source`\
+        \ `admin_direct` (add) or `admin_override` (change), and an append-only `record_override`\
+        \ row (field names, versions, reason; never values) is written in the same\
+        \ transaction; its id is returned in `X-Record-Override`."
+      operationId: createNominee_1
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminNomineeRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/NomineeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/admin/scheme-rules/{id}:
     put:
       tags:
@@ -290,10 +388,17 @@ paths:
       summary: "List workers (paginated, no phone, no social category, Aadhaar last\
         \ 4 only)"
       description: "Items hold id, masked display name (initials), district, status,\
-        \ trade, Aadhaar last 4. Region scoping is enforced by row-level security.\
-        \ Exact-match lookups: `phone`, `ration_card`, `name` (blind indexes). `limit`\
-        \ 1-200 (default 50), `offset`; `has_more` tells whether another page exists.\
-        \ Every call is audit logged."
+        \ trade, Aadhaar last 4, current site, `record_source` and the renewal due\
+        \ date. Region scoping is enforced by row-level security. Exact-match lookups:\
+        \ `phone`, `ration_card`, `name` (blind indexes). Filters: `status`, `trade`,\
+        \ `district`, `region_id`, `site` (current site id), `enrolled_by` (field\
+        \ tech id: workers the tech registered or enrolled), `renewal_due_before`\
+        \ (YYYY-MM-DD, approved enrollments). `sort`: `created_at` (default, newest\
+        \ first) or `renewal_due_on` (soonest first; only workers with an approved\
+        \ enrollment). Pagination: `limit` 1-200 (default 50); follow `next_cursor`\
+        \ (send it as `cursor`, keyset, stable under inserts) while `has_more`; `offset`\
+        \ still works without a cursor. 400 `invalid_cursor`. Every call is audit\
+        \ logged."
       operationId: list
       parameters:
       - name: status
@@ -328,6 +433,37 @@ paths:
         schema:
           type: string
       - name: name
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: site
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: enrolled_by
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: renewal_due_before
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - created_at
+          - renewal_due_on
+      - name: cursor
         in: query
         required: false
         schema:
@@ -1402,9 +1538,14 @@ paths:
       tags:
       - "Auth: admin"
       summary: Exchange an external OIDC id_token for our JWT
-      description: "Structure only: answers 501 `oidc_not_configured` until an OidcTokenVerifier\
-        \ is wired to the IdP. The user must already exist in admin_user (matched\
-        \ by oidc_subject, or email on first login)."
+      description: "For admins signing in on the phone with Authorization Code + PKCE\
+        \ (AppAuth): send the IdP's `id_token` and the `nonce` the app put in the\
+        \ authorization request. The token is checked against the configured issuer's\
+        \ JWKS (signature, `iss`, `aud`, `azp`, `exp`/`iat`/`nbf` with 60 s skew,\
+        \ `nonce`). 501 `oidc_not_configured` while no issuer is configured; 401 `invalid_credentials`\
+        \ for any invalid token. Role, regions and permissions come from admin_user\
+        \ only (never from IdP claims): the user must exist there, matched by `oidc_subject`,\
+        \ or on first login by a VERIFIED email (then the subject is stored)."
       operationId: oidcLogin
       requestBody:
         content:
@@ -1443,6 +1584,49 @@ paths:
                 $ref: "#/components/schemas/AuthTokens"
         default:
           $ref: "#/components/responses/Error"
+  /v1/admin/workers:
+    post:
+      tags:
+      - "Admin: workers"
+      summary: Add a worker from the office
+      description: "Needs `override_worker` (super_admin and state_admin by default;\
+        \ a district coordinator only when granted in admin_user.perms) and the record\
+        \ inside the caller's regions. The body takes the same fields as the field-tech\
+        \ endpoint plus `reason` (10-500 characters, 422 `reason.required` / `reason.too_short`).\
+        \ Validation, dedupe and the consent rule are identical. The row gets `record_source`\
+        \ `admin_direct` (add) or `admin_override` (change), and an append-only `record_override`\
+        \ row (field names, versions, reason; never values) is written in the same\
+        \ transaction; its id is returned in `X-Record-Override`. `region_id` is required\
+        \ (422 `region_id.required`; 403 `region_not_permitted` outside the caller's\
+        \ regions). 409 `duplicate_phone` as for techs."
+      operationId: createWorker
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminWorkerFields"
+        required: true
+      responses:
+        "201":
+          description: Created
+          headers:
+            X-Record-Override:
+              description: id of the record_override row
+              style: simple
+              schema:
+                type: string
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WorkerWriteResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/admin/workers/{id}/erase:
     post:
       tags:
@@ -1473,6 +1657,90 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/EraseResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/admin/workers/{id}/enrollments:
+    post:
+      tags:
+      - "Admin: workers"
+      summary: Add an enrollment from the office
+      description: "Needs `override_worker` (super_admin and state_admin by default;\
+        \ a district coordinator only when granted in admin_user.perms) and the record\
+        \ inside the caller's regions. The body takes the same fields as the field-tech\
+        \ endpoint plus `reason` (10-500 characters, 422 `reason.required` / `reason.too_short`).\
+        \ Validation, dedupe and the consent rule are identical. The row gets `record_source`\
+        \ `admin_direct` (add) or `admin_override` (change), and an append-only `record_override`\
+        \ row (field names, versions, reason; never values) is written in the same\
+        \ transaction; its id is returned in `X-Record-Override`."
+      operationId: createEnrollment
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminEnrollmentCreateRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EnrollmentResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/admin/workers/{id}/dependants:
+    post:
+      tags:
+      - "Admin: workers"
+      summary: Add a dependant from the office
+      description: "Needs `override_worker` (super_admin and state_admin by default;\
+        \ a district coordinator only when granted in admin_user.perms) and the record\
+        \ inside the caller's regions. The body takes the same fields as the field-tech\
+        \ endpoint plus `reason` (10-500 characters, 422 `reason.required` / `reason.too_short`).\
+        \ Validation, dedupe and the consent rule are identical. The row gets `record_source`\
+        \ `admin_direct` (add) or `admin_override` (change), and an append-only `record_override`\
+        \ row (field names, versions, reason; never values) is written in the same\
+        \ transaction; its id is returned in `X-Record-Override`."
+      operationId: createDependant_1
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminDependantRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DependantResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -2500,6 +2768,172 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/admin/workers/{id}:
+    patch:
+      tags:
+      - "Admin: workers"
+      summary: Override worker fields from the office
+      description: "Needs `override_worker` (super_admin and state_admin by default;\
+        \ a district coordinator only when granted in admin_user.perms) and the record\
+        \ inside the caller's regions. The body takes the same fields as the field-tech\
+        \ endpoint plus `reason` (10-500 characters, 422 `reason.required` / `reason.too_short`).\
+        \ Validation, dedupe and the consent rule are identical. The row gets `record_source`\
+        \ `admin_direct` (add) or `admin_override` (change), and an append-only `record_override`\
+        \ row (field names, versions, reason; never values) is written in the same\
+        \ transaction; its id is returned in `X-Record-Override`. `If-Match` (the\
+        \ version you edited) is REQUIRED: 428 `if_match_required` without it. A stale\
+        \ version answers 409 `version_conflict` with `conflict_id`: nothing is overwritten\
+        \ and the change waits in /v1/admin/conflicts like any offline edit (admin\
+        \ overrides never auto-win)."
+      operationId: patchWorker
+      parameters:
+      - name: If-Match
+        in: header
+        description: "Version you edited, e.g. \"3\""
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminWorkerFields"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WorkerWriteResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/admin/workers/{id}/nominees/{nomineeId}:
+    patch:
+      tags:
+      - "Admin: workers"
+      summary: Override a nominee from the office
+      description: "Needs `override_worker` (super_admin and state_admin by default;\
+        \ a district coordinator only when granted in admin_user.perms) and the record\
+        \ inside the caller's regions. The body takes the same fields as the field-tech\
+        \ endpoint plus `reason` (10-500 characters, 422 `reason.required` / `reason.too_short`).\
+        \ Validation, dedupe and the consent rule are identical. The row gets `record_source`\
+        \ `admin_direct` (add) or `admin_override` (change), and an append-only `record_override`\
+        \ row (field names, versions, reason; never values) is written in the same\
+        \ transaction; its id is returned in `X-Record-Override`. `If-Match` (the\
+        \ version you edited) is REQUIRED: 428 `if_match_required` without it. A stale\
+        \ version answers 409 `version_conflict` with `conflict_id`: nothing is overwritten\
+        \ and the change waits in /v1/admin/conflicts like any offline edit (admin\
+        \ overrides never auto-win)."
+      operationId: patchNominee_1
+      parameters:
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: nomineeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminNomineeRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/NomineeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/admin/workers/{id}/dependants/{dependantId}:
+    patch:
+      tags:
+      - "Admin: workers"
+      summary: Override a dependant from the office
+      description: "Needs `override_worker` (super_admin and state_admin by default;\
+        \ a district coordinator only when granted in admin_user.perms) and the record\
+        \ inside the caller's regions. The body takes the same fields as the field-tech\
+        \ endpoint plus `reason` (10-500 characters, 422 `reason.required` / `reason.too_short`).\
+        \ Validation, dedupe and the consent rule are identical. The row gets `record_source`\
+        \ `admin_direct` (add) or `admin_override` (change), and an append-only `record_override`\
+        \ row (field names, versions, reason; never values) is written in the same\
+        \ transaction; its id is returned in `X-Record-Override`. `If-Match` (the\
+        \ version you edited) is REQUIRED: 428 `if_match_required` without it. A stale\
+        \ version answers 409 `version_conflict` with `conflict_id`: nothing is overwritten\
+        \ and the change waits in /v1/admin/conflicts like any offline edit (admin\
+        \ overrides never auto-win)."
+      operationId: patchDependant_1
+      parameters:
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: dependantId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminDependantRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DependantResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/admin/techs/{id}:
     get:
       tags:
@@ -2558,6 +2992,57 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/TechDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/admin/enrollments/{id}:
+    patch:
+      tags:
+      - "Admin: workers"
+      summary: Override an enrollment from the office
+      description: "Needs `override_worker` (super_admin and state_admin by default;\
+        \ a district coordinator only when granted in admin_user.perms) and the record\
+        \ inside the caller's regions. The body takes the same fields as the field-tech\
+        \ endpoint plus `reason` (10-500 characters, 422 `reason.required` / `reason.too_short`).\
+        \ Validation, dedupe and the consent rule are identical. The row gets `record_source`\
+        \ `admin_direct` (add) or `admin_override` (change), and an append-only `record_override`\
+        \ row (field names, versions, reason; never values) is written in the same\
+        \ transaction; its id is returned in `X-Record-Override`. `If-Match` (the\
+        \ version you edited) is REQUIRED: 428 `if_match_required` without it. A stale\
+        \ version answers 409 `version_conflict` with `conflict_id`: nothing is overwritten\
+        \ and the change waits in /v1/admin/conflicts like any offline edit (admin\
+        \ overrides never auto-win)."
+      operationId: patchEnrollment
+      parameters:
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminEnrollmentPatchRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EnrollmentResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -2664,9 +3149,11 @@ paths:
         \ soft deletes and erasure). Cursors cannot skip rows even when transactions\
         \ commit out of order (rows of still-running transactions simply appear in\
         \ a later page). Restricted fields (social category, Aadhaar, date of birth,\
-        \ addresses, bank data) are never included; names and phone numbers of workers\
-        \ in the region are, and every page is audit logged (`sync.pull`). Details:\
-        \ docs/sync.md."
+        \ addresses, bank data) are never included; worker, dependant, nominee and\
+        \ enrollment rows carry `record_source` (admin_direct / admin_override = edited\
+        \ by the office); sites carry `geofence` as a GeoJSON Polygon (or null); names\
+        \ and phone numbers of workers in the region are, and every page is audit\
+        \ logged (`sync.pull`). Details: docs/sync.md."
       operationId: pull
       parameters:
       - name: since
@@ -2717,6 +3204,32 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/me/tech-summary:
+    get:
+      tags:
+      - Me
+      summary: "A field tech's own week: shifts, hours, enrollments, data quality,\
+        \ flags, renewals due nearby"
+      description: "Field techs only (403 `field_tech_only`); also readable while\
+        \ an admin views as that tech. Counts only, never personal data. Week = Monday\
+        \ to today, India time. `renewals_due_30d` counts workers in the tech's region(s)\
+        \ whose renewal falls due within 30 days. Audit `tech_summary.read`."
+      operationId: techSummary
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TechSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/me/schemes:
     get:
       tags:
@@ -2752,6 +3265,37 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/SchemeChip"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/me/profile:
+    get:
+      tags:
+      - Me
+      summary: Who am I and which rooms does the app show
+      description: "`ui_mode` (`admin` | `field_tech` | `worker`) decides the room\
+        \ set; `capabilities` (from the role and permissions, never a raw role check\
+        \ in the app) decides which actions to offer: e.g. `emulate_tech`, `invite_tech`,\
+        \ `manage_devices`, `override_worker`, `review_conflicts`, `run_analytics`,\
+        \ `view_dashboard`, `export_data`, `view_pii`, `view_social_category`, `view_audit`,\
+        \ `capture`, `check_in`, `sync`, `read_only`. `display_name` is never personal\
+        \ data for staff (a tech's employee code). `regions` names the caller's states\
+        \ and districts. While an admin views as a tech, `ui_mode` is `field_tech`,\
+        \ `capabilities` holds `read_only` and `emulation` carries `{session_id, tech_employee_code,\
+        \ expires_at}` for the banner."
+      operationId: profile
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/MeProfile"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -2851,6 +3395,39 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/MeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/admin/workers/{id}/overrides:
+    get:
+      tags:
+      - "Admin: workers"
+      summary: Office add/override history of a worker
+      description: "Field names, versions, who and why; never values. Any admin role,\
+        \ region scoped (404 `worker_not_found` outside your regions); no override\
+        \ permission needed. Audit logged."
+      operationId: overrides
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RecordOverrideView"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -3057,6 +3634,51 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/admin/dashboard/{name}:
+    get:
+      tags:
+      - Analytics
+      summary: "Canned admin dashboard: overview | field-team | renewals"
+      description: "Fixed queries over the de-identified analytics views, run through\
+        \ the same guard, read-only role, region row-level security and small-cell\
+        \ suppression as POST /v1/admin/ask: counts below 10 come back as \"<10\"\
+        . `overview`: enrollments by district and status, funnel met -> paid, renewals\
+        \ due 30/60/90, claims stuck over 30 days, and category totals (only with\
+        \ `view_social_category`; otherwise listed in `omitted_tiles`). `field-team`:\
+        \ per-tech and per-day metrics of the last 7 days (employee codes, never names).\
+        \ `renewals`: renewals due by bucket and district. Admin roles only. 404 `dashboard_not_found`.\
+        \ One `dashboard.read` audit row per call (optional `reason`)."
+      operationId: get_5
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          enum:
+          - overview
+          - field-team
+          - renewals
+      - name: reason
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DashboardResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/admin/conflicts:
     get:
       tags:
@@ -3114,7 +3736,7 @@ paths:
       summary: Get one conflict with the rejected patch (audit logged)
       description: The proposed patch is shown only with a `reason` (3-200 characters)
         and the `view_pii` permission.
-      operationId: get_5
+      operationId: get_6
       parameters:
       - name: id
         in: path
@@ -3398,6 +4020,20 @@ components:
       - status
       - version
       - voice_note_count
+    AdminNomineesReplaceRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          description: Why the office adds or changes this record (10-500 characters).
+            Stored in record_override and the audit log.
+        nominees:
+          type: array
+          items:
+            $ref: "#/components/schemas/NomineeRequest"
+      required:
+      - nominees
+      - reason
     SchemeRuleRequest:
       type: object
       properties:
@@ -4104,30 +4740,50 @@ components:
         op_id:
           type: string
           description: "Client generated UUIDv7: the idempotency key of the operation"
+        op:
+          type:
+          - string
+          - "null"
+          description: '`patch` (default) changes an existing record; `create` adds
+            one recorded offline'
+          enum:
+          - patch
+          - create
         entity:
           type:
           - string
           - "null"
-          enum:
-          - worker
-          - dependant
-          - nominee
-          - enrollment
-          - claim
+          description: "patch: worker | dependant | nominee | enrollment | claim.\
+            \ create: worker | dependant | nominee | enrollment | consent"
         entity_id:
           type: string
           format: uuid
+          description: "patch: the record to change. create: the id the tablet gave\
+            \ the new record (UUIDv7); the server keeps it"
         base_version:
           type: integer
           format: int32
-          description: The `version` the client edited
+          description: "patch only: the `version` the client edited"
         patch:
           type:
           - object
           - "null"
-          description: "Same shape as the PATCH body of the entity, without `version`.\
-            \ A nominee patch with a `nominees` array replaces all nominees (entity_id\
-            \ = worker id, base_version = nominee-set version)."
+          description: "patch only: same shape as the PATCH body of the entity, without\
+            \ `version`. A nominee patch with a `nominees` array replaces all nominees\
+            \ (entity_id = worker id, base_version = nominee-set version)."
+        worker_id:
+          type: string
+          format: uuid
+          description: "create only: the worker the new dependant, nominee, enrollment\
+            \ or consent belongs to (may be a worker created earlier in the same batch)"
+        data:
+          type:
+          - object
+          - "null"
+          description: "create only: same body as the REST create of the entity (POST\
+            \ /v1/workers, .../dependants, .../nominees, .../enrollments, .../consents).\
+            \ A worker may carry `capture_bundle_id` (marks the record as captured\
+            \ from a bundle)."
     PushRequest:
       type: object
       properties:
@@ -4998,6 +5654,14 @@ components:
           type: string
           maxLength: 8000
           minLength: 0
+        nonce:
+          type:
+          - string
+          - "null"
+          description: The nonce sent in the authorization request; required when
+            the server enforces nonces (default)
+          maxLength: 200
+          minLength: 0
       required:
       - id_token
     AdminLoginBody:
@@ -5014,6 +5678,105 @@ components:
       required:
       - password
       - username
+    AdminWorkerFields:
+      type: object
+      description: WorkerFields (every field of POST /v1/workers is accepted; the
+        main ones are listed) plus `reason`; `region_id` is required on POST.
+      properties:
+        reason:
+          type: string
+          description: Why the office adds or changes this record (10-500 characters).
+            Stored in record_override and the audit log.
+        region_id:
+          type: string
+          format: uuid
+        full_name:
+          type: string
+        phone:
+          type:
+          - string
+          - "null"
+        aadhaar_no:
+          type: string
+        ration_card_no:
+          type: string
+        social_category:
+          type: string
+        dob:
+          type:
+          - string
+          - "null"
+        age_declared:
+          type: integer
+          format: int32
+        gender:
+          type:
+          - string
+          - "null"
+        trade:
+          type:
+          - string
+          - "null"
+        present_district:
+          type: string
+        current_site_id:
+          type: string
+          format: uuid
+        preferred_language:
+          type: string
+        status:
+          type:
+          - string
+          - "null"
+          description: PATCH only
+          enum:
+          - draft
+          - active
+          - lapsed
+          - deceased
+      required:
+      - reason
+    AdminNomineeRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          description: Why the office adds or changes this record (10-500 characters).
+            Stored in record_override and the audit log.
+        dependant_id:
+          type: string
+          format: uuid
+        full_name:
+          type: string
+        father_or_husband:
+          type: string
+        age:
+          type:
+          - integer
+          - "null"
+          format: int32
+        relation:
+          type:
+          - string
+          - "null"
+        phone:
+          type:
+          - string
+          - "null"
+        share_percent:
+          type: number
+        is_minor:
+          type: boolean
+        guardian_name:
+          type: string
+        bank_account:
+          type: string
+        ifsc:
+          type:
+          - string
+          - "null"
+      required:
+      - reason
     EraseRequest:
       type: object
       properties:
@@ -5044,6 +5807,75 @@ components:
       - objects_deleted
       - objects_failed
       - worker_id
+    AdminEnrollmentCreateRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          description: Why the office adds or changes this record (10-500 characters).
+            Stored in record_override and the audit log.
+        membership_term:
+          type: string
+        fee_paid_on:
+          type: string
+          format: date
+        declared_on:
+          type: string
+          format: date
+        declared_place:
+          type: string
+        signature_type:
+          type: string
+        documents_attached:
+          type: array
+          items:
+            type: string
+        application_no:
+          type: string
+        acknowledgement_no:
+          type: string
+      required:
+      - reason
+    AdminDependantRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          description: Why the office adds or changes this record (10-500 characters).
+            Stored in record_override and the audit log.
+        full_name:
+          type: string
+        relation:
+          type:
+          - string
+          - "null"
+        age:
+          type:
+          - integer
+          - "null"
+          format: int32
+        captured_on:
+          type: string
+          format: date
+        dob:
+          type:
+          - string
+          - "null"
+          format: date
+        gender:
+          type:
+          - string
+          - "null"
+        is_student:
+          type: boolean
+        school_class:
+          type: string
+        disability:
+          type:
+          - boolean
+          - "null"
+      required:
+      - reason
     TechCreateRequest:
       type: object
       description: A new field tech. Starts with status `invited`; the first device
@@ -5766,6 +6598,30 @@ components:
           enum:
           - active
           - on_leave
+    AdminEnrollmentPatchRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          description: Why the office adds or changes this record (10-500 characters).
+            Stored in record_override and the audit log.
+        status:
+          type:
+          - string
+          - "null"
+        application_no:
+          type: string
+        registration_no:
+          type: string
+        acknowledgement_no:
+          type: string
+        enrolled_on:
+          type: string
+          format: date
+        membership_term:
+          type: string
+      required:
+      - reason
     WorkerListItem:
       type: object
       properties:
@@ -5793,6 +6649,17 @@ components:
         created_at:
           type: string
           format: date-time
+        current_site_id:
+          type: string
+          format: uuid
+        record_source:
+          type: string
+          description: "Who wrote the current state: tech_capture, tech_typed, admin_direct,\
+            \ admin_override, self_service, import"
+        renewal_due_on:
+          type: string
+          format: date
+          description: "Renewal due date of the approved enrollment, if any"
       required:
       - created_at
       - display_name
@@ -5815,6 +6682,10 @@ components:
           format: int32
         has_more:
           type: boolean
+        next_cursor:
+          type: string
+          description: Opaque keyset cursor for the next page (send as `cursor`);
+            null on the last page
       required:
       - has_more
       - items
@@ -5970,6 +6841,164 @@ components:
       - initial
       - next_cursor
       - server_time
+    TechSummary:
+      type: object
+      description: "A field tech's own week (Monday to today, India time): counts\
+        \ and totals only, no personal data."
+      properties:
+        tech_id:
+          type: string
+          format: uuid
+        employee_code:
+          type: string
+        week_start:
+          type: string
+          format: date
+        shifts_this_week:
+          type: integer
+          format: int32
+        hours_on_site_this_week:
+          type: number
+          format: double
+          description: Hours between check-in and check-out of completed shifts started
+            this week
+        on_shift_now:
+          type: boolean
+        workers_registered_this_week:
+          type: integer
+          format: int32
+          description: Workers the tech registered this week
+        enrollments_this_week:
+          type: integer
+          format: int32
+          description: Enrollments (Form XXVII) the tech captured this week
+        enrollments_total:
+          type: integer
+          format: int32
+        correction_rate_pct:
+          type: number
+          format: double
+          description: "Percent of captured form fields corrected by hand this week\
+            \ (null: nothing captured)"
+        flagged_check_ins:
+          type: integer
+          format: int32
+          description: "Check-ins this week with an integrity flag (clock skew, impossible\
+            \ travel, mock location, outside the geofence)"
+        renewals_due30d:
+          type: integer
+          format: int32
+          description: Workers in the tech's region(s) whose registration renewal
+            falls due in the next 30 days
+        open_conflicts:
+          type: integer
+          format: int32
+          description: The tech's offline edits waiting for an admin in conflict review
+      required:
+      - enrollments_this_week
+      - enrollments_total
+      - flagged_check_ins
+      - hours_on_site_this_week
+      - on_shift_now
+      - open_conflicts
+      - renewals_due30d
+      - shifts_this_week
+      - tech_id
+      - week_start
+      - workers_registered_this_week
+    EmulationBanner:
+      type: object
+      properties:
+        session_id:
+          type: string
+          format: uuid
+        tech_employee_code:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        admin_role:
+          type: string
+      required:
+      - admin_role
+      - session_id
+    MeProfile:
+      type: object
+      properties:
+        ui_mode:
+          type: string
+          description: Which room set the app shows. An admin viewing as a tech gets
+            `field_tech` (read-only).
+          enum:
+          - admin
+          - field_tech
+          - worker
+        role:
+          type: string
+        subject:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+          description: "Never personal data for staff: a tech's employee code, an\
+            \ admin's configured display name; null for workers (read your record\
+            \ instead)"
+        region_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        regions:
+          type: array
+          description: The caller's regions (states and districts) with names; empty
+            for a super admin (all regions)
+          items:
+            $ref: "#/components/schemas/RegionView"
+        all_regions:
+          type: boolean
+          description: "True for a super admin: every region"
+        capabilities:
+          type: array
+          description: "What the app may offer, derived from the role and permissions\
+            \ (see docs/api-overview.md)"
+          items:
+            type: string
+        perms:
+          type: array
+          items:
+            type: string
+        device_id:
+          type: string
+          format: uuid
+        emulation:
+          oneOf:
+          - $ref: "#/components/schemas/EmulationBanner"
+          - type: "null"
+      required:
+      - all_regions
+      - capabilities
+      - perms
+      - region_ids
+      - regions
+      - role
+      - subject
+      - ui_mode
+    RegionView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        district:
+          type:
+          - string
+          - "null"
+        state:
+          type:
+          - string
+          - "null"
+      required:
+      - id
     ClaimPage:
       type: object
       properties:
@@ -6271,6 +7300,58 @@ components:
       - region_ids
       - role
       - sub
+    RecordOverrideView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        entity:
+          type: string
+        entity_id:
+          type: string
+          format: uuid
+        worker_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+        actor_id:
+          type: string
+          format: uuid
+        actor_role:
+          type: string
+        reason:
+          type: string
+          description: Why the office added or changed the record (redacted when the
+            worker was erased)
+        fields:
+          type: array
+          items:
+            type: string
+        base_version:
+          type: integer
+          format: int32
+        new_version:
+          type: integer
+          format: int32
+        bundle_id:
+          type: string
+          format: uuid
+        at:
+          type: string
+          format: date-time
+      required:
+      - actor_id
+      - actor_role
+      - at
+      - entity
+      - entity_id
+      - fields
+      - id
+      - kind
+      - reason
+      - worker_id
     AdminEligibilityItem:
       type: object
       properties:
@@ -6459,6 +7540,62 @@ components:
       - items
       - limit
       - offset
+    DashboardResponse:
+      type: object
+      properties:
+        name:
+          type: string
+        tiles:
+          type: array
+          items:
+            $ref: "#/components/schemas/DashboardTile"
+        omitted_tiles:
+          type: array
+          description: Tiles left out because the caller lacks the permission they
+            need (e.g. category totals need view_social_category)
+          items:
+            type: string
+        caveats:
+          type: array
+          items:
+            type: string
+        generated_at:
+          type: string
+          format: date-time
+      required:
+      - caveats
+      - generated_at
+      - name
+      - omitted_tiles
+      - tiles
+    DashboardTile:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResultColumn"
+        rows:
+          type: array
+          items:
+            type: array
+            items: {}
+        suppressed_groups:
+          type: integer
+          format: int32
+        truncated:
+          type: boolean
+      required:
+      - columns
+      - id
+      - rows
+      - suppressed_groups
+      - title
+      - truncated
     ConflictPage:
       type: object
       properties:

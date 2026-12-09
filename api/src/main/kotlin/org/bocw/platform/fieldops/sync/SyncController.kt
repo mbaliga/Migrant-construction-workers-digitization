@@ -20,6 +20,7 @@ class SyncController(private val pull: SyncPullService, private val push: SyncPu
             "Without `since` the pages form a snapshot (`initial: true`). Follow `next_cursor` while `has_more`; keep the last `next_cursor` for the next sync. `limit` 1-500 (default 200). " +
             "Each change carries the CURRENT state (`op: upsert`) or is a tombstone (`op: delete`, soft deletes and erasure). Cursors cannot skip rows even when transactions commit out of order " +
             "(rows of still-running transactions simply appear in a later page). Restricted fields (social category, Aadhaar, date of birth, addresses, bank data) are never included; " +
+            "worker, dependant, nominee and enrollment rows carry `record_source` (admin_direct / admin_override = edited by the office); sites carry `geofence` as a GeoJSON Polygon (or null); " +
             "names and phone numbers of workers in the region are, and every page is audit logged (`sync.pull`). Details: docs/sync.md.",
     )
     fun pull(@RequestParam("since", required = false) since: String?, @RequestParam("limit", required = false) limit: Int?): SyncPage = pull.pull(since, limit)

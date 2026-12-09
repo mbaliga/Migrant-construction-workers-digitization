@@ -14,11 +14,11 @@ object RolePermissions {
     private val BY_ROLE: Map<Role, Set<String>> = mapOf(
         Role.SUPER_ADMIN to setOf(
             Perms.VIEW_SOCIAL_CATEGORY, Perms.VIEW_AADHAAR_REF, Perms.VIEW_PII, Perms.MANAGE_TECHS, Perms.MANAGE_DEVICES,
-            Perms.VIEW_AUDIT, Perms.RUN_ANALYTICS, Perms.EXPORT_DATA, Perms.EMULATE_TECH,
+            Perms.VIEW_AUDIT, Perms.RUN_ANALYTICS, Perms.EXPORT_DATA, Perms.EMULATE_TECH, Perms.OVERRIDE_WORKER,
         ),
         Role.STATE_ADMIN to setOf(
             Perms.VIEW_SOCIAL_CATEGORY, Perms.VIEW_PII, Perms.MANAGE_TECHS, Perms.MANAGE_DEVICES, Perms.RUN_ANALYTICS, Perms.EXPORT_DATA,
-            Perms.EMULATE_TECH,
+            Perms.EMULATE_TECH, Perms.OVERRIDE_WORKER,
         ),
         Role.DISTRICT_COORDINATOR to setOf(Perms.VIEW_PII, Perms.MANAGE_TECHS, Perms.MANAGE_DEVICES, Perms.EMULATE_TECH),
         Role.FIELD_TECH to setOf(Perms.VIEW_PII),

@@ -35,13 +35,22 @@ All tokens are ES256 JWTs (`Authorization: Bearer ...`, 15 min by default) with 
 |---|---|
 | Worker | `POST /v1/auth/worker/otp/request {phone}` -> SMS code -> `POST /v1/auth/worker/otp/verify {phone, code}` -> tokens. Optional 4-digit PIN fallback: `POST /v1/auth/worker/pin/set` (authenticated), then `POST /v1/auth/worker/pin/login {phone, pin}`; forgotten PIN: OTP with `purpose=pin_reset` then `POST /v1/auth/worker/pin/reset`. Five wrong PINs lock the PIN for a while. |
 | Field tech | One-time: an admin creates the tech (`POST /v1/admin/techs`, status `invited`) and invites them (`POST /v1/admin/techs/{id}/invite {channel: sms \| in_person}`): by SMS the tech gets the deep link `https://ankita.support/join?e=<employee_code>` and the one-time code as two separate messages; in person the admin reads the code from the response (the older `POST /v1/admin/techs/{id}/enrollment-code` still works). The app generates an ECDSA P-256 key in Android Keystore and calls `POST /v1/devices/enroll {code, public_key, ...}`. Every login: `POST /v1/auth/tech/challenge {employee_code}` -> sign `bocw-tech-login/v1\n{challenge_id}\n{nonce}\n{device_id}\n{employee_code}` with the device key -> `POST /v1/auth/tech/login`. The JWT carries `device_id`. A revoked device gets `403 device_revoked`. The first enrolment turns an `invited` tech `active`. |
-| Admin | Production: external OIDC provider, `POST /v1/auth/admin/oidc {id_token}` exchanges it for our JWT (role, regions, perms come from `admin_user`). Dev profile only: `POST /v1/auth/admin/login {username, password}`. |
+| Admin | Production: external OIDC provider (Authorization Code + PKCE in the app), `POST /v1/auth/admin/oidc {id_token, nonce}` exchanges it for our JWT. The server checks the signature against the IdP's JWKS (cached, refreshed on an unknown `kid`), `iss`, `aud`/`azp`, `exp`/`nbf`/`iat` and the `nonce` the app generated; it links an admin by IdP subject, or by email only when `email_verified` is true. Role, regions and perms always come from `admin_user`, never from IdP claims. Configure `bocw.identity.oidc.issuer`, `jwks-uri`, `audiences`; without an issuer the endpoint answers `501 oidc_not_configured`. Dev profile only: `POST /v1/auth/admin/login {username, password}`. |
 
 Roles: `super_admin` (all regions), `state_admin`, `district_coordinator` (their `region_ids`), `field_tech` (their region), `worker` (own record).
 Permissions in `perms`: `view_pii`, `view_social_category` (super/state admin, and the worker for their own record), `view_aadhaar_ref`, `manage_techs`,
-`manage_devices`, `view_audit`, `run_analytics`, `export_data`, `emulate_tech` (super/state admin, district coordinator). Region scoping is enforced in
+`manage_devices`, `view_audit`, `run_analytics`, `export_data`, `emulate_tech` (super/state admin, district coordinator), `override_worker` (super/state admin;
+a district coordinator only when granted in `admin_user.perms`). Region scoping is enforced in
 the database (row-level security, including the field team tables `field_tech`, `device`, `admin_user`, `tech_enrollment_code`, `tech_invite`,
 `emulation_session`), not only in controllers.
+
+**After login: `GET /v1/me/profile`.** Every app calls it to pick its rooms: `ui_mode` (`admin` | `field_tech` | `worker`), `display_name`
+(admin display name or the tech's employee code; never set for workers), `regions` (id, district, state), `all_regions`, `perms` and `capabilities`.
+Switch features on `capabilities`, never on the raw role: `emulate_tech`, `invite_tech`, `manage_techs`, `manage_devices`, `override_worker`,
+`review_conflicts`, `view_dashboard`, `view_workers`, `manage_claims`, `run_analytics`, `ask_data`, `export_data`, `view_pii`, `view_social_category`,
+`view_aadhaar_ref`, `view_audit`, `capture`, `check_in`, `enroll_worker`, `sync`, `my_schemes`, `my_claims`, `my_record`, and `read_only` under
+emulation. During emulation `emulation` holds `{session_id, tech_employee_code, expires_at, admin_role}` for the banner. Null fields are left out of
+responses (here and everywhere), so treat a missing field as null.
 
 **View as tech (emulation).** `POST /v1/admin/emulation {tech_id, reason}` returns a read-only access token for a tech in the admin's regions:
 `sub` = tech, `role` = field_tech, `act` = `{sub, role}` of the admin, `emu_sid`, `scope: read`, no `device_id`, `region_ids` = tech regions ∩
@@ -77,6 +86,8 @@ at once; starting a new session ends the admin's previous one. Audit rows of the
 | `GET /v1/workers/{id}/schemes` | A worker's schemes (staff view). |
 | `POST /v1/claims`, `PATCH /v1/claims/{id}/status`, `POST /v1/claims/{id}/followups` | Claims and follow-ups. |
 | `GET /v1/sync`, `POST /v1/sync/push` | Offline sync, see below. |
+| `GET /v1/me/tech-summary` | The tech's own week (Monday to today, India time): shifts, hours on site, on shift now, workers registered, enrollments (week, total), correction rate of captured fields, flagged check-ins, renewals due in 30 days in their region, open conflicts. Counts only; audited. |
+| `GET /v1/workers?site=&enrolled_by=&renewal_due_before=&sort=renewal_due_on&cursor=` | Worker list for the field: filter by current site, by who registered or enrolled them, by renewal date; `sort=renewal_due_on` (soonest first, only workers with an approved enrollment) or `created_at` (newest first). Follow `next_cursor` (opaque keyset cursor; `offset` still works but can skip rows while data changes). Items carry `current_site_id`, `record_source`, `renewal_due_on`. |
 
 ### Offline sync protocol
 
@@ -87,6 +98,14 @@ at once; starting a new session ends the admin's previous one. Audit rows of the
 3. Offline edits: queue them locally with the `version` you read. Flush with `POST /v1/sync/push {operations:[{op_id (UUIDv7), entity, entity_id, base_version, patch}]}` (<= 200).
    Per-operation outcomes: `applied` (new version), `conflict` (stale version: nothing written, a review item is created, server state wins until an admin resolves it),
    `rejected` (validation/permission, with codes), `duplicate` (same `op_id` seen before; the original result is repeated). Retrying a push is always safe.
+   **Offline creates** use `{op_id, op: "create", entity, entity_id, worker_id, data}` for `worker`, `dependant`, `nominee`, `enrollment` and `consent`:
+   `entity_id` is a UUIDv7 the tablet generated (it becomes the record id), `data` is the body of the matching REST create (no `id`/`version`), and
+   children name their `worker_id`. Push a new worker and its consents and family in order in one batch. A create runs the same validation, dedupe and
+   consent rules as REST. If a record with that id already exists the answer is `duplicate` with `code: entity_exists` and its version (a lost
+   response); a consent the worker already gave is `duplicate` with `already_recorded`. Rejection codes: `invalid_entity_id`, `data_required`,
+   `data_must_not_hold_id_or_version`, `worker_id_required`, `unknown_entity`, `unknown_op`, plus the validation codes.
+   The pull carries `record_source` on workers, dependants, nominees and enrollments (`tech_capture`, `tech_typed`, `admin_direct`, `admin_override`,
+   `self_service`, `import`) and each site's `geofence` as a GeoJSON Polygon (lng, lat) for on-device geofence hints.
 4. Bundles upload separately (`POST /v1/bundles` is idempotent on its id, files go straight to object storage).
 5. Never trust the phone clock alone: shift events and bundles carry the device time, the server stores its own receipt time too.
 
@@ -96,7 +115,11 @@ Details and the proof that the cursor cannot skip rows: [`sync.md`](sync.md). **
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /v1/workers`, `GET /v1/workers/{id}` | Region-scoped, paginated worker list (no phone, no social category, Aadhaar last 4 only) and audited detail view. |
+| `GET /v1/workers`, `GET /v1/workers/{id}` | Region-scoped, paginated worker list (no phone, no social category, Aadhaar last 4 only; filters and keyset cursor as in the field app) and audited detail view. |
+| `POST /v1/admin/workers`, `PATCH /v1/admin/workers/{id}` | Office add / override of a worker (`override_worker`). Same body, validation, dedupe and consent rules as the tech endpoint plus `reason` (10-500 characters; 422 `reason.required` / `reason.too_short`); create needs `region_id`. PATCH needs `If-Match: "<version>"` (428 `if_match_required`); a stale version is 409 `version_conflict` with `conflict_id`, i.e. an override never auto-wins. Records get `record_source` `admin_direct` / `admin_override`; an append-only `record_override` row (field names, versions, reason, never values) is written and its id returned in `X-Record-Override`. |
+| `POST/PATCH /v1/admin/workers/{id}/dependants[/{dependantId}]`, `POST/PUT /v1/admin/workers/{id}/nominees`, `PATCH .../nominees/{nomineeId}`, `POST /v1/admin/workers/{id}/enrollments`, `PATCH /v1/admin/enrollments/{id}` | The same add / override pattern for family and enrollments. |
+| `GET /v1/admin/workers/{id}/overrides` | Who added or changed what and why (field names only), any admin in the region. |
+| `GET /v1/admin/dashboard/{overview\|field-team\|renewals}` | Canned dashboards over the analytics views with the same guard, region scoping, `<10` suppression and audit as `ask`. Overview: enrollments by district/status, funnel met -> paid, renewals 30/60/90, claims stuck > 30 days, category totals (only with `view_social_category`, else listed in `omitted_tiles`). |
 | `GET /v1/workers/{id}/social-category` | Needs `view_social_category`; every read is audited. Never part of lists or exports. |
 | `GET /v1/admin/workers/{id}/eligibility?as_of=` | Eligibility as of a date, with the rule that decided it. |
 | `GET/POST/PUT/DELETE /v1/admin/scheme-rules` | Scheme rule management (super/state admin); changes queue an eligibility recompute. |

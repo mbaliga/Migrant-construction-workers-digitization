@@ -11,6 +11,8 @@ import org.bocw.platform.common.CurrentActor
 import org.bocw.platform.common.ForbiddenException
 import org.bocw.platform.common.NotFoundException
 import org.bocw.platform.common.Perms
+import org.bocw.platform.common.RecordSource
+import org.bocw.platform.common.WorkerWrites
 import org.bocw.platform.common.RlsTransactions
 import org.bocw.platform.common.Role
 import org.bocw.platform.crypto.CryptoException
@@ -31,8 +33,6 @@ import org.springframework.dao.DuplicateKeyException
 import org.springframework.http.HttpStatus
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.stereotype.Service
-
-private val WRITERS = arrayOf(Role.FIELD_TECH, Role.SUPER_ADMIN)
 
 /**
  * Workers: create (flat fields or Form XXVII), read (masked / full, audited), version-checked patch, list, social category,
@@ -56,8 +56,12 @@ class WorkerService(
 ) {
     // ================================================================== create
 
-    fun create(body: ObjectNode): WorkerWriteResponse {
-        val actor = CurrentActor.require(*WRITERS)
+    /**
+     * [clientId]: the id chosen by the client (offline create through sync push, UUIDv7); a server UUIDv7 otherwise.
+     * [captured]: the record comes with capture-bundle evidence (record_source tech_capture for a tech).
+     */
+    fun create(body: ObjectNode, clientId: UUID? = null, captured: Boolean = false): WorkerWriteResponse {
+        val actor = WorkerWrites.require()
         val today = Biz.today(clock)
         val parsed = WorkerFields.parse(body, creating = true, today = today, ignore = setOf("region_id"))
         val issues = parsed.issues.toMutableList()
@@ -67,23 +71,24 @@ class WorkerService(
         if (values["is_migrant"] == null) values["is_migrant"] = false
         WorkerFields.birthYear(values["dob"] as LocalDate?, values["age_declared"] as Int?, today)?.let { values["birth_year"] = it }
         val regionId = resolveRegion(actor, body.get("region_id")?.takeIf { !it.isNull }?.asText())
-        val id = UUID.fromString(Uuid7.generate())
+        val id = clientId ?: UUID.fromString(Uuid7.generate())
+        val source = RecordSource.of(actor, creating = true, captured = captured)
         val dupWarnings = try {
-            tx.runAsCurrent { insertWorker(actor, id, regionId, values) }
+            tx.runAsCurrent { insertWorker(actor, id, regionId, values, source) }
         } catch (e: DuplicateKeyException) {
-            throw duplicatePhone(null)
+            if (isPrimaryKeyViolation(e)) throw entityExists() else throw duplicatePhone(null)
         }
-        audit.record("worker.create", "worker", id, detail = mapOf("source" to "fields"))
+        audit.record("worker.create", "worker", id, detail = mapOf("source" to "fields", "record_source" to source))
         val detail = readBack(actor, id)
         return WorkerWriteResponse(detail, issues.filter { it.severity == org.bocw.shared.validation.Severity.WARNING }.map { IssueDto.of(it) } + dupWarnings)
     }
 
     /** Insert + dedupe + outbox event in the caller's transaction. Returns duplicate warnings; throws 409 on an exact phone match. */
-    private fun insertWorker(actor: AuthenticatedPrincipal, id: UUID, regionId: UUID, values: Map<String, Any?>): List<IssueDto> {
+    private fun insertWorker(actor: AuthenticatedPrincipal, id: UUID, regionId: UUID, values: Map<String, Any?>, source: String): List<IssueDto> {
         val warnings = dedupe(null, values)
         val site = values["current_site_id"] as String?
         if (site != null && !repo.siteVisibleInRegion(UUID.fromString(site), regionId)) throw PiiAccess.validation("worker.current_site_id", "site.not_found")
-        repo.insert(id, regionId, actor.subject, repo.columnsFor(id, values))
+        repo.insert(id, regionId, actor.subject, repo.columnsFor(id, values).also { it["record_source"] = source })
         events.eligibilityRecompute(id, "worker.created")
         return warnings
     }
@@ -113,6 +118,11 @@ class WorkerService(
         return warnings
     }
 
+    private fun isPrimaryKeyViolation(e: DuplicateKeyException) = e.message?.contains("_pkey") == true
+
+    /** 409 `entity_exists`: a client-chosen id (offline create) is already taken. */
+    private fun entityExists() = ConflictException("A record with this id already exists", "entity_exists")
+
     private fun duplicatePhone(existing: UUID?) = ConflictException(
         "A worker with this phone number already exists", "duplicate_phone",
         if (existing != null) mapOf("existing_worker_id" to existing.toString()) else emptyMap(),
@@ -130,6 +140,7 @@ class WorkerService(
             else -> {
                 val region = asked ?: throw PiiAccess.validation("region_id", "region_id.required")
                 if (!tx.runAsCurrent { repo.regionExists(region) }) throw PiiAccess.validation("region_id", "region.not_found")
+                if (actor.role != Role.SUPER_ADMIN && region !in actor.regionIds) throw ForbiddenException("Region not permitted", "region_not_permitted")
                 region
             }
         }
@@ -138,7 +149,7 @@ class WorkerService(
     // ================================================================== from Form XXVII
 
     fun createFromForm(rawForm: String, captureBundleId: UUID?, regionId: UUID?, siteId: UUID?): WorkerWriteResponse {
-        val actor = CurrentActor.require(*WRITERS)
+        val actor = WorkerWrites.require()
         val form = FormJson.parse(rawForm)
         val today = Biz.today(clock)
         val issues = FormXXVIIValidator.validate(form, today)
@@ -147,12 +158,13 @@ class WorkerService(
         val region = resolveRegion(actor, regionId?.toString())
         val id = UUID.fromString(mapping.worker.id)
         val values = draftValues(mapping.worker)
+        val source = RecordSource.of(actor, creating = true, captured = captureBundleId != null)
         val result = try {
             tx.runAsCurrent {
-                val warnings = insertWorker(actor, id, region, values)
-                mapping.dependants.forEach { family.insertDependantDraft(actor, id, it) }
-                mapping.nominees.forEach { family.insertNomineeDraft(actor, id, it) }
-                enrollments.insertDraft(actor, mapping.enrollment)
+                val warnings = insertWorker(actor, id, region, values, source)
+                mapping.dependants.forEach { family.insertDependantDraft(actor, id, it, source) }
+                mapping.nominees.forEach { family.insertNomineeDraft(actor, id, it, source) }
+                enrollments.insertDraft(actor, mapping.enrollment, source)
                 events.eligibilityRecompute(id, "worker.created")
                 warnings
             }
@@ -160,7 +172,7 @@ class WorkerService(
             if (isApplicationNoViolation(e)) throw ConflictException("Application number already in use", "application_no_in_use") else throw duplicatePhone(null)
         }
         val dupWarnings = result
-        audit.record("worker.create", "worker", id, detail = mapOf("source" to "form_xxvii"))
+        audit.record("worker.create", "worker", id, detail = mapOf("source" to "form_xxvii", "record_source" to source))
         val detail = readBack(actor, id)
         val level = PiiAccess.level(actor, null)
         val deps = tx.runAsCurrent { family.listDependants(id, level) }
@@ -235,22 +247,43 @@ class WorkerService(
         )
     }
 
+    /** Query of `GET /v1/workers`. */
+    class ListQuery(
+        val status: String? = null, val trade: String? = null, val district: String? = null, val regionId: UUID? = null,
+        val phone: String? = null, val rationCard: String? = null, val name: String? = null,
+        val siteId: UUID? = null, val enrolledBy: UUID? = null, val renewalDueBefore: java.time.LocalDate? = null,
+        val sort: String = "created_at", val cursor: String? = null, val limit: Int = 50, val offset: Int = 0,
+    )
+
     fun list(
         status: String?, trade: String?, district: String?, regionId: UUID?, phone: String?, rationCard: String?, name: String?, limit: Int, offset: Int,
-    ): WorkerPage {
+    ): WorkerPage = list(ListQuery(status, trade, district, regionId, phone, rationCard, name, limit = limit, offset = offset))
+
+    fun list(q: ListQuery): WorkerPage {
         val actor = CurrentActor.require()
-        val phoneBidx = phone?.let { columns.blind.phone(it) ?: return emptyPage(limit, offset) }
-        val rationBidx = rationCard?.let { columns.blind.rationCard(it) ?: return emptyPage(limit, offset) }
-        val nameBidx = name?.let { columns.blind.name(it) ?: return emptyPage(limit, offset) }
-        val rows = tx.runAsCurrent { repo.list(status, trade, district, regionId, phoneBidx, rationBidx, nameBidx, limit + 1, offset) }
-        val items = rows.take(limit).map { r ->
+        val limit = q.limit; val offset = q.offset
+        if (q.sort !in SORTS) throw PiiAccess.validation("sort", "sort.invalid")
+        if (q.status != null && q.status !in STATUSES) throw PiiAccess.validation("status", "status.invalid")
+        val after = q.cursor?.let { ListCursor.decode(it, q.sort) }
+        val phoneBidx = q.phone?.let { columns.blind.phone(it) ?: return emptyPage(limit, offset) }
+        val rationBidx = q.rationCard?.let { columns.blind.rationCard(it) ?: return emptyPage(limit, offset) }
+        val nameBidx = q.name?.let { columns.blind.name(it) ?: return emptyPage(limit, offset) }
+        val filter = WorkerRepository.ListFilter(q.status, q.trade, q.district, q.regionId, phoneBidx, rationBidx, nameBidx, q.siteId, q.enrolledBy, q.renewalDueBefore)
+        val rows = tx.runAsCurrent { repo.list(filter, q.sort, after, limit + 1, if (after != null) 0 else offset) }
+        val page = rows.take(limit)
+        val items = page.map { r ->
             val display = try {
                 Masking.name(columns.forRow("worker", r.id, r.id).dec("full_name_enc", r.fullNameEnc)!!)
             } catch (e: CryptoException) { "(unreadable)" }
-            WorkerListItem(r.id, r.regionId, display, r.presentDistrict, r.status, r.trade, r.aadhaarLast4, r.version, r.createdAt)
+            WorkerListItem(r.id, r.regionId, display, r.presentDistrict, r.status, r.trade, r.aadhaarLast4, r.version, r.createdAt, r.currentSiteId, r.recordSource, r.renewalDueOn)
         }
-        audit.record("worker.list", "worker", null, detail = mapOf("count" to items.size.toString(), "role" to actor.role.wire))
-        return WorkerPage(items, limit, offset, rows.size > limit)
+        val more = rows.size > limit
+        val next = if (more) page.last().let { ListCursor.encode(q.sort, if (q.sort == "renewal_due_on") it.renewalDueOn.toString() else it.createdAt.toString(), it.id) } else null
+        val filters = listOfNotNull(q.status?.let { "status" }, q.trade?.let { "trade" }, q.district?.let { "district" }, q.regionId?.let { "region_id" },
+            q.phone?.let { "phone" }, q.rationCard?.let { "ration_card" }, q.name?.let { "name" }, q.siteId?.let { "site" }, q.enrolledBy?.let { "enrolled_by" },
+            q.renewalDueBefore?.let { "renewal_due_before" })
+        audit.record("worker.list", "worker", null, detail = mapOf("count" to items.size.toString(), "role" to actor.role.wire, "sort" to q.sort, "filters" to filters.joinToString(",")))
+        return WorkerPage(items, limit, offset, more, next)
     }
 
     private fun emptyPage(limit: Int, offset: Int) = WorkerPage(emptyList(), limit, offset, false)
@@ -268,7 +301,7 @@ class WorkerService(
     // ================================================================== patch
 
     fun patch(id: UUID, body: ObjectNode): WorkerWriteResponse {
-        val actor = CurrentActor.require(Role.FIELD_TECH, Role.SUPER_ADMIN, Role.WORKER)
+        val actor = WorkerWrites.require(allowWorker = true)
         val version = body.get("version")?.takeIf { it.isInt || it.isLong }?.asInt() ?: throw PiiAccess.validation("version", "version.required")
         val statusNode = body.get("status")
         val fieldNames = body.fieldNames().asSequence().filter { it != "version" && it != "status" }.toSet()
@@ -315,6 +348,7 @@ class WorkerService(
                     cols["status"] = newStatus
                 }
                 if (cols.isEmpty()) return@runAsCurrent Triple(extra, dupWarnings, false)
+                cols["record_source"] = RecordSource.of(actor, creating = false)
                 if (!repo.update(id, version, cols)) throw staleVersion(repo.currentVersion(id))
                 events.eligibilityRecompute(id, if ("status" in cols) "worker.status_changed" else "worker.updated")
                 Triple(extra, dupWarnings, true)
@@ -386,6 +420,8 @@ class WorkerService(
             )
             named.update("UPDATE dependant SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), version = version + 1 WHERE worker_id = :id", mapOf("id" to id))
             named.update("UPDATE nominee SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), version = version + 1, ifsc = NULL WHERE worker_id = :id", mapOf("id" to id))
+            // admin override reasons are free text typed in the office: redacted (the rows keep ids and field names only)
+            named.queryForObject("SELECT record_override_erase(:id)", mapOf("id" to id), Int::class.java)
             named.update("UPDATE worker_pin SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure') WHERE worker_id = :id", mapOf("id" to id))
             events.eligibilityRecompute(id, "worker.erased")
         }
@@ -400,6 +436,7 @@ class WorkerService(
 
     companion object {
         val STATUSES = setOf("draft", "active", "lapsed", "deceased")
+        val SORTS = setOf("created_at", "renewal_due_on")
         private val TRANSITIONS = mapOf(
             "draft" to setOf("active", "deceased"),
             "active" to setOf("lapsed", "deceased"),

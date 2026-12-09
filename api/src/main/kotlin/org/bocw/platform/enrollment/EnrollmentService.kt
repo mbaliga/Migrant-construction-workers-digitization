@@ -9,6 +9,8 @@ import org.bocw.platform.common.AuthenticatedPrincipal
 import org.bocw.platform.common.ConflictException
 import org.bocw.platform.common.CurrentActor
 import org.bocw.platform.common.NotFoundException
+import org.bocw.platform.common.RecordSource
+import org.bocw.platform.common.WorkerWrites
 import org.bocw.platform.common.RlsTransactions
 import org.bocw.platform.common.Role
 import org.bocw.shared.draft.EnrollmentDraft
@@ -46,7 +48,6 @@ class EnrollmentService(
     private val family: FamilyService,
 ) {
     companion object {
-        private val WRITERS = arrayOf(Role.FIELD_TECH, Role.SUPER_ADMIN)
         private val PATCHERS = arrayOf(Role.FIELD_TECH, Role.SUPER_ADMIN, Role.STATE_ADMIN, Role.DISTRICT_COORDINATOR)
         private val TRANSITIONS = mapOf(
             "captured" to setOf("submitted"),
@@ -93,8 +94,9 @@ class EnrollmentService(
 
     // ================================================================== create
 
-    fun create(workerId: UUID, req: EnrollmentCreateRequest): EnrollmentResponse {
-        val actor = CurrentActor.require(*WRITERS)
+    /** [clientId]: the id chosen offline (sync push create); a server UUIDv7 otherwise. */
+    fun create(workerId: UUID, req: EnrollmentCreateRequest, clientId: UUID? = null): EnrollmentResponse {
+        val actor = WorkerWrites.require()
         val today = Biz.todayJava(clock)
         val issues = mutableListOf<ValidationIssue>()
         val board = req.board?.trim()?.ifEmpty { null } ?: MapperContext.BOARD_TS_BOCWWB
@@ -117,7 +119,7 @@ class EnrollmentService(
         val ackNo = officeNo(req.acknowledgementNo, "enrollment.acknowledgement_no", issues)
         if (issues.hasErrors()) throw validationFailed(issues)
 
-        val id = UUID.fromString(Uuid7.generate())
+        val id = clientId ?: UUID.fromString(Uuid7.generate())
         try {
             tx.runAsCurrent {
                 val status = named.query("SELECT status FROM worker WHERE id = :id AND deleted_at IS NULL", mapOf("id" to workerId)) { rs, _ -> rs.getString(1) }.firstOrNull()
@@ -131,10 +133,12 @@ class EnrollmentService(
                     mapOf("w" to workerId, "b" to board), Int::class.java,
                 )!!
                 if (open > 0) throw ConflictException("The worker already has an open enrollment with this board", "enrollment_exists")
-                insert(actor, id, workerId, board, formCode, appNo, null, ackNo, term!!, req.feePaidOn, req.declaredOn, place, signature, docs, req.captureBundleId, "captured")
+                insert(actor, id, workerId, board, formCode, appNo, null, ackNo, term!!, req.feePaidOn, req.declaredOn, place, signature, docs, req.captureBundleId, "captured",
+                    RecordSource.of(actor, creating = true, captured = req.captureBundleId != null))
                 events.eligibilityRecompute(workerId, "enrollment.created")
             }
         } catch (e: DuplicateKeyException) {
+            if (e.message?.contains("enrollment_pkey") == true) throw ConflictException("A record with this id already exists", "entity_exists")
             throw ConflictException("Application number already in use", "application_no_in_use")
         }
         audit.record("enrollment.create", "enrollment", id, detail = mapOf("worker_id" to workerId.toString()))
@@ -142,26 +146,27 @@ class EnrollmentService(
     }
 
     /** From the Form XXVII mapper (inside the worker-creation transaction). */
-    fun insertDraft(actor: AuthenticatedPrincipal, d: EnrollmentDraft) {
+    fun insertDraft(actor: AuthenticatedPrincipal, d: EnrollmentDraft, source: String) {
         insert(
             actor, UUID.fromString(d.id), UUID.fromString(d.workerId), d.board, d.formCode, d.applicationNo, d.registrationNo, d.acknowledgementNo,
             d.membershipTerm ?: error("term is validated before mapping"), d.feePaidOn?.toJava(), d.declaredOn?.toJava(), d.declaredPlace, d.signatureType, d.documentsAttached,
-            d.captureBundleId?.let(UUID::fromString), d.status.code,
+            d.captureBundleId?.let(UUID::fromString), d.status.code, source,
         )
     }
 
     private fun insert(
         actor: AuthenticatedPrincipal, id: UUID, workerId: UUID, board: String, formCode: String, appNo: String?, regNo: String?, ackNo: String?, term: MembershipTerm,
         feePaidOn: java.time.LocalDate?, declaredOn: java.time.LocalDate?, place: String?, signature: SignatureType?, docs: List<DocumentAttached>, bundleId: UUID?, status: String,
+        source: String,
     ) {
         named.update(
             """INSERT INTO enrollment (id, worker_id, board, form_code, application_no, registration_no, acknowledgement_no, membership_term, registration_fee_inr, membership_fee_inr,
-                      fee_paid_on, declared_on, declared_place, signature_type, documents_attached, capture_bundle_id, status, created_by)
-               VALUES (:id, :w, :board, :form, :app, :reg, :ack, :term, :rf, :mf, :paid, :decl, :place, :sig, CAST(:docs AS text[]), :bundle, :status, :by)""",
+                      fee_paid_on, declared_on, declared_place, signature_type, documents_attached, capture_bundle_id, status, created_by, record_source)
+               VALUES (:id, :w, :board, :form, :app, :reg, :ack, :term, :rf, :mf, :paid, :decl, :place, :sig, CAST(:docs AS text[]), :bundle, :status, :by, :src)""",
             MapSqlParameterSource().addValue("id", id).addValue("w", workerId).addValue("board", board).addValue("form", formCode).addValue("app", appNo).addValue("reg", regNo)
                 .addValue("ack", ackNo).addValue("term", term.code).addValue("rf", MembershipPolicy.REGISTRATION_FEE_INR).addValue("mf", MembershipPolicy.membershipFee(term))
                 .addValue("paid", feePaidOn?.let(java.sql.Date::valueOf)).addValue("decl", declaredOn?.let(java.sql.Date::valueOf)).addValue("place", place).addValue("sig", signature?.code)
-                .addValue("docs", docs.joinToString(",", "{", "}") { it.code }).addValue("bundle", bundleId).addValue("status", status).addValue("by", actor.subject),
+                .addValue("docs", docs.joinToString(",", "{", "}") { it.code }).addValue("bundle", bundleId).addValue("status", status).addValue("by", actor.subject).addValue("src", source),
         )
     }
 
@@ -238,6 +243,7 @@ class EnrollmentService(
                     sets["enrolled_on"] = java.sql.Date.valueOf(req.enrolledOn); sets["valid_until"] = java.sql.Date.valueOf(s.validUntil.toJava()); sets["renewal_due_on"] = java.sql.Date.valueOf(s.renewalDueOn.toJava())
                 }
                 if (sets.isEmpty()) return@runAsCurrent
+                sets["record_source"] = RecordSource.of(actor, creating = false)
                 val params = MapSqlParameterSource(sets).addValue("id", id).addValue("v", version)
                 val setSql = sets.keys.joinToString { if (it == "documents_attached") "$it = CAST(:$it AS text[])" else "$it = :$it" } + ", version = version + 1"
                 if (named.update("UPDATE enrollment SET $setSql WHERE id = :id AND version = :v", params) != 1) throw ConflictException("The record was changed by someone else; re-read it and retry", "version_conflict")

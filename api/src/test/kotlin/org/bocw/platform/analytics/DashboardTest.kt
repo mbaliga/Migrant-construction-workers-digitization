@@ -1,0 +1,54 @@
+package org.bocw.platform.analytics
+
+import com.fasterxml.jackson.databind.JsonNode
+import org.bocw.platform.common.Role
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class DashboardTest : AnalyticsTestBase() {
+    private fun tile(body: JsonNode, id: String): JsonNode = body["tiles"].first { it["id"].asText() == id }
+    private fun dashAudits(name: String): Int =
+        owner.queryForObject("SELECT count(*) FROM audit_log WHERE action = 'dashboard.read' AND detail->>'dashboard' = ?", Int::class.java, name)!!
+
+    @Test
+    fun `overview is region scoped, suppresses small groups and leaves out category totals without the permission`() {
+        val big = newDistrict(); val small = newDistrict()
+        seedEnrollments(big, 12); seedEnrollments(small, 3)
+        val before = dashAudits("overview")
+
+        val a = get("/v1/admin/dashboard/overview", coordinator(big)).expect(200).body()
+        assertEquals("overview", a["name"].asText())
+        val byDistrict = tile(a, "enrollments_by_district")["rows"]
+        assertEquals(listOf(big.name), byDistrict.map { it[0].asText() }, "a coordinator sees only their district")
+        assertEquals(12, byDistrict[0][1].asInt())
+        assertEquals(listOf("category_totals"), a["omitted_tiles"].map { it.asText() })
+        assertFalse(a["tiles"].any { it["id"].asText() == "category_totals" })
+        assertTrue(a["tiles"].map { it["id"].asText() }.containsAll(listOf("funnel", "renewals_due", "claims_stuck")))
+
+        val b = get("/v1/admin/dashboard/overview", coordinator(small)).expect(200).body()
+        val row = tile(b, "enrollments_by_district")["rows"][0]
+        assertEquals(small.name, row[0].asText()); assertEquals("<10", row[1].asText(), "3 enrollments: suppressed")
+        assertTrue(tile(b, "enrollments_by_district")["suppressed_groups"].asInt() >= 1)
+
+        // a state admin holds view_social_category: nothing is omitted
+        val s = get("/v1/admin/dashboard/overview", adminToken(Role.STATE_ADMIN)).expect(200).body()
+        assertEquals(0, s["omitted_tiles"].size()); tile(s, "category_totals")
+        assertEquals(before + 3, dashAudits("overview"), "one audit row per call")
+    }
+
+    @Test
+    fun `field-team and renewals dashboards answer and unknown names are 404`() {
+        val d = newDistrict(); seedEnrollments(d, 11, validUntil = java.time.LocalDate.now().plusDays(40))
+        val ft = get("/v1/admin/dashboard/field-team", coordinator(d)).expect(200).body()
+        assertEquals(listOf("techs_last_7_days", "team_by_day"), ft["tiles"].map { it["id"].asText() })
+        val r = get("/v1/admin/dashboard/renewals", coordinator(d), "reason" to "weekly renewal review").expect(200).body()
+        assertEquals(listOf("renewals_by_bucket", "renewals_by_district"), r["tiles"].map { it["id"].asText() })
+        assertEquals(setOf(d.name), tile(r, "renewals_by_district")["rows"].map { it[0].asText() }.toSet())
+        assertEquals(1, owner.queryForObject(
+            "SELECT count(*) FROM audit_log WHERE action = 'dashboard.read' AND detail->>'dashboard' = 'renewals' AND reason = 'weekly renewal review'", Int::class.java)!!)
+        assertEquals("dashboard_not_found", get("/v1/admin/dashboard/secret", coordinator(d)).expect(404).body()["code"].asText())
+        get("/v1/admin/dashboard/overview", newTechIn().token).expect(403)
+    }
+}

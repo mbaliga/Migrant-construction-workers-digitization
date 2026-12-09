@@ -60,7 +60,7 @@ class SyncPullTest : SyncTestBase() {
         assertEquals(name, w["data"]["full_name"].asText()); assertEquals(phone, w["data"]["phone"].asText())
         assertEquals(4, w["data"]["aadhaar_last4"].asText().length)
         val raw = mapper.writeValueAsString(all)
-        listOf("social_category", "aadhaar_ref", "aadhaar_no", "ration_card", "998877665544", "bank_account", "geofence", "dob", "address").forEach { assertFalse(raw.contains(it), "payload contains $it") }
+        listOf("social_category", "aadhaar_ref", "aadhaar_no", "ration_card", "998877665544", "bank_account", "dob", "address").forEach { assertFalse(raw.contains(it), "payload contains $it") }
         val nominee = all.first { it["entity"].asText() == "nominee" }
         assertEquals("Fake Nominee", nominee["data"]["full_name"].asText()); assertNull(nominee["data"]["phone"]); assertNull(nominee["data"]["bank_account"])
     }

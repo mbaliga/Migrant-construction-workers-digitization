@@ -92,4 +92,8 @@ data class DeviceRevokedResponse(val deviceId: String, val revokedAt: java.time.
 data class AdminLoginBody(@field:NotBlank @field:Size(max = 200) val username: String = "", @field:NotBlank @field:Size(max = 200) val password: String = "")
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
-data class OidcLoginBody(@field:NotBlank @field:Size(max = 8000) val idToken: String = "")
+data class OidcLoginBody(
+    @field:NotBlank @field:Size(max = 8000) val idToken: String = "",
+    @field:Size(max = 200) @field:Schema(description = "The nonce sent in the authorization request; required when the server enforces nonces (default)")
+    val nonce: String? = null,
+)

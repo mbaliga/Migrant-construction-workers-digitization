@@ -10,6 +10,7 @@ import org.bocw.platform.common.ApiException
 import org.bocw.platform.common.ConflictException
 import org.bocw.platform.common.CurrentActor
 import org.bocw.platform.common.NotFoundException
+import org.bocw.platform.common.WorkerWrites
 import org.bocw.platform.common.RlsTransactions
 import org.bocw.platform.common.Role
 import org.bocw.shared.enums.ConsentMethod
@@ -39,7 +40,6 @@ class ConsentService(
         val PURPOSES = setOf("enrollment", "benefit_tracking", "research")
         val REQUIRED = listOf("enrollment", "benefit_tracking")
         private val LANG = Regex("^[a-z]{2,3}$")
-        private val WRITERS = arrayOf(Role.FIELD_TECH, Role.SUPER_ADMIN, Role.WORKER)
         /** Device clocks drift; a consent time further than this in the future is rejected. */
         private val FUTURE_TOLERANCE: Duration = Duration.ofMinutes(5)
     }
@@ -79,8 +79,9 @@ class ConsentService(
     }
 
     /** @return the consent and whether it was newly recorded (false: the same consent already existed, nothing was written). */
-    fun give(workerId: UUID, req: ConsentRequest): Pair<ConsentView, Boolean> {
-        val actor = CurrentActor.require(*WRITERS)
+    /** [clientId]: the id chosen offline (sync push create); a server UUIDv7 otherwise. */
+    fun give(workerId: UUID, req: ConsentRequest, clientId: UUID? = null): Pair<ConsentView, Boolean> {
+        val actor = WorkerWrites.require(allowWorker = true)
         val issues = mutableListOf<org.bocw.shared.validation.ValidationIssue>()
         val purpose = req.purpose
         if (purpose == null || purpose !in PURPOSES) issues += error("purpose", "purpose.invalid", "Purpose must be enrollment, benefit_tracking or research.")
@@ -94,7 +95,7 @@ class ConsentService(
         if (givenAt.isAfter(now.plus(FUTURE_TOLERANCE))) issues += error("given_at", "given_at.future", "Consent time is in the future.")
         if (issues.hasErrors()) throw validationFailed(issues)
 
-        val id = UUID.fromString(Uuid7.generate())
+        val id = clientId ?: UUID.fromString(Uuid7.generate())
         val language = req.language!!.trim().lowercase()
         val result = tx.runAsCurrent {
             requireWorker(workerId)
@@ -128,7 +129,7 @@ class ConsentService(
      * the worker asks for erasure instead (409 `withdrawal_not_supported`). Idempotent.
      */
     fun withdraw(workerId: UUID, consentId: UUID): WithdrawResponse {
-        CurrentActor.require(*WRITERS)
+        WorkerWrites.require(allowWorker = true)
         var changed = false
         val response = tx.runAsCurrent {
             requireWorker(workerId)
