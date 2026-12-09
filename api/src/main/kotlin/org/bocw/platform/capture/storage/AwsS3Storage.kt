@@ -54,6 +54,19 @@ class AwsS3Storage(
         return PresignedUpload(presigned.url().toString(), headers, clock.instant().plus(expiry))
     }
 
+    override fun presignInternalPut(key: String, contentType: String, expiry: Duration): PresignedUpload {
+        val put = PutObjectRequest.builder().bucket(bucket).key(key).contentType(contentType).build()
+        val presigned = internalPresigner.presignPutObject(PutObjectPresignRequest.builder().signatureDuration(expiry).putObjectRequest(put).build())
+        val headers = presigned.signedHeaders().filterKeys { !it.equals("host", ignoreCase = true) }.mapValues { it.value.joinToString(",") }
+        return PresignedUpload(presigned.url().toString(), headers, clock.instant().plus(expiry))
+    }
+
+    override fun presignPublicGet(key: String, expiry: Duration): String =
+        publicPresigner.presignGetObject(
+            GetObjectPresignRequest.builder().signatureDuration(expiry)
+                .getObjectRequest(GetObjectRequest.builder().bucket(bucket).key(key).build()).build(),
+        ).url().toString()
+
     override fun presignGet(key: String, expiry: Duration): String =
         internalPresigner.presignGetObject(
             GetObjectPresignRequest.builder().signatureDuration(expiry)

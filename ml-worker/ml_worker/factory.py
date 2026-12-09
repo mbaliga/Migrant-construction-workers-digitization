@@ -1,10 +1,10 @@
-"""Adapter selection by environment (OCR_ENGINE=mock|bhashini, ASR_ENGINE, TRANSLATOR, FACT_EXTRACTOR)."""
+"""Adapter selection by environment (OCR_ENGINE=mock|bhashini, ASR_ENGINE, TRANSLATOR, FACT_EXTRACTOR, TTS_ENGINE)."""
 from __future__ import annotations
 
-from .adapters.bhashini import BhashiniAsrEngine, BhashiniOcrEngine, BhashiniTranslator
-from .adapters.mock import MockAsrEngine, MockFactExtractor, MockOcrEngine, MockTranslator
+from .adapters.bhashini import BhashiniAsrEngine, BhashiniOcrEngine, BhashiniTranslator, BhashiniTtsEngine
+from .adapters.mock import MockAsrEngine, MockFactExtractor, MockOcrEngine, MockTranslator, MockTtsEngine
 from .config import ConfigError, Settings
-from .interfaces import AsrEngine, FactExtractor, OcrEngine, Translator
+from .interfaces import AsrEngine, FactExtractor, OcrEngine, Translator, TtsEngine
 
 
 def _pick(kind: str, name: str, table: dict):
@@ -32,3 +32,8 @@ def build_translator(s: Settings) -> Translator:
 def build_fact_extractor(s: Settings) -> FactExtractor:
     _pick("FACT_EXTRACTOR", s.fact_extractor, {"mock": MockFactExtractor})  # LLM extractor is future work
     return MockFactExtractor()
+
+
+def build_tts(s: Settings) -> TtsEngine:
+    cls = _pick("TTS_ENGINE", s.tts_engine, {"mock": MockTtsEngine, "bhashini": BhashiniTtsEngine})
+    return cls() if cls is MockTtsEngine else cls(s.bhashini, s.endpoint_policy)

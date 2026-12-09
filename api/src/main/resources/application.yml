@@ -80,5 +80,11 @@ bocw:
     lease-seconds: 120
     backoff-base-seconds: 30
     backoff-max-seconds: 3600
+  voice:
+    engine-label: ${VOICE_ENGINE_LABEL:v1}      # part of every TTS cache key: bump to re-render all clips (new engine/voice model)
+    languages: en,te,hi
+    queries-per-worker-per-day: 20
+    tts-misses-per-day: 200
+    prerender-on-startup: ${VOICE_PRERENDER_ON_STARTUP:true}
   capture:
     confidence-threshold: ${CAPTURE_CONFIDENCE_THRESHOLD:0.85}

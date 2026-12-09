@@ -200,3 +200,18 @@ Consolidated list of everything that stands between this build and a real deploy
 - [ ] Offline worker creates are accepted without consents (consents can follow in the same batch, as in REST); decide whether a pushed worker without enrollment consent should be flagged for follow-up
 - [ ] Site geofences are sent in full in the sync pull; simplify polygons (ST_SimplifyPreserveTopology) if large sites make the payload heavy
 - [ ] Grant `override_worker` to district coordinators only through a reviewed admin_user change (no UI yet); review the override history regularly
+
+## Voice (APPS_PLAN §6.5)
+- [ ] `BhashiniTtsEngine` is a SKELETON: verify the TTS request/response shape (audio field, sampling rate, gender/voice ids), get `BHASHINI_TTS_SERVICE_ID` per language, and confirm quotas; keep a self-hosted India-hosted fallback (AI4Bharat Indic TTS) behind the same `TtsEngine` Protocol
+- [ ] te/hi phrases are machine placeholders (`needs_review = true`); have native speakers review every phrase and the scheme names, then set `source = 'human'` (bumps the version and re-renders); add ur/bho/or if the pilot needs them
+- [ ] te/hi dates are spoken as dd-MM-yyyy digits; decide native month names / spoken number formats with the NGO
+- [ ] S3 lifecycle rules: expire `vq/` objects after 1 day (backstop for audio whose job never ran), and review `tts/w/`; the bucket must stay private (presigned GET only) with long max-age only on `tts/public/` (immutable, content-addressed names) behind an optional CDN
+- [ ] Worker-scoped clip objects and question audio are plaintext objects in the bucket until deleted (erasure deletes them, the key shred does not cover them); encrypt per worker (SSE-C or app-level) as for scans
+- [ ] The presigned PUT for tts output is not bound to length/digest; with MinIO/S3 not returning a checksum the api can only check the size. Consider a second step where the api fetches and hashes the object, or a per-job upload size cap via a POST policy
+- [ ] No clean-up of unused public clips (old phrase versions, old engine labels, one-off dated clips); add a job deleting clips with `last_used_at` older than N days and their objects
+- [ ] Phrase deletions are not visible in `/v1/voice/phrases?since=` (soft-deleted rows are filtered out); add tombstones if phrases are ever removed
+- [ ] There is no admin API for the phrase catalog (edits are migrations); add review tooling for the NGO's translators
+- [ ] Voice query transcripts are kept until erasure; set a retention period (e.g. 90 days) and a purge job
+- [ ] Intent matching is a keyword table; measure it on real (anonymised, consented) questions and replace it with a classifier if needed; add admin voice input (`asr_query` with admin scope) for `/v1/admin/ask` later
+- [ ] Rate limits are counted in Postgres per request; add alerts on tts / asr_query job depth and on `voice_rate_limited` rates; Bhashini cost monitoring
+- [ ] The endpoint guard stays lexical for TTS too: pin ml-worker egress at the network layer

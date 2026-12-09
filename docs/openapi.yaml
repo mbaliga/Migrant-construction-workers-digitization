@@ -61,6 +61,12 @@ tags:
 - name: Sync
   description: "Offline sync for field techs: change feed and batch push of the offline\
     \ write queue."
+- name: Voice
+  description: "Listen (text-to-speech) and spoken questions. On-device TTS first:\
+    \ every phrase and segment carries its text; server clips (WAV) are the fallback.\
+    \ Public clips hold only catalog phrases with non-PII parameters and are shared\
+    \ and cacheable; worker clips and spoken questions need the worker's `voice_assist`\
+    \ consent. Daily limits answer 429 `voice_rate_limited`."
 - name: Workers
   description: "Workers (Form XXVII applicants): create, read, patch, list, social\
     \ category, soft delete."
@@ -741,12 +747,13 @@ paths:
       tags:
       - Consent
       summary: Record a consent
-      description: "`purpose`: enrollment | benefit_tracking | research. `method`:\
-        \ thumbprint_on_form | voice_recorded | app_tap. `given_at` defaults to now.\
-        \ With `dependant_id` (a dependant under 18) the consent is recorded as given\
-        \ by a guardian (`given_by = guardian_for_minor`); it does not count towards\
-        \ activation. 201 when recorded, 200 with the existing consent when the same\
-        \ purpose and notice version is already active."
+      description: "`purpose`: enrollment | benefit_tracking | research | voice_assist\
+        \ (spoken questions and personal voice clips). `method`: thumbprint_on_form\
+        \ | voice_recorded | app_tap. `given_at` defaults to now. With `dependant_id`\
+        \ (a dependant under 18) the consent is recorded as given by a guardian (`given_by\
+        \ = guardian_for_minor`); it does not count towards activation. 201 when recorded,\
+        \ 200 with the existing consent when the same purpose and notice version is\
+        \ already active."
       operationId: give
       parameters:
       - name: id
@@ -787,9 +794,10 @@ paths:
       tags:
       - Consent
       summary: Withdraw a consent
-      description: "`research`: no further effect. `benefit_tracking`: an active worker\
-        \ returns to `draft` (re-consent to re-activate). `enrollment` cannot be withdrawn\
-        \ (409 `withdrawal_not_supported`; request erasure). Idempotent."
+      description: "`research`, `voice_assist`: no further effect on the worker (voice\
+        \ features stop). `benefit_tracking`: an active worker returns to `draft`\
+        \ (re-consent to re-activate). `enrollment` cannot be withdrawn (409 `withdrawal_not_supported`;\
+        \ request erasure). Idempotent."
       operationId: withdraw
       parameters:
       - name: id
@@ -865,6 +873,108 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/WorkerWriteResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/voice/tts:
+    post:
+      tags:
+      - Voice
+      summary: Get or request a clip
+      description: "Either `phrase_id` (+ `params` of the phrase's non-PII types:\
+        \ date, number, amount_inr, scheme_code, reason_code, state_chip) for a public\
+        \ clip, or `text` for a clip of the worker's own words (workers only, `voice_assist`\
+        \ consent, 403 `voice_assist_consent_required`). 200 with `url` when the clip\
+        \ is ready; 202 with `retry_after_seconds` while the ml-worker renders it\
+        \ (poll GET /v1/voice/tts/{id}). Cache misses count against a daily limit\
+        \ (429 `voice_rate_limited`). Worker clips are served with Cache-Control no-store."
+      operationId: tts
+      parameters:
+      - name: Accept-Language
+        in: header
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TtsRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ClipView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/voice/queries:
+    post:
+      tags:
+      - Voice
+      summary: Ask a spoken question (worker)
+      description: "Declare the recording (content type, exact size, SHA-256); answers\
+        \ a presigned PUT bound to them (send exactly `upload.headers`). Needs `voice_assist`\
+        \ consent (403 `voice_assist_consent_required`); at most 20 per day (429 `voice_rate_limited`).\
+        \ Audit `voice.query` (ids and language only)."
+      operationId: createQuery
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VoiceQueryRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/VoiceQueryView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/voice/queries/{id}/complete:
+    post:
+      tags:
+      - Voice
+      summary: The recording is uploaded
+      description: "Verifies size, type and SHA-256 (409 `upload_missing`, 422 `upload_mismatch`\
+        \ with `state`, 409 `voice_query_expired` after 24 h) and queues the transcription.\
+        \ Idempotent. Poll GET /v1/voice/queries/{id}."
+      operationId: completeQuery
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "202":
+          description: Accepted
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/VoiceQueryView"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -3135,6 +3245,113 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/voice/tts/{id}:
+    get:
+      tags:
+      - Voice
+      summary: Clip status
+      description: "200 for ready and failed clips, 202 while queued. A worker clip\
+        \ is visible only to its worker (404 otherwise)."
+      operationId: clip
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ClipView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/voice/queries/{id}:
+    get:
+      tags:
+      - Voice
+      summary: "Transcript, intent and spoken answer (worker)"
+      description: "`intent`: my_schemes | claim_status | renewal | call_ngo | unknown;\
+        \ `action` tells the app where to go; `answer` is a segment to play. The audio\
+        \ is deleted once transcribed; the transcript is encrypted under the worker's\
+        \ key and its read is audit logged."
+      operationId: getQuery
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/VoiceQueryView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/voice/phrases:
+    get:
+      tags:
+      - Voice
+      summary: Phrase manifest for offline prefetch
+      description: "Catalog phrases of one language changed after `since` (all when\
+        \ absent), oldest change first, up to 500 per page (`more` + `cursor`). Fixed\
+        \ phrases carry their pre-rendered public clip (`clip.url` presigned, `clip.cache_key_hex`\
+        \ stable: key the phone's cache on it). te/hi texts marked `needs_review`\
+        \ are machine placeholders awaiting a native speaker. Any signed-in role."
+      operationId: phrases
+      parameters:
+      - name: lang
+        in: query
+        description: "en | te | hi (default: Accept-Language, else en)"
+        required: false
+        schema:
+          type: string
+      - name: since
+        in: query
+        description: "ISO instant: only phrases changed after it (the previous `cursor`)"
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: Accept-Language
+        in: header
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PhraseManifest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/sync:
     get:
       tags:
@@ -3265,6 +3482,56 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/SchemeChip"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/me/schemes/{code}/listen:
+    get:
+      tags:
+      - Voice
+      summary: Listen to one of my schemes (worker)
+      description: "A playlist of phrase segments built from the same eligibility\
+        \ rows as /v1/me/schemes: scheme name, state, unlock date, reason, renewal\
+        \ date, amount (and that it is unverified). Parameters are non-PII (dates,\
+        \ amounts, codes), so the clips are public and shared. Speak `text` on the\
+        \ device when possible, else play `clip.url`. `clip` is null when the daily\
+        \ synthesis budget is spent. ETag + If-None-Match (304). 404 `scheme_not_found`\
+        \ for a scheme not on the worker's list."
+      operationId: listen
+      parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: lang
+        in: query
+        description: "en | te | hi (default: Accept-Language, else en)"
+        required: false
+        schema:
+          type: string
+      - name: Accept-Language
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: If-None-Match
+        in: header
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ListenResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -4653,6 +4920,7 @@ components:
           - enrollment
           - benefit_tracking
           - research
+          - voice_assist
         notice_version:
           type: string
         language:
@@ -4734,6 +5002,213 @@ components:
       required:
       - consent
       - worker_status
+    JsonNode: {}
+    TtsRequest:
+      type: object
+      properties:
+        phrase_id:
+          type: string
+          description: A catalog phrase (public clip). Exactly one of phrase_id and
+            text.
+        params:
+          oneOf:
+          - $ref: "#/components/schemas/JsonNode"
+          - type: "null"
+        text:
+          type:
+          - string
+          - "null"
+          description: "Free text for a worker-scoped clip (workers only, needs voice_assist\
+            \ consent, max 300 characters)"
+        lang:
+          type:
+          - string
+          - "null"
+          description: "en | te | hi (default: Accept-Language, else en)"
+        voice:
+          type:
+          - string
+          - "null"
+          description: "Voice id, default `default`"
+    ClipView:
+      type: object
+      properties:
+        clip_id:
+          type: string
+          format: uuid
+        scope:
+          type: string
+          description: "public (phrase + non-PII params, shared cache) | worker (the\
+            \ caller's own free text, private)"
+        status:
+          type: string
+          description: queued | ready | failed
+        lang:
+          type: string
+        voice:
+          type: string
+        url:
+          type:
+          - string
+          - "null"
+          description: "Presigned GET of the audio, only when ready. Worker clips:\
+            \ short-lived, do not cache (no-store)."
+        expires_at:
+          type: string
+          format: date-time
+        content_type:
+          type: string
+        duration_ms:
+          type: integer
+          format: int64
+        bytes:
+          type:
+          - integer
+          - "null"
+          format: int64
+        sha256:
+          type:
+          - string
+          - "null"
+        cache_key_hex:
+          type: string
+          description: "Public clips: stable cache key (hex HMAC) to key an offline\
+            \ cache on; null for worker clips"
+        text:
+          type:
+          - string
+          - "null"
+          description: "Public clips: the text spoken, for on-device TTS first; null\
+            \ for worker clips"
+        retry_after_seconds:
+          type: integer
+          format: int32
+          description: "While queued: poll GET /v1/voice/tts/{id} after this many\
+            \ seconds"
+      required:
+      - clip_id
+      - content_type
+      - lang
+      - scope
+      - status
+      - voice
+    VoiceQueryRequest:
+      type: object
+      properties:
+        content_type:
+          type: string
+          description: "Audio container, e.g. audio/mp4 (default), audio/ogg, audio/wav"
+        size:
+          type:
+          - integer
+          - "null"
+          format: int64
+          description: Exact byte size of the recording (max 2 MB)
+        sha256:
+          type:
+          - string
+          - "null"
+          description: Lowercase hex SHA-256 of the recording; the upload is bound
+            to it
+        language_hint:
+          type: string
+          description: te | hi | en ... when the app knows the spoken language; detected
+            otherwise
+    ListenSegment:
+      type: object
+      properties:
+        phrase_id:
+          type: string
+        lang:
+          type: string
+        params:
+          type: object
+          additionalProperties:
+            type: string
+        text:
+          type: string
+          description: "What to say; speak it on the device when possible, play `clip.url`\
+            \ otherwise"
+        needs_review:
+          type: boolean
+        clip:
+          oneOf:
+          - $ref: "#/components/schemas/ClipView"
+          - type: "null"
+      required:
+      - lang
+      - needs_review
+      - params
+      - phrase_id
+      - text
+    VoiceQueryView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          description: awaiting_upload | transcribing | done | failed
+        language_hint:
+          type: string
+        detected_language:
+          type: string
+        transcript:
+          type:
+          - string
+          - "null"
+          description: "What the worker said, in the spoken language (only to the\
+            \ worker; audit logged)"
+        transcript_en:
+          type: string
+        intent:
+          type:
+          - string
+          - "null"
+          description: my_schemes | claim_status | renewal | call_ngo | unknown
+        action:
+          type:
+          - string
+          - "null"
+          description: "What the app should do: open_my_schemes | open_claims | open_renewal\
+            \ | call_ngo | none"
+        answer:
+          oneOf:
+          - $ref: "#/components/schemas/ListenSegment"
+          - type: "null"
+        upload:
+          oneOf:
+          - $ref: "#/components/schemas/VoiceUpload"
+          - type: "null"
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+      required:
+      - created_at
+      - expires_at
+      - id
+      - status
+    VoiceUpload:
+      type: object
+      properties:
+        url:
+          type: string
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+          description: Send exactly these headers with the PUT
+        expires_at:
+          type: string
+          format: date-time
+      required:
+      - expires_at
+      - headers
+      - url
     PushOperation:
       type: object
       properties:
@@ -6781,6 +7256,66 @@ components:
       - scheme_code
       - state
       - state_chip
+    PhraseEntry:
+      type: object
+      properties:
+        phrase_id:
+          type: string
+        lang:
+          type: string
+        text:
+          type: string
+        params_schema:
+          type: object
+          additionalProperties:
+            type: string
+          description: Parameter name -> type (date | number | amount_inr | scheme_code
+            | reason_code | state_chip); empty for fixed phrases
+        version:
+          type: integer
+          format: int32
+        needs_review:
+          type: boolean
+          description: true for machine placeholder translations (te/hi) awaiting
+            review by a native speaker
+        updated_at:
+          type: string
+          format: date-time
+        clip:
+          oneOf:
+          - $ref: "#/components/schemas/ClipView"
+          - type: "null"
+      required:
+      - lang
+      - needs_review
+      - params_schema
+      - phrase_id
+      - text
+      - updated_at
+      - version
+    PhraseManifest:
+      type: object
+      properties:
+        lang:
+          type: string
+        cursor:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: Pass as `since` to get only later changes; null when the page
+            is empty
+        more:
+          type: boolean
+          description: "true when more changes follow: call again with `since` = cursor"
+        phrases:
+          type: array
+          items:
+            $ref: "#/components/schemas/PhraseEntry"
+      required:
+      - lang
+      - more
+      - phrases
     SyncChange:
       type: object
       properties:
@@ -6906,6 +7441,21 @@ components:
       - tech_id
       - week_start
       - workers_registered_this_week
+    ListenResponse:
+      type: object
+      properties:
+        scheme_code:
+          type: string
+        lang:
+          type: string
+        segments:
+          type: array
+          items:
+            $ref: "#/components/schemas/ListenSegment"
+      required:
+      - lang
+      - scheme_code
+      - segments
     EmulationBanner:
       type: object
       properties:
@@ -7202,7 +7752,6 @@ components:
       - field_key
       - needs_confirmation
       - source
-    JsonNode: {}
     ScanDto:
       type: object
       properties:

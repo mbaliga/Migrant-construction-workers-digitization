@@ -14,6 +14,8 @@ TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates"
 TOKEN = "test-token"
 OBJ = "https://files.example.test/scan1.png?X-Amz-Signature=abc123"
 AUD = "https://files.example.test/note1.wav?X-Amz-Signature=abc123"
+QAUD = "https://files.example.test/query1.m4a?X-Amz-Signature=abc123"
+PUT = "https://files.example.test/tts/public/0a1b2c.wav?X-Amz-Signature=abc123"
 
 
 def png_bytes(size=(800, 1100)) -> bytes:
@@ -33,11 +35,21 @@ class FakeApi:
         self.storage_got_token = False
         self.fail_claims = 0
         self.fail_results = 0
+        self.uploads: dict[str, tuple[dict, bytes]] = {}
+        self.fail_uploads = 0
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if request.url.host == "files.example.test":
             self.storage_got_token |= "x-service-token" in request.headers
+            if request.method == "PUT":
+                if self.fail_uploads:
+                    self.fail_uploads -= 1
+                    return httpx.Response(503)
+                self.uploads[path] = (dict(request.headers), request.content)
+                return httpx.Response(200)
+            if path.endswith("query1.m4a"):
+                return httpx.Response(200, content=b"mock-query:claim_status")
             if path.endswith("scan1.png"):
                 return httpx.Response(200, content=png_bytes())
             if path.endswith("note1.wav"):
@@ -70,6 +82,19 @@ def ocr_job(job_id="11111111-1111-1111-1111-111111111111", page=1, **over):
 def asr_job(job_id="22222222-2222-2222-2222-222222222222", hint="bho"):
     return {"job_id": job_id, "kind": "asr", "bundle_id": "b1", "attempt": 1,
             "payload": {"voice_note_id": "v1", "audio_url": AUD, "language_hint": hint}}
+
+
+def tts_job(job_id="33333333-3333-3333-3333-333333333333", text="Children's education scholarship", lang="en",
+            **over):
+    payload = {"tts_clip_id": "c1", "text": text, "lang": lang, "voice": "default", "content_type": "audio/wav",
+               "put_url": PUT, "put_headers": {"content-type": "audio/wav"}}
+    payload.update(over)
+    return {"job_id": job_id, "kind": "tts", "bundle_id": None, "attempt": 1, "payload": payload}
+
+
+def asr_query_job(job_id="44444444-4444-4444-4444-444444444444", hint="hi"):
+    return {"job_id": job_id, "kind": "asr_query", "bundle_id": None, "attempt": 1,
+            "payload": {"voice_query_id": "q1", "audio_url": QAUD, "language_hint": hint}}
 
 
 @pytest.fixture

@@ -219,7 +219,7 @@ class ConsentController(private val consents: ConsentService) {
     @PostMapping("/v1/workers/{id}/consents")
     @Operation(
         summary = "Record a consent",
-        description = "`purpose`: enrollment | benefit_tracking | research. `method`: thumbprint_on_form | voice_recorded | app_tap. `given_at` defaults to now. " +
+        description = "`purpose`: enrollment | benefit_tracking | research | voice_assist (spoken questions and personal voice clips). `method`: thumbprint_on_form | voice_recorded | app_tap. `given_at` defaults to now. " +
             "With `dependant_id` (a dependant under 18) the consent is recorded as given by a guardian (`given_by = guardian_for_minor`); it does not count towards activation. " +
             "201 when recorded, 200 with the existing consent when the same purpose and notice version is already active.",
         responses = [ApiResponse(responseCode = "201", description = "Recorded"), ApiResponse(responseCode = "200", description = "Already recorded")],
@@ -230,7 +230,7 @@ class ConsentController(private val consents: ConsentService) {
     @PostMapping("/v1/workers/{id}/consents/{consentId}/withdraw")
     @Operation(
         summary = "Withdraw a consent",
-        description = "`research`: no further effect. `benefit_tracking`: an active worker returns to `draft` (re-consent to re-activate). `enrollment` cannot be withdrawn (409 `withdrawal_not_supported`; request erasure). Idempotent.",
+        description = "`research`, `voice_assist`: no further effect on the worker (voice features stop). `benefit_tracking`: an active worker returns to `draft` (re-consent to re-activate). `enrollment` cannot be withdrawn (409 `withdrawal_not_supported`; request erasure). Idempotent.",
     )
     fun withdraw(@PathVariable id: UUID, @PathVariable consentId: UUID): WithdrawResponse = consents.withdraw(id, consentId)
 }

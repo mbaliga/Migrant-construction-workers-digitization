@@ -152,19 +152,27 @@ class SchemesService(
             val name = runCatching { columns.forRow("nominee", it.id, workerId).dec("full_name_enc", it.enc) }.getOrNull() ?: "-"
             NomineeDisplay(if (level == PiiLevel.FULL) name else Masking.name(name), it.relation, it.share)
         }
-        val chips = rows.map { r ->
-            val chip = chipOf(r, today)
-            SchemeChip(
-                r.code, SchemeNames.localise(r.nameEn, r.i18n, langs), r.benefitType, r.amount, amountIsPlaceholder = !r.amountVerified, needsVerification = r.needsVerification,
-                stateChip = chip, state = r.state, unlocksOn = r.unlocksOn, reason = r.reason, reasonCode = r.reasonCode, claimInProgress = r.claimOpen,
-                renewalDue = renewalDue(r, today), renewalDueOn = r.renewalDueOn, validUntil = r.validUntil, nomineeDisplay = if (r.forNominee) display else null,
-            )
-        }
+        val chips = rows.map { r -> chip(r, today, langs, if (r.forNominee) display else null) }
         // reading a nominee's name is a read of personal data; staff reads are always logged. A worker reading their own non-personal
         // eligibility is not (it would put every home-screen load behind the single audit hash chain).
         if (display != null && chips.any { it.nomineeDisplay != null }) audit.record(auditAction, "worker", workerId, reason, mapOf("nominees" to display.size.toString(), "pii" to level.name.lowercase()))
         else if (staff) audit.record(auditAction, "worker", workerId, reason, mapOf("schemes" to chips.size.toString()))
         return ResponseEntity.ok().eTag(etag).cacheControl(cc).header(HttpHeaders.VARY, "Accept-Language, Authorization").body(chips)
+    }
+
+    private fun chip(r: Row, today: LocalDate, langs: List<String>, display: List<NomineeDisplay>?) = SchemeChip(
+        r.code, SchemeNames.localise(r.nameEn, r.i18n, langs), r.benefitType, r.amount, amountIsPlaceholder = !r.amountVerified, needsVerification = r.needsVerification,
+        stateChip = chipOf(r, today), state = r.state, unlocksOn = r.unlocksOn, reason = r.reason, reasonCode = r.reasonCode, claimInProgress = r.claimOpen,
+        renewalDue = renewalDue(r, today), renewalDueOn = r.renewalDueOn, validUntil = r.validUntil, nomineeDisplay = display,
+    )
+
+    /**
+     * The same chips as `/v1/me/schemes` without nominee names (nothing is decrypted, nothing audited): the input of the voice module's
+     * listen playlists. Runs in the caller's RLS context.
+     */
+    fun chipsWithoutNominees(workerId: UUID, langs: List<String>): List<SchemeChip> {
+        val today = Biz.todayJava(clock)
+        return tx.runAsCurrent { rows(workerId) }.map { chip(it, today, langs, null) }
     }
 
     private fun etagOf(rows: List<Row>, noms: List<NomRow>, langs: List<String>, today: LocalDate, level: PiiLevel): String {

@@ -29,6 +29,15 @@ class FakeS3Storage(private val clock: Clock = Clock.systemUTC()) : S3Storage {
             expiresAt = clock.instant().plus(expiry),
         ).also { presignedPuts[key] = it }
 
+    override fun presignInternalPut(key: String, contentType: String, expiry: Duration): PresignedUpload =
+        PresignedUpload(
+            url = "https://fake-s3.internal.test/$key?X-Amz-Expires=${expiry.seconds}&X-Amz-Signature=fake",
+            headers = mapOf("content-type" to contentType),
+            expiresAt = clock.instant().plus(expiry),
+        ).also { presignedPuts[key] = it }
+
+    override fun presignPublicGet(key: String, expiry: Duration): String = "https://fake-s3.example.test/$key?X-Amz-Expires=${expiry.seconds}&X-Amz-Signature=fake"
+
     override fun presignGet(key: String, expiry: Duration): String = "https://fake-s3.internal.test/$key?X-Amz-Expires=${expiry.seconds}&X-Amz-Signature=fake"
 
     override fun head(key: String): StoredObject? = objects[key]?.let { StoredObject(it.bytes.size.toLong(), it.contentType, it.sha256Hex, sha256Verified = true) }

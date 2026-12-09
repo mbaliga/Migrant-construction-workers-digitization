@@ -1,0 +1,13 @@
+{
+  "status": "done",
+  "error": null,
+  "ocr": null,
+  "asr": {
+    "engine": "mock-asr+mock-translate",
+    "detected_language": "hi",
+    "transcript_orig": "मेरे दावे की स्थिति क्या है?",
+    "transcript_en": "What is the status of my claim?",
+    "confidence": 0.88,
+    "facts": []
+  }
+}

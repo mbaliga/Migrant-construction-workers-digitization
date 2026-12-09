@@ -67,7 +67,11 @@ at once; starting a new session ends the admin's previous one. Audit rows of the
 | `GET /v1/workers/{id}` (own id) | Own record (the worker sees their social category and Aadhaar last 4 only). |
 | `GET /v1/workers/{id}/social-category` | Own social category (audited). |
 | `GET /v1/claims`, `GET /v1/claims/{id}` | Own claims and their status. |
-| `POST /v1/workers/{id}/consents`, `.../consents/{consentId}/withdraw` | Consent management (enrollment, benefit_tracking, research). |
+| `POST /v1/workers/{id}/consents`, `.../consents/{consentId}/withdraw` | Consent management (enrollment, benefit_tracking, research, voice_assist). |
+| `GET /v1/me/schemes/{code}/listen?lang=` | "Listen" for one scheme: a playlist of segments (scheme name, state, unlock date, reason, renewal date, amount) built from the same eligibility rows as `/v1/me/schemes`. Each segment has `text` (speak it with on-device TTS first) and a public `clip` (presigned WAV URL when ready, or `queued`). ETag + `If-None-Match` (304). Parameters are non-PII (dates, amounts, codes), so the clips are shared between workers. |
+| `GET /v1/voice/phrases?lang=&since=` | Phrase manifest for offline prefetch: catalog texts (te/hi flagged `needs_review` = machine placeholder) and, for fixed phrases, the pre-rendered clip with a stable `cache_key_hex` to key the phone's cache on. Page with `since` = previous `cursor` while `more`. Any signed-in role. |
+| `POST /v1/voice/tts`, `GET /v1/voice/tts/{id}` | A clip for `phrase_id` + `params` (types date, number, amount_inr, scheme_code, reason_code, state_chip) or, for the worker's own words, `text` (needs `voice_assist` consent; private, `Cache-Control: no-store`, short-lived URL, erased with the worker). 200 when ready, 202 + `Retry-After` while the ml-worker renders it. Cache misses are limited per day (429 `voice_rate_limited`). |
+| `POST /v1/voice/queries`, `POST /v1/voice/queries/{id}/complete`, `GET /v1/voice/queries/{id}` | Spoken question (needs `voice_assist`; 20 per day, 429 `voice_rate_limited`): declare size + SHA-256, PUT to the presigned URL with exactly `upload.headers`, complete (409 `upload_missing`, 422 `upload_mismatch`), then poll: `transcript`, `intent` (`my_schemes`, `claim_status`, `renewal`, `call_ngo`, `unknown`), `action` (`open_my_schemes`, `open_claims`, `open_renewal`, `call_ngo`, `none`) and a spoken `answer` segment. The audio is deleted once transcribed. |
 | `/v1/auth/worker/*`, `/v1/auth/refresh`, `/v1/auth/logout` | Login (see above). |
 
 ## Field tech app

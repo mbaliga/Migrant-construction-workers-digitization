@@ -15,7 +15,11 @@ data class ClaimRequest(val workerId: String, val kinds: List<String>, val max: 
 data class ClaimedJobDto(val jobId: UUID, val kind: String, val bundleId: UUID?, val attempt: Int, val payload: JsonNode)
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
-data class MlResultRequest(val status: String, val error: String? = null, val ocr: OcrResultDto? = null, val asr: AsrResultDto? = null)
+data class MlResultRequest(val status: String, val error: String? = null, val ocr: OcrResultDto? = null, val asr: AsrResultDto? = null, val tts: TtsResultDto? = null)
+
+/** tts job result: the audio is already in the object store (presigned PUT); this describes it. */
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class TtsResultDto(val engine: String, val mime: String, val bytes: Long, val sha256: String, val durationMs: Long)
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class OcrResultDto(val engine: String, val fields: List<OcrFieldDto>)

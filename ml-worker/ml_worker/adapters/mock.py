@@ -5,11 +5,13 @@ The mock OCR ignores pixels entirely: the pipeline still crops and passes real i
 from __future__ import annotations
 
 import hashlib
+import io
 import re
+import wave
 
 from PIL import Image
 
-from ..interfaces import AsrResult, Fact, OcrFieldResult, ScriptHint, Zone
+from ..interfaces import AsrResult, Fact, OcrFieldResult, ScriptHint, TtsAudio, Zone
 
 # key -> (value as written, English transliteration or None, script, confidence)
 _F = tuple[str, str | None, str, float]
@@ -96,10 +98,33 @@ MOCK_TRANSLATIONS: dict[str, str] = {
 }
 
 
+# Spoken questions for the worker app's voice query (asr_query). Test hook: audio bytes starting with
+# b"mock-query:<intent>" make the mock "hear" that question; real engines obviously ignore this.
+MOCK_QUERY_SAMPLES: dict[str, dict[str, tuple[str, str]]] = {
+    "my_schemes": {"te": ("నాకు ఏ పథకాలు వస్తాయి?", "Which schemes can I get?"),
+                   "hi": ("मुझे कौन सी योजनाएँ मिल सकती हैं?", "Which schemes can I get?")},
+    "claim_status": {"te": ("నా క్లెయిమ్ స్థితి ఏమిటి?", "What is the status of my claim?"),
+                     "hi": ("मेरे दावे की स्थिति क्या है?", "What is the status of my claim?")},
+    "renewal": {"te": ("నా కార్డు ఎప్పుడు రెన్యువల్ చేయాలి?", "When do I need to renew my card?"),
+                "hi": ("मुझे अपना कार्ड कब नवीनीकरण करना है?", "When do I need to renew my card?")},
+    "call_ngo": {"te": ("నేను సంస్థతో మాట్లాడాలి.", "I want to talk to the NGO."),
+                 "hi": ("मुझे संस्था से बात करनी है।", "I want to talk to the NGO.")},
+}
+MOCK_QUERY_PREFIX = b"mock-query:"
+for _intent, _by_lang in MOCK_QUERY_SAMPLES.items():
+    for _orig, _en in _by_lang.values():
+        MOCK_TRANSLATIONS[_orig] = _en
+
+
 class MockAsrEngine:
     name = "mock-asr"
 
     def transcribe(self, audio: bytes, language_hint: str | None) -> AsrResult:
+        if audio.startswith(MOCK_QUERY_PREFIX):
+            intent = audio[len(MOCK_QUERY_PREFIX):].decode("ascii", "replace").strip()
+            by_lang = MOCK_QUERY_SAMPLES.get(intent, MOCK_QUERY_SAMPLES["my_schemes"])
+            lang = language_hint if language_hint in by_lang else "te"
+            return AsrResult(by_lang[lang][0], lang, 0.88)
         langs = sorted(MOCK_ASR_SAMPLES)
         lang = language_hint if language_hint in MOCK_ASR_SAMPLES else None
         if lang is None:  # "detect": deterministic from the audio bytes
@@ -139,3 +164,35 @@ class MockFactExtractor:
         if m := re.search(r"\b(?:in|during) (" + _MONTHS + r")\b", text_en):
             facts.append(Fact("arrival", {"month": m.group(1)}, 0.7))
         return facts
+
+
+MOCK_TTS_SAMPLE_RATE = 8000
+
+
+class MockTtsEngine:
+    """Deterministic short WAV (8 kHz mono 16-bit square tone): same text/lang/voice -> byte-identical audio.
+
+    Integer-only synthesis so the golden contract file (size + sha256) is stable on every platform. Never says anything.
+    """
+
+    name = "mock-tts"
+
+    def synthesize(self, text: str, lang: str, voice: str) -> TtsAudio:
+        if not text.strip():
+            raise ValueError("empty text")
+        digest = hashlib.sha256(f"{lang}|{voice}|{text}".encode()).digest()
+        duration_ms = min(300 + 20 * len(text), 2000)
+        half = 4 + digest[0] % 12  # half-period in samples: ~330..1000 Hz
+        amp = 3000 + digest[1] * 16
+        n = MOCK_TTS_SAMPLE_RATE * duration_ms // 1000
+        frames = bytearray()
+        for i in range(n):
+            v = amp if (i // half) % 2 == 0 else -amp
+            frames += v.to_bytes(2, "little", signed=True)
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(MOCK_TTS_SAMPLE_RATE)
+            w.writeframes(bytes(frames))
+        return TtsAudio(buf.getvalue(), "audio/wav", duration_ms)

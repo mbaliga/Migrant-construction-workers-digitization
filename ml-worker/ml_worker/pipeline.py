@@ -1,13 +1,15 @@
-"""OCR and ASR job pipelines. Pure functions of (payload, bytes, engines): no network, no logging of values."""
+"""OCR, ASR, TTS and spoken-query job pipelines. Pure functions of (payload, bytes, engines): no network of their own
+(fetch/upload are injected), no logging of values."""
 from __future__ import annotations
 
+import hashlib
 import io
 from collections.abc import Callable
 from dataclasses import asdict
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from .interfaces import AsrEngine, FactExtractor, OcrEngine, Translator, Zone
+from .interfaces import AsrEngine, FactExtractor, OcrEngine, Translator, TtsEngine, Zone
 from .template import ExpandedField, FormTemplate, TemplateRegistry
 
 
@@ -83,4 +85,38 @@ def run_asr(payload: dict, fetch: Callable[[str], bytes], asr: AsrEngine, transl
         "transcript_en": text_en,
         "confidence": round(float(heard.confidence), 4),
         "facts": [asdict(f) for f in facts],
+    }
+
+
+TTS_MAX_TEXT = 1000
+
+
+def run_asr_query(payload: dict, fetch: Callable[[str], bytes], asr: AsrEngine, translator: Translator,
+                  extractor: FactExtractor) -> dict:
+    """A worker's spoken question: same transcription path as a voice note (the api matches the intent)."""
+    return run_asr(payload, fetch, asr, translator, extractor)
+
+
+def run_tts(payload: dict, tts: TtsEngine, upload: Callable[[str, dict, bytes], None]) -> dict:
+    """Synthesise and PUT the audio to the api's presigned URL. The ml-worker never holds storage credentials."""
+    text = payload.get("text") or ""
+    if not text.strip():
+        raise JobError("text is empty")
+    if len(text) > TTS_MAX_TEXT:
+        raise JobError("text is too long")
+    want = payload.get("content_type") or "audio/wav"
+    audio = tts.synthesize(text, payload.get("lang") or "en", payload.get("voice") or "default")
+    if audio.mime != want:
+        raise JobError(f"engine produced {audio.mime}, upload was presigned for {want}")
+    if not audio.data:
+        raise JobError("engine produced no audio")
+    headers = dict(payload.get("put_headers") or {})
+    headers.setdefault("content-type", want)
+    upload(payload["put_url"], headers, audio.data)
+    return {
+        "engine": tts.name,
+        "mime": audio.mime,
+        "bytes": len(audio.data),
+        "sha256": hashlib.sha256(audio.data).hexdigest(),
+        "duration_ms": int(audio.duration_ms),
     }

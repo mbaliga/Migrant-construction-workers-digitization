@@ -2,6 +2,8 @@
 
 * ocr_result.sample.json / asr_result.sample.json: exactly what the mock pipeline emits for a page-1 scan / a Bhojpuri note.
 * job_claim.sample.json: a claim response as the api produces it.
+* tts_result.sample.json / asr_query_result.sample.json: the mock output for the jobs in voice_job_claim.sample.json
+  (a public phrase rendered by MockTtsEngine and uploaded to the presigned PUT; a spoken question in Hindi).
 The api's ContractTest + BundleProcessingTest parse the same files strictly. Change the contract = change the fixtures,
 both suites and docs/BUILD_BRIEF.md together. Regenerate the golden outputs with `REGEN_CONTRACTS=1 pytest tests/test_contract.py`.
 """
@@ -56,17 +58,26 @@ class AsrOut(_M):
     facts: list[AsrFact]
 
 
+class TtsOut(_M):
+    engine: str
+    mime: Literal["audio/wav"]
+    bytes: int = Field(gt=0)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    duration_ms: int = Field(ge=0)
+
+
 class ResultBody(_M):
     status: Literal["done", "failed"]
     error: str | None
     ocr: OcrOut | None
     asr: AsrOut | None
+    tts: TtsOut | None = None  # present (non-null) only on tts results
 
 
 class ClaimedJob(_M):
     job_id: str
-    kind: Literal["ocr", "asr"]
-    bundle_id: str
+    kind: Literal["ocr", "asr", "tts", "asr_query"]
+    bundle_id: str | None
     attempt: int
     payload: dict
 
@@ -148,3 +159,39 @@ def test_failed_results_conform_too(job):
     fake = _run([job])
     body = ResultBody(**fake.results[job["job_id"]])
     assert body.status == "failed" and body.error and body.ocr is None and body.asr is None
+
+
+# ---------------------------------------------------------------------------------------------- voice (tts, asr_query)
+
+def test_voice_claim_sample_has_the_documented_payloads():
+    claimed = [ClaimedJob(**j) for j in load("voice_job_claim.sample.json")]
+    assert [j.kind for j in claimed] == ["tts", "asr_query"]
+    assert all(j.bundle_id is None for j in claimed)
+    assert set(claimed[0].payload) == {"tts_clip_id", "text", "lang", "voice", "content_type", "put_url", "put_headers"}
+    assert set(claimed[1].payload) == {"voice_query_id", "audio_url", "language_hint"}
+
+
+def test_tts_and_asr_query_outputs_match_the_golden_fixtures():
+    jobs = load("voice_job_claim.sample.json")
+    fake = _run(jobs)
+    tts_body, q_body = fake.results[jobs[0]["job_id"]], fake.results[jobs[1]["job_id"]]
+    ResultBody(**tts_body)
+    ResultBody(**q_body)
+    if os.environ.get("REGEN_CONTRACTS"):
+        _dump(CONTRACTS / "tts_result.sample.json", tts_body)
+        _dump(CONTRACTS / "asr_query_result.sample.json", q_body)
+    assert tts_body == load("tts_result.sample.json")
+    assert q_body == load("asr_query_result.sample.json")
+    # the bytes went to the presigned PUT with the signed headers and without the service token
+    (headers, data), = fake.uploads.values()
+    assert headers["content-type"] == "audio/wav" and "x-service-token" not in headers
+    assert len(data) == tts_body["tts"]["bytes"] and not fake.storage_got_token
+
+
+def test_voice_fixtures_conform():
+    tts = ResultBody(**load("tts_result.sample.json"))
+    q = ResultBody(**load("asr_query_result.sample.json"))
+    assert tts.status == "done" and tts.tts and tts.ocr is None and tts.asr is None
+    assert q.status == "done" and q.asr and q.tts is None and q.asr.transcript_en
+    assert set(load("asr_query_result.sample.json")) == {"status", "error", "ocr", "asr"}
+    assert set(load("tts_result.sample.json")) == {"status", "error", "ocr", "asr", "tts"}

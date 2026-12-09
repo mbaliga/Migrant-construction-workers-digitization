@@ -130,7 +130,7 @@ data class NomineeValidationResponse(val valid: Boolean, val errors: List<IssueD
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class ConsentRequest(
-    @field:Schema(allowableValues = ["enrollment", "benefit_tracking", "research"]) val purpose: String? = null,
+    @field:Schema(allowableValues = ["enrollment", "benefit_tracking", "research", "voice_assist"]) val purpose: String? = null,
     val noticeVersion: String? = null, val language: String? = null,
     @field:Schema(allowableValues = ["thumbprint_on_form", "voice_recorded", "app_tap"]) val method: String? = null,
     val evidenceKey: String? = null,

@@ -11,7 +11,7 @@ from fastapi import FastAPI, Header, HTTPException
 
 from .api_client import ApiClient, ApiError
 from .config import Settings
-from .factory import build_asr, build_fact_extractor, build_ocr, build_translator
+from .factory import build_asr, build_fact_extractor, build_ocr, build_translator, build_tts
 from .logging_setup import configure_logging
 from .metrics import Metrics
 from .runner import JobRunner
@@ -25,12 +25,13 @@ def build_runner(settings: Settings, client: httpx.Client | None = None, metrics
     """Builds engines first, so a forbidden (non-India) endpoint aborts startup with a clear error."""
     ocr, asr = build_ocr(settings), build_asr(settings)
     translator, extractor = build_translator(settings), build_fact_extractor(settings)
+    tts = build_tts(settings)
     client = client or httpx.Client(timeout=settings.http_timeout_s)
     kw = {"sleep": sleep} if sleep else {}
     api = ApiClient(settings.api_base_url, settings.service_token, client, settings.max_retries,
                     settings.backoff_base_s, **kw)
     return JobRunner(settings, api, ocr, asr, translator, extractor, TemplateRegistry(settings.template_dir),
-                     metrics)
+                     metrics, tts=tts)
 
 
 def create_app(settings: Settings | None = None, runner: JobRunner | None = None) -> FastAPI:
@@ -55,6 +56,7 @@ def create_app(settings: Settings | None = None, runner: JobRunner | None = None
     @app.get("/healthz")
     def healthz() -> dict:
         return {"status": "ok", "ocr_engine": runner.ocr.name, "asr_engine": runner.asr.name,
+                "tts_engine": runner.tts.name if runner.tts else None,
                 "poller": bool(thread and thread.is_alive())}
 
     @app.get("/metrics-lite")

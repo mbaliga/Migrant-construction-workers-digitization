@@ -20,6 +20,15 @@ interface S3Storage {
     /** Presigned GET for the ml-worker, reachable from inside the cluster (internal endpoint). */
     fun presignGet(key: String, expiry: Duration): String
 
+    /**
+     * Presigned PUT for the ml-worker (internal endpoint), bound to [contentType] only: the worker produces the bytes (TTS audio), so their
+     * length and digest are not known in advance. The api checks size (and digest where the store reports one) on the result.
+     */
+    fun presignInternalPut(key: String, contentType: String, expiry: Duration): PresignedUpload
+
+    /** Presigned GET for phones (public endpoint), e.g. TTS clips. */
+    fun presignPublicGet(key: String, expiry: Duration): String
+
     /** HEAD; null when the object does not exist. */
     fun head(key: String): StoredObject?
 

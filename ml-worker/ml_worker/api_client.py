@@ -65,3 +65,20 @@ class ApiClient:
             if attempt < self.max_retries:
                 self.sleep(self.backoff_base_s * (2**attempt))
         raise ApiError(f"download failed after retries: {type(last).__name__}")
+
+    def upload(self, url: str, headers: dict, data: bytes) -> None:
+        """PUT to a presigned URL with exactly the signed headers. The service token is NOT sent to storage."""
+        last: Exception | None = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                resp = self.client.put(url, content=data, headers=headers)
+                if resp.status_code < 400:
+                    return
+                if resp.status_code < 500 and resp.status_code != 429:
+                    raise ApiError(f"upload failed with {resp.status_code}")
+                last = ApiError(f"upload {resp.status_code}")
+            except httpx.TransportError as exc:
+                last = exc
+            if attempt < self.max_retries:
+                self.sleep(self.backoff_base_s * (2**attempt))
+        raise ApiError(f"upload failed after retries: {type(last).__name__}")

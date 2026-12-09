@@ -43,15 +43,18 @@ class MlJobService(
     private val audit: AuditService,
     private val app: AppProperties,
     private val clock: Clock,
+    extensionProvider: org.springframework.beans.factory.ObjectProvider<MlJobExtension>,
 ) : DeadJobListener {
     private val json = ObjectMapper()
     private val ML_KINDS = setOf(JobKind.OCR, JobKind.ASR)
+    private val extensions: Map<JobKind, MlJobExtension> by lazy { extensionProvider.orderedStream().toList().flatMap { e -> e.kinds.map { it to e } }.toMap() }
+    private val claimableKinds: Set<JobKind> get() = ML_KINDS + extensions.keys
 
     // ------------------------------------------------------------------ claim
 
     fun claim(req: ClaimRequest): List<ClaimedJobDto> {
         val errors = mutableListOf<Pair<String, String>>()
-        val kinds = req.kinds.mapNotNull { k -> JobKind.entries.firstOrNull { it.wire == k }?.takeIf { it in ML_KINDS } ?: run { errors += "kinds" to "unsupported_kind"; null } }.toSet()
+        val kinds = req.kinds.mapNotNull { k -> JobKind.entries.firstOrNull { it.wire == k }?.takeIf { it in claimableKinds } ?: run { errors += "kinds" to "unsupported_kind"; null } }.toSet()
         if (req.workerId.isBlank() || req.workerId.length > 100) errors += "worker_id" to "invalid"
         if (req.max !in 1..50) errors += "max" to "out_of_range"
         if (kinds.isEmpty() && errors.isEmpty()) errors += "kinds" to "required"
@@ -59,9 +62,14 @@ class MlJobService(
         val ttl = Duration.ofSeconds(app.storage.presignTtlSeconds)
         // jobs whose lease expired on their last attempt die inside recovery: close their bundles here, not only in the in-process poller
         queue.recoverExpired().forEach { onDead(it) }
-        return queue.claim(kinds, req.workerId, req.max).map { job ->
+        return queue.claim(kinds, req.workerId, req.max).mapNotNull { job ->
             val p = job.payload
             val out = json.createObjectNode()
+            extensions[job.kind]?.let { ext ->
+                val payload = ext.claimPayload(job, ttl)
+                if (payload == null) { queue.complete(job.id); return@mapNotNull null }
+                return@mapNotNull ClaimedJobDto(job.id, job.kind.wire, job.bundleId, job.attempt, payload)
+            }
             when (job.kind) {
                 JobKind.OCR -> {
                     out.put("scan_id", p.path("scan_id").asText()).put("doc_type", p.path("doc_type").asText()).put("template", p.path("template").asText())
@@ -82,11 +90,22 @@ class MlJobService(
     private class JobRow(val status: String, val kind: JobKind, val bundleId: UUID?, val payload: com.fasterxml.jackson.databind.JsonNode)
 
     fun result(jobId: UUID, req: MlResultRequest) {
-        val job = named.query("SELECT status, kind, bundle_id, payload::text FROM job WHERE id = :id AND kind IN ('ocr', 'asr')", mapOf("id" to jobId)) { rs, _ ->
+        val job = named.query("SELECT status, kind, bundle_id, payload::text FROM job WHERE id = :id AND kind IN (:kinds)", mapOf("id" to jobId, "kinds" to claimableKinds.map { it.wire })) { rs, _ ->
             JobRow(rs.getString(1), JobKind.fromWire(rs.getString(2)), rs.getObject(3, UUID::class.java), json.readTree(rs.getString(4)))
         }.firstOrNull() ?: throw NotFoundException("Job not found", "job_not_found")
         if (job.status == "done") return
         if (job.status == "dead") throw ApiException(HttpStatus.CONFLICT, "job_dead", "Job has exhausted its attempts")
+        extensions[job.kind]?.let { ext ->
+            when (req.status) {
+                "failed" -> {
+                    val outcome = queue.fail(jobId, (req.error ?: "worker reported failure").take(300))
+                    if (outcome?.dead == true) ext.onDead(DeadJob(jobId, job.kind, null, job.payload, req.error))
+                }
+                "done" -> ext.applyResult(jobId, job.payload, req)
+                else -> throw invalid("status" to "must_be_done_or_failed")
+            }
+            return
+        }
         val bundleId = job.bundleId ?: throw ApiException(HttpStatus.CONFLICT, "job_without_bundle", "Job has no bundle")
 
         when (req.status) {
@@ -232,6 +251,7 @@ class MlJobService(
 
     /** A job ran out of attempts: mark its file failed and send the bundle to a human (needs_review). */
     override fun onDead(job: DeadJob) {
+        extensions[job.kind]?.let { return it.onDead(job) }
         val bundleId = job.bundleId ?: return
         if (job.kind !in ML_KINDS) return
         tx.run(RlsContext.system()) {

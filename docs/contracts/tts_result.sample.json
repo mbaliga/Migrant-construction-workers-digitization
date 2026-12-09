@@ -1,0 +1,13 @@
+{
+  "status": "done",
+  "error": null,
+  "ocr": null,
+  "asr": null,
+  "tts": {
+    "engine": "mock-tts",
+    "mime": "audio/wav",
+    "bytes": 15084,
+    "sha256": "4d89c4fd081d6c2e619ef3e1a82e9e74ac2bd88e4d8d5a7207625e602d048c6a",
+    "duration_ms": 940
+  }
+}

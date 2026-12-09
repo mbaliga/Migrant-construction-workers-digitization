@@ -33,6 +33,7 @@ class BhashiniConfig:
     ocr_service_id: str = ""
     asr_service_id: str = ""
     translation_service_id: str = ""
+    tts_service_id: str = ""
     timeout_s: float = 30.0
 
 
@@ -41,11 +42,12 @@ class Settings:
     api_base_url: str = "http://localhost:8080"
     service_token: str = field(default="", repr=False)
     worker_id: str = "ml-worker-1"
-    kinds: tuple[str, ...] = ("ocr", "asr")
+    kinds: tuple[str, ...] = ("ocr", "asr", "tts", "asr_query")
     ocr_engine: str = "mock"
     asr_engine: str = "mock"
     translator: str = "mock"
     fact_extractor: str = "mock"
+    tts_engine: str = "mock"
     poll_interval_s: float = 2.0
     claim_max: int = 5
     http_timeout_s: float = 30.0
@@ -76,6 +78,7 @@ class Settings:
                 asr_engine=g("ASR_ENGINE", "mock").lower(),
                 translator=g("TRANSLATOR", "mock").lower(),
                 fact_extractor=g("FACT_EXTRACTOR", "mock").lower(),
+                tts_engine=g("TTS_ENGINE", "mock").lower(),
                 poll_interval_s=float(g("POLL_INTERVAL_S", "2")),
                 claim_max=int(g("CLAIM_MAX", "5")),
                 http_timeout_s=float(g("HTTP_TIMEOUT_S", "30")),
@@ -93,6 +96,7 @@ class Settings:
                     ocr_service_id=g("BHASHINI_OCR_SERVICE_ID", ""),
                     asr_service_id=g("BHASHINI_ASR_SERVICE_ID", ""),
                     translation_service_id=g("BHASHINI_TRANSLATION_SERVICE_ID", ""),
+                    tts_service_id=g("BHASHINI_TTS_SERVICE_ID", ""),
                     timeout_s=float(g("BHASHINI_TIMEOUT_S", "30")),
                 ),
             )

@@ -8,9 +8,9 @@ from concurrent.futures import TimeoutError as FutureTimeout
 
 from .api_client import ApiClient, ApiError
 from .config import Settings
-from .interfaces import AsrEngine, FactExtractor, OcrEngine, Translator
+from .interfaces import AsrEngine, FactExtractor, OcrEngine, Translator, TtsEngine
 from .metrics import Metrics
-from .pipeline import JobError, run_asr, run_ocr
+from .pipeline import JobError, run_asr, run_asr_query, run_ocr, run_tts
 from .template import TemplateRegistry
 
 log = logging.getLogger(__name__)
@@ -19,11 +19,12 @@ log = logging.getLogger(__name__)
 class JobRunner:
     def __init__(self, settings: Settings, api: ApiClient, ocr: OcrEngine, asr: AsrEngine,
                  translator: Translator, extractor: FactExtractor, templates: TemplateRegistry,
-                 metrics: Metrics | None = None):
+                 metrics: Metrics | None = None, tts: TtsEngine | None = None):
         self.s = settings
         self.api = api
         self.ocr, self.asr, self.translator, self.extractor = ocr, asr, translator, extractor
         self.templates = templates
+        self.tts = tts
         self.metrics = metrics or Metrics()
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="job")
 
@@ -35,6 +36,14 @@ class JobRunner:
         if kind == "asr":
             return {"status": "done", "error": None, "ocr": None,
                     "asr": run_asr(payload, self.api.download, self.asr, self.translator, self.extractor)}
+        if kind == "asr_query":
+            return {"status": "done", "error": None, "ocr": None,
+                    "asr": run_asr_query(payload, self.api.download, self.asr, self.translator, self.extractor)}
+        if kind == "tts":
+            if self.tts is None:
+                raise JobError("no tts engine configured")
+            return {"status": "done", "error": None, "ocr": None, "asr": None,
+                    "tts": run_tts(payload, self.tts, self.api.upload)}
         raise JobError(f"unsupported job kind '{kind}'")
 
     def _safe_error(self, exc: BaseException) -> str:

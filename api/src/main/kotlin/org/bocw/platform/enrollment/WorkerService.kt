@@ -53,6 +53,7 @@ class WorkerService(
     private val keys: KeyService,
     private val tokens: TokenService,
     private val storage: org.bocw.platform.capture.storage.S3Storage,
+    private val erasureHooks: org.springframework.beans.factory.ObjectProvider<WorkerErasureHook>,
 ) {
     // ================================================================== create
 
@@ -422,6 +423,8 @@ class WorkerService(
             named.update("UPDATE nominee SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), version = version + 1, ifsc = NULL WHERE worker_id = :id", mapOf("id" to id))
             // admin override reasons are free text typed in the office: redacted (the rows keep ids and field names only)
             named.queryForObject("SELECT record_override_erase(:id)", mapOf("id" to id), Int::class.java)
+            // other modules' worker data (e.g. voice clips and spoken questions): rows cleared here, their objects deleted below
+            erasureHooks.orderedStream().forEach { h -> objectKeys = (objectKeys + h.eraseWorker(id)).filter { it.isNotBlank() }.distinct() }
             named.update("UPDATE worker_pin SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure') WHERE worker_id = :id", mapOf("id" to id))
             events.eligibilityRecompute(id, "worker.erased")
         }
@@ -444,4 +447,12 @@ class WorkerService(
             "deceased" to emptySet(),
         )
     }
+}
+
+/**
+ * A module that keeps data of a worker outside the enrollment tables. [eraseWorker] runs inside the erasure transaction (super_admin RLS
+ * context), clears or deletes its rows and returns the storage object keys to delete after the worker's keys are destroyed.
+ */
+fun interface WorkerErasureHook {
+    fun eraseWorker(workerId: UUID): List<String>
 }

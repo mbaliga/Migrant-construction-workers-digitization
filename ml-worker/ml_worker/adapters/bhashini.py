@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import base64
 import io
+import wave
 
 import httpx
 from PIL import Image
 
 from ..config import BhashiniConfig
 from ..endpoint_guard import EndpointPolicy
-from ..interfaces import AsrResult, OcrFieldResult, ScriptHint, Zone
+from ..interfaces import AsrResult, OcrFieldResult, ScriptHint, TtsAudio, Zone
 
 _LANG = {"te": "te", "en": "en", "hi": "hi", "bho": "bho"}  # PLACEHOLDER mapping, ISO 639 -> Bhashini codes
 
@@ -32,15 +33,21 @@ class _BhashiniBase:
         self.cfg = cfg
         self._client = client or httpx.Client(timeout=cfg.timeout_s)
 
-    def _call(self, task_config: dict, input_data: dict) -> dict:
+    def _pipeline(self, task_config: dict, input_data: dict) -> dict:
         body = {"pipelineTasks": [{"taskType": self.task, "config": task_config}], "inputData": input_data}
         headers = {"Authorization": self.cfg.api_key, "userID": self.cfg.user_id}
         resp = self._client.post(self.cfg.endpoint, json=body, headers=headers)
         resp.raise_for_status()
         out = resp.json().get("pipelineResponse") or []
-        if not out or not out[0].get("output"):
+        if not out:
             raise RuntimeError(f"bhashini {self.task}: empty pipeline response")
-        return out[0]["output"][0]
+        return out[0]
+
+    def _call(self, task_config: dict, input_data: dict) -> dict:
+        out = self._pipeline(task_config, input_data)
+        if not out.get("output"):
+            raise RuntimeError(f"bhashini {self.task}: empty pipeline response")
+        return out["output"][0]
 
 
 class BhashiniOcrEngine(_BhashiniBase):
@@ -100,3 +107,35 @@ class BhashiniTranslator(_BhashiniBase):
             {"input": [{"source": text}]},
         )
         return out.get("target", "")
+
+
+class BhashiniTtsEngine(_BhashiniBase):
+    """SKELETON TTS via Bhashini (BHASHINI_TTS_SERVICE_ID). Inherits the India-only endpoint guard.
+
+    Voice mapping is a PLACEHOLDER ("default" -> female). The response audio is expected as base64 WAV in
+    pipelineResponse[0].audio[0].audioContent; anything that is not WAV is refused (the api presigned audio/wav).
+    """
+
+    name = "bhashini-tts"
+    task = "tts"
+    adapter = "bhashini-tts"
+    _VOICES = {"default": "female", "female": "female", "male": "male"}  # PLACEHOLDER
+
+    def synthesize(self, text: str, lang: str, voice: str) -> TtsAudio:
+        if not self.cfg.tts_service_id:
+            raise ValueError("BHASHINI_TTS_SERVICE_ID is required for TTS_ENGINE=bhashini")
+        out = self._pipeline(
+            {"language": {"sourceLanguage": _LANG.get(lang, lang)}, "serviceId": self.cfg.tts_service_id,
+             "gender": self._VOICES.get(voice, "female"), "samplingRate": 22050},
+            {"input": [{"source": text}]},
+        )
+        audio = (out.get("audio") or [{}])[0].get("audioContent")
+        if not audio:
+            raise RuntimeError("bhashini tts: empty audio")
+        data = base64.b64decode(audio)
+        try:
+            with wave.open(io.BytesIO(data), "rb") as w:
+                duration_ms = int(w.getnframes() * 1000 / max(1, w.getframerate()))
+        except (wave.Error, EOFError) as exc:
+            raise RuntimeError("bhashini tts: audio is not WAV") from exc
+        return TtsAudio(data, "audio/wav", duration_ms)

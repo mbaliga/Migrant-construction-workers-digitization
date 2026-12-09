@@ -1,7 +1,7 @@
 """Adapter interfaces. Engines are plain Protocols so mocks and vendors are interchangeable."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, Protocol, runtime_checkable
 
 from PIL import Image
@@ -34,6 +34,15 @@ class AsrResult:
     text: str
     language: str  # ISO 639: hi, bho, te, en ...
     confidence: float
+
+
+@dataclass(frozen=True)
+class TtsAudio:
+    """Synthesised speech. mime is the container the api presigned the upload for (audio/wav for now)."""
+
+    data: bytes = field(repr=False)
+    mime: str
+    duration_ms: int
 
 
 @dataclass(frozen=True)
@@ -74,3 +83,11 @@ class FactExtractor(Protocol):
     name: str
 
     def extract(self, text_en: str) -> list[Fact]: ...
+
+
+@runtime_checkable
+class TtsEngine(Protocol):
+    name: str
+
+    def synthesize(self, text: str, lang: str, voice: str) -> TtsAudio:
+        """Speak [text] in [lang] (ISO 639: te, hi, en ...) with [voice] ("default" or an engine-specific id)."""

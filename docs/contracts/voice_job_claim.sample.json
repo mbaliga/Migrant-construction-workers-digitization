@@ -1,0 +1,30 @@
+[
+  {
+    "job_id": "01a24546-0000-7000-8000-000000000003",
+    "kind": "tts",
+    "bundle_id": null,
+    "attempt": 1,
+    "payload": {
+      "tts_clip_id": "5c1f0c0e-0000-4000-8000-000000000003",
+      "text": "Children's education scholarship",
+      "lang": "en",
+      "voice": "default",
+      "content_type": "audio/wav",
+      "put_url": "https://files.example.test/tts/public/0a1b2c.wav?X-Amz-Signature=abc123",
+      "put_headers": {
+        "content-type": "audio/wav"
+      }
+    }
+  },
+  {
+    "job_id": "01a24546-0000-7000-8000-000000000004",
+    "kind": "asr_query",
+    "bundle_id": null,
+    "attempt": 1,
+    "payload": {
+      "voice_query_id": "5c1f0c0e-0000-4000-8000-000000000004",
+      "audio_url": "https://files.example.test/query1.m4a?X-Amz-Signature=abc123",
+      "language_hint": "hi"
+    }
+  }
+]

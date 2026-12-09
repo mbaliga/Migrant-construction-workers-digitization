@@ -23,7 +23,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.stereotype.Service
 
 /**
- * Consent per purpose (enrollment, benefit_tracking, research). A worker becomes `active` only with their OWN `enrollment` and
+ * Consent per purpose (enrollment, benefit_tracking, research, voice_assist). A worker becomes `active` only with their OWN `enrollment` and
  * `benefit_tracking` consents (checked here and again by a database trigger, V30). Consent for a dependant under 18 is given by a
  * guardian and recorded explicitly (`given_by = guardian_for_minor` + `dependant_id`); it never counts towards activation.
  */
@@ -37,7 +37,8 @@ class ConsentService(
     private val family: FamilyService,
 ) {
     companion object {
-        val PURPOSES = setOf("enrollment", "benefit_tracking", "research")
+        /** `voice_assist` (V75): worker-scoped speech (free-text clips, spoken questions); optional, never needed for activation. */
+        val PURPOSES = setOf("enrollment", "benefit_tracking", "research", "voice_assist")
         val REQUIRED = listOf("enrollment", "benefit_tracking")
         private val LANG = Regex("^[a-z]{2,3}$")
         /** Device clocks drift; a consent time further than this in the future is rejected. */
@@ -84,7 +85,7 @@ class ConsentService(
         val actor = WorkerWrites.require(allowWorker = true)
         val issues = mutableListOf<org.bocw.shared.validation.ValidationIssue>()
         val purpose = req.purpose
-        if (purpose == null || purpose !in PURPOSES) issues += error("purpose", "purpose.invalid", "Purpose must be enrollment, benefit_tracking or research.")
+        if (purpose == null || purpose !in PURPOSES) issues += error("purpose", "purpose.invalid", "Purpose must be enrollment, benefit_tracking, research or voice_assist.")
         if (req.noticeVersion.isNullOrBlank() || req.noticeVersion.length > 40) issues += error("notice_version", "notice_version.invalid", "A notice version (up to 40 characters) is required.")
         if (req.language.isNullOrBlank() || !LANG.matches(req.language.trim().lowercase())) issues += error("language", "language.invalid", "Use an ISO 639 code such as te, hi, en.")
         val method = ConsentMethod.fromCode(req.method)

@@ -16,7 +16,16 @@ import org.springframework.stereotype.Component
 
 /** Matches the CHECK on `job.kind`. ocr/asr are handled by the external ml-worker, the rest by in-process [JobHandler]s. */
 enum class JobKind(val wire: String) {
-    OCR("ocr"), ASR("asr"), ELIGIBILITY_RECOMPUTE("eligibility_recompute"), NOTIFICATION("notification"), ANALYTICS_ROLLUP("analytics_rollup");
+    OCR("ocr"), ASR("asr"), ELIGIBILITY_RECOMPUTE("eligibility_recompute"), NOTIFICATION("notification"), ANALYTICS_ROLLUP("analytics_rollup"),
+
+    /** ml-worker: synthesise a tts_clip and PUT it to a presigned URL (voice module). */
+    TTS("tts"),
+
+    /** ml-worker: transcribe a worker's spoken question (voice module). */
+    ASR_QUERY("asr_query"),
+
+    /** in-process: render missing public clips of the phrase catalog (on deploy and on phrase/scheme change). */
+    TTS_PRERENDER("tts_prerender");
 
     companion object {
         fun fromWire(v: String): JobKind = entries.firstOrNull { it.wire == v } ?: throw IllegalArgumentException("unknown job kind")
