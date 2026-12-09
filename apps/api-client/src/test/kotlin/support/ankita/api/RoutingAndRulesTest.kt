@@ -1,0 +1,121 @@
+package support.ankita.api
+
+import support.ankita.api.model.EmulationInfo
+import support.ankita.api.model.MeResponse
+import support.ankita.api.model.Profile
+import support.ankita.api.model.SchemeChip
+import support.ankita.api.routing.AppKind
+import support.ankita.api.routing.Capabilities
+import support.ankita.api.routing.RoleRouter
+import support.ankita.api.routing.RoomSet
+import support.ankita.api.schemes.ChipKind
+import support.ankita.api.schemes.SchemeChips
+import support.ankita.api.validation.FormRules
+import support.ankita.api.validation.NomineeDraft
+import support.ankita.api.voice.VoiceIntent
+import support.ankita.api.voice.VoiceIntents
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class RoutingAndRulesTest {
+    private val now = Instant.parse("2026-12-09T10:00:00Z")
+
+    @Test
+    fun `profile decides the room set`() {
+        assertEquals(RoomSet.WorkerRooms, RoleRouter.route(AppKind.WORKER, Profile(uiMode = "worker", role = "worker")))
+        assertIs<RoomSet.WrongApp>(RoleRouter.route(AppKind.WORKER, Profile(uiMode = "admin", role = "state_admin")))
+        assertIs<RoomSet.WrongApp>(RoleRouter.route(AppKind.FIELD, Profile(uiMode = "worker", role = "worker")))
+        val tech = RoleRouter.route(AppKind.FIELD, Profile(uiMode = "field_tech", role = "field_tech"))
+        assertIs<RoomSet.TechRooms>(tech)
+        val admin = RoleRouter.route(AppKind.FIELD, Profile(uiMode = "admin", role = "state_admin", capabilities = listOf("invite_tech", "emulate_tech")))
+        assertIs<RoomSet.AdminRooms>(admin)
+        assertTrue(Capabilities.INVITE_TECH in admin.capabilities)
+    }
+
+    @Test
+    fun `emulation shows tech rooms until it expires`() {
+        val p = Profile(uiMode = "field_tech", role = "field_tech", emulation = EmulationInfo(techDisplay = "EMP-7", expiresAt = "2026-12-09T10:09:30Z"))
+        val r = RoleRouter.route(AppKind.FIELD, p, now)
+        assertIs<RoomSet.EmulatedTechRooms>(r)
+        assertEquals("09:30", RoleRouter.countdown(RoleRouter.remaining(r, now)))
+        assertEquals(Duration.ZERO, RoleRouter.remaining(r, now.plusSeconds(3600)))
+        assertIs<RoomSet.TechRooms>(RoleRouter.route(AppKind.FIELD, p, now.plusSeconds(600)))
+    }
+
+    @Test
+    fun `fallback profile from auth me mirrors role permissions`() {
+        val p = RoleRouter.profileFromMe(MeResponse(sub = "a", role = "district_coordinator", perms = listOf("manage_techs", "run_analytics")))
+        assertEquals("admin", p.uiMode)
+        assertTrue(p.capabilities.containsAll(listOf("invite_tech", "emulate_tech", "run_analytics", "review_conflicts")))
+        assertTrue("override_worker" !in p.capabilities)
+        assertEquals("field_tech", RoleRouter.profileFromMe(MeResponse(sub = "t", role = "field_tech")).uiMode)
+    }
+
+    private fun chip(code: String, state: String, unlocks: String? = null, renewal: String? = null) =
+        SchemeChip(schemeCode = code, name = code, stateChip = state, state = state, unlocksOn = unlocks, renewalDueOn = renewal)
+
+    @Test
+    fun `home chips put renewal and claims first and upcoming schemes by date`() {
+        val home = SchemeChips.forHome(
+            listOf(
+                chip("late", "unlocks_on", unlocks = "2027-06-01"),
+                chip("none", "not_eligible"),
+                chip("soon", "unlocks_on", unlocks = "2027-03-14"),
+                chip("act", "active"),
+                chip("ren", "renewal_due", renewal = "2027-01-01"),
+                chip("cl", "claim_in_progress"),
+                chip("odd", "something_new"),
+            ),
+        )
+        assertEquals(listOf("ren", "cl", "act", "soon", "late", "none", "odd"), home.map { it.chip.schemeCode })
+        assertEquals(LocalDate.of(2027, 3, 14), home[3].date)
+        assertEquals(ChipKind.UNKNOWN, home.last().kind)
+    }
+
+    @Test
+    fun `nominee shares must total exactly 100 using shared-model rules`() {
+        val ok = FormRules.nominees(listOf(NomineeDraft("A", "spouse", "33.33"), NomineeDraft("B", "son", "33.33"), NomineeDraft("C", "daughter", "33.34")))
+        assertTrue(ok.ok, ok.errors.toString())
+        val short = FormRules.nominees(listOf(NomineeDraft("A", "spouse", "60"), NomineeDraft("B", "son", "30")))
+        assertEquals(listOf("nominee.shares_sum"), short.errors.map { it.code })
+        val thirds = FormRules.nominees(List(3) { NomineeDraft("N$it", "son", "33.33") })
+        assertTrue(thirds.errors.any { it.code == "nominee.shares_sum" })
+        val bad = FormRules.nominees(listOf(NomineeDraft("A", "spouse", "abc")))
+        assertTrue(bad.errors.any { it.code == "nominee.share_format" })
+        val minor = FormRules.nominees(listOf(NomineeDraft("A", "son", "100", age = 9)))
+        assertEquals(listOf("nominee.guardian_required"), minor.errors.map { it.code })
+        val notSpouse = FormRules.nominees(listOf(NomineeDraft("A", "mother", "100")), dependantRelations = listOf("spouse", "son"))
+        assertTrue(notSpouse.ok)
+        assertEquals(listOf("nominee.not_spouse"), notSpouse.warnings.map { it.code })
+        val req = FormRules.toRequests(listOf(NomineeDraft(" A ", "wife", "100")))
+        assertEquals("spouse", req.single().relation)
+        assertEquals(100.0, req.single().sharePercent)
+    }
+
+    @Test
+    fun `phone, pin and reason checks`() {
+        assertNull(FormRules.phone("+91 90000 00001"))
+        assertEquals("+919000000001", FormRules.phoneE164("090000 00001"))
+        assertEquals("phone.length", FormRules.phone("12345")?.code)
+        assertEquals("phone.prefix", FormRules.phone("5000000001")?.code)
+        assertEquals("pin.too_simple", FormRules.pin("1111"))
+        assertEquals("pin.format", FormRules.pin("12a4"))
+        assertNull(FormRules.pin("4071"))
+        assertEquals("reason.too_short", FormRules.reason("because"))
+        assertNull(FormRules.reason("Board office asked to correct trade"))
+    }
+
+    @Test
+    fun `voice intents in three languages`() {
+        assertEquals(VoiceIntent.SCHOLARSHIP, VoiceIntents.match("When does my scholarship start?"))
+        assertEquals(VoiceIntent.CLAIM_STATUS, VoiceIntents.match("मेरा पैसा कब आएगा"))
+        assertEquals(VoiceIntent.MY_SCHEMES, VoiceIntents.match("నా పథకాలు ఏమిటి"))
+        assertEquals(VoiceIntent.UNKNOWN, VoiceIntents.match("   "))
+    }
+}

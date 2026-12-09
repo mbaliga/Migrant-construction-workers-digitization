@@ -1,0 +1,38 @@
+package support.ankita.field.tech
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.location.Location
+import android.location.LocationManager
+import android.os.CancellationSignal
+import androidx.core.content.ContextCompat
+import androidx.core.location.LocationCompat
+import androidx.core.location.LocationManagerCompat
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
+
+data class Fix(val lat: Double, val lng: Double, val accuracyM: Double, val mock: Boolean)
+
+/** One fresh fix from the platform LocationManager (no Play services dependency). Null when none within [timeoutMs]. */
+object Locator {
+    @SuppressLint("MissingPermission") // callers request ACCESS_FINE_LOCATION first
+    suspend fun current(context: Context, timeoutMs: Long = 30_000): Fix? {
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        val provider = when {
+            lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+            lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+            else -> return null
+        }
+        val loc: Location? = withTimeoutOrNull(timeoutMs) {
+            suspendCancellableCoroutine { cont ->
+                val cancel = CancellationSignal()
+                cont.invokeOnCancellation { cancel.cancel() }
+                LocationManagerCompat.getCurrentLocation(lm, provider, cancel, ContextCompat.getMainExecutor(context)) { l ->
+                    if (cont.isActive) cont.resume(l)
+                }
+            }
+        }
+        return loc?.let { Fix(it.latitude, it.longitude, if (it.hasAccuracy()) it.accuracy.toDouble() else 9999.0, LocationCompat.isMock(it)) }
+    }
+}

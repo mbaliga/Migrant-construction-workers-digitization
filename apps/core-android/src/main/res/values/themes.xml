@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ankita_window_light">#FFFAFAFC</color>
+    <color name="ankita_window_dark">#FF111118</color>
+    <color name="ankita_accent">#FF7A6BFF</color>
+    <!-- Window theme only; screens are Compose (AnkitaTheme). -->
+    <style name="Theme.Ankita" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/ankita_window_light</item>
+        <item name="android:colorAccent">@color/ankita_accent</item>
+        <item name="android:statusBarColor">@color/ankita_window_light</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

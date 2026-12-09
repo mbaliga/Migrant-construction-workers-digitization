@@ -1,0 +1,45 @@
+package support.ankita.api.model
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class AuthTokens(
+    val accessToken: String,
+    val refreshToken: String? = null,
+    val expiresIn: Long = 900,
+    val tokenType: String = "Bearer",
+    val role: String,
+)
+
+@Serializable data class OtpRequestBody(val phone: String, val purpose: String? = null)
+@Serializable data class OtpAccepted(val status: String, val expiresInSeconds: Long)
+@Serializable data class OtpVerifyBody(val phone: String, val code: String)
+@Serializable data class PinSetBody(val pin: String)
+@Serializable data class PinLoginBody(val phone: String, val pin: String)
+@Serializable data class PinResetBody(val phone: String, val code: String, val newPin: String)
+@Serializable data class RefreshBody(val refreshToken: String)
+@Serializable data class TechChallengeBody(val employeeCode: String)
+@Serializable data class TechChallengeResponse(val challengeId: String, val nonce: String, val expiresInSeconds: Long)
+@Serializable data class TechLoginBody(val employeeCode: String, val deviceId: String, val challengeId: String, val signature: String)
+@Serializable data class OidcLoginBody(val idToken: String)
+@Serializable data class AdminLoginBody(val username: String, val password: String)
+
+@Serializable
+data class EnrollDeviceBody(
+    val employeeCode: String,
+    val enrollmentCode: String,
+    val publicKey: String,
+    val model: String? = null,
+    val androidVersion: String? = null,
+)
+
+@Serializable data class EnrollDeviceResponse(val deviceId: String, val techId: String)
+
+@Serializable
+data class MeResponse(
+    val sub: String,
+    val role: String,
+    val regionIds: List<String> = emptyList(),
+    val perms: List<String> = emptyList(),
+    val deviceId: String? = null,
+)

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and lower. Only the non-secret settings file is backed up. Tokens, device keys and the encrypted
+     cache live in no_backup/ or Android Keystore and are never backed up. -->
+<full-backup-content>
+    <include domain="sharedpref" path="settings.xml" />
+</full-backup-content>

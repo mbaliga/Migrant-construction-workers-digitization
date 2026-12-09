@@ -1,0 +1,255 @@
+package support.ankita.worker.screens
+
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import support.ankita.api.validation.FormRules
+import support.ankita.core.Settings
+import support.ankita.core.ui.BigButton
+import support.ankita.core.ui.CapsuleField
+import support.ankita.core.ui.ErrorText
+import support.ankita.core.ui.QuietButton
+import support.ankita.worker.LoginFlow
+import support.ankita.worker.R
+import support.ankita.worker.finishLogin
+import support.ankita.worker.ui.LocalWorkerApp
+import support.ankita.worker.ui.WScreen
+
+private val LANG_NAMES = mapOf("en" to "English", "te" to "తెలుగు", "hi" to "हिंदी")
+
+/** W1: first-run language pick; each button is labelled in its own script so no reading of English is needed. */
+@Composable
+fun LanguageScreen(onPicked: (String) -> Unit) {
+    WScreen(stringResource(R.string.w_lang_title), stringResource(R.string.w_lang_listen), onBack = null) {
+        Settings.LANGUAGES.forEach { lang ->
+            BigButton(LANG_NAMES.getValue(lang), onClick = { onPicked(lang) })
+        }
+    }
+}
+
+/** W2: phone number, then an OTP by SMS. */
+@Composable
+fun PhoneScreen(onCodeSent: () -> Unit, onUsePin: () -> Unit, onLanguage: () -> Unit) {
+    val app = LocalWorkerApp.current
+    val scope = rememberCoroutineScope()
+    var phone by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val invalid = stringResource(R.string.w_phone_invalid)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    WScreen(stringResource(R.string.w_phone_title), stringResource(R.string.w_phone_hint), onBack = null) {
+        Text(stringResource(R.string.w_phone_hint), style = MaterialTheme.typography.bodyLarge)
+        CapsuleField(phone, { phone = it.take(16); error = null }, stringResource(R.string.w_phone_label), keyboard = KeyboardType.Phone, error = error)
+        BigButton(stringResource(R.string.w_send_code), icon = Icons.Filled.Phone, enabled = !busy, onClick = {
+            val e164 = FormRules.phoneE164(phone)
+            if (e164 == null) {
+                error = invalid
+                return@BigButton
+            }
+            busy = true
+            scope.launch {
+                try {
+                    app.core.api.requestOtp(e164, "login")
+                    LoginFlow.phoneE164 = e164
+                    LoginFlow.purpose = "login"
+                    onCodeSent()
+                } catch (e: Exception) {
+                    error = ctx.getString(ErrorText.of(e))
+                } finally {
+                    busy = false
+                }
+            }
+        })
+        QuietButton(stringResource(R.string.w_use_pin), onClick = onUsePin, icon = Icons.Filled.Lock)
+        TextButton(onClick = onLanguage) { Text(stringResource(R.string.w_language)) }
+    }
+}
+
+/** W2 (second half): the 6-digit code. */
+@Composable
+fun OtpScreen(onBack: () -> Unit, onSignedIn: (firstLogin: Boolean) -> Unit) {
+    val app = LocalWorkerApp.current
+    val scope = rememberCoroutineScope()
+    var code by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val wrongApp = stringResource(R.string.w_wrong_app)
+    WScreen(stringResource(R.string.w_otp_title), stringResource(R.string.w_otp_hint), onBack = onBack) {
+        Text(stringResource(R.string.w_otp_hint), style = MaterialTheme.typography.bodyLarge)
+        CapsuleField(code, { code = it.filter(Char::isDigit).take(6); error = null }, stringResource(R.string.w_otp_label), keyboard = KeyboardType.NumberPassword, error = error)
+        BigButton(stringResource(R.string.w_verify), icon = Icons.Filled.Check, enabled = !busy && code.length == 6, onClick = {
+            val phone = LoginFlow.phoneE164 ?: return@BigButton onBack()
+            busy = true
+            scope.launch {
+                try {
+                    app.core.api.verifyOtp(phone, code)
+                    if (finishLogin(app)) {
+                        LoginFlow.phoneE164 = null
+                        onSignedIn(true)
+                    } else {
+                        error = wrongApp
+                    }
+                } catch (e: Exception) {
+                    error = ctx.getString(ErrorText.of(e))
+                } finally {
+                    busy = false
+                }
+            }
+        })
+    }
+}
+
+/** W3: set a PIN for SIM changes (skippable). */
+@Composable
+fun SetPinScreen(onDone: () -> Unit) {
+    val app = LocalWorkerApp.current
+    val scope = rememberCoroutineScope()
+    var pin by remember { mutableStateOf("") }
+    var again by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val mismatch = stringResource(R.string.w_pin_mismatch)
+    val simple = stringResource(R.string.w_pin_simple)
+    WScreen(stringResource(R.string.w_setpin_title), stringResource(R.string.w_setpin_hint), onBack = null) {
+        Text(stringResource(R.string.w_setpin_hint), style = MaterialTheme.typography.bodyLarge)
+        CapsuleField(pin, { pin = it.filter(Char::isDigit).take(4); error = null }, stringResource(R.string.w_pin_label), keyboard = KeyboardType.NumberPassword, secret = true)
+        CapsuleField(again, { again = it.filter(Char::isDigit).take(4); error = null }, stringResource(R.string.w_pin_again), keyboard = KeyboardType.NumberPassword, secret = true, error = error)
+        BigButton(stringResource(R.string.w_save), icon = Icons.Filled.Lock, enabled = !busy, onClick = {
+            when {
+                pin != again -> error = mismatch
+                FormRules.pin(pin) != null -> error = simple
+                else -> {
+                    busy = true
+                    scope.launch {
+                        try {
+                            app.core.api.setPin(pin)
+                            onDone()
+                        } catch (e: Exception) {
+                            error = ctx.getString(ErrorText.of(e))
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+            }
+        })
+        QuietButton(stringResource(R.string.w_skip), onClick = onDone)
+    }
+}
+
+/** W4: PIN login when the SIM changed. */
+@Composable
+fun PinLoginScreen(onBack: () -> Unit, onSignedIn: () -> Unit, onForgot: () -> Unit) {
+    val app = LocalWorkerApp.current
+    val scope = rememberCoroutineScope()
+    var phone by remember { mutableStateOf("") }
+    var pin by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val invalid = stringResource(R.string.w_phone_invalid)
+    val wrongApp = stringResource(R.string.w_wrong_app)
+    WScreen(stringResource(R.string.w_pinlogin_title), stringResource(R.string.w_pinlogin_title), onBack = onBack) {
+        CapsuleField(phone, { phone = it.take(16); error = null }, stringResource(R.string.w_phone_label), keyboard = KeyboardType.Phone)
+        CapsuleField(pin, { pin = it.filter(Char::isDigit).take(4); error = null }, stringResource(R.string.w_pin_label), keyboard = KeyboardType.NumberPassword, secret = true, error = error)
+        BigButton(stringResource(R.string.w_sign_in), icon = Icons.Filled.Lock, enabled = !busy && pin.length == 4, onClick = {
+            val e164 = FormRules.phoneE164(phone) ?: run { error = invalid; return@BigButton }
+            busy = true
+            scope.launch {
+                try {
+                    app.core.api.pinLogin(e164, pin)
+                    if (finishLogin(app)) onSignedIn() else { error = wrongApp }
+                } catch (e: Exception) {
+                    error = ctx.getString(ErrorText.of(e))
+                } finally {
+                    busy = false
+                }
+            }
+        })
+        QuietButton(stringResource(R.string.w_forgot_pin), onClick = onForgot)
+    }
+}
+
+/** W5: forgot PIN: OTP with purpose pin_reset, then the new PIN. */
+@Composable
+fun ForgotPinScreen(onBack: () -> Unit, onDone: () -> Unit) {
+    val app = LocalWorkerApp.current
+    val scope = rememberCoroutineScope()
+    var phone by remember { mutableStateOf("") }
+    var codeSent by remember { mutableStateOf(false) }
+    var code by remember { mutableStateOf("") }
+    var pin by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var done by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val invalid = stringResource(R.string.w_phone_invalid)
+    val simple = stringResource(R.string.w_pin_simple)
+    WScreen(stringResource(R.string.w_forgot_title), stringResource(R.string.w_forgot_hint), onBack = onBack) {
+        if (done) {
+            Text(stringResource(R.string.w_pin_reset_done), style = MaterialTheme.typography.titleLarge)
+            BigButton(stringResource(R.string.w_sign_in), onClick = onDone)
+            return@WScreen
+        }
+        Text(stringResource(R.string.w_forgot_hint), style = MaterialTheme.typography.bodyLarge)
+        CapsuleField(phone, { phone = it.take(16); error = null }, stringResource(R.string.w_phone_label), keyboard = KeyboardType.Phone, enabled = !codeSent)
+        if (!codeSent) {
+            BigButton(stringResource(R.string.w_send_code), icon = Icons.Filled.Phone, enabled = !busy, onClick = {
+                val e164 = FormRules.phoneE164(phone) ?: run { error = invalid; return@BigButton }
+                busy = true
+                scope.launch {
+                    try {
+                        app.core.api.requestOtp(e164, "pin_reset")
+                        codeSent = true
+                    } catch (e: Exception) {
+                        error = ctx.getString(ErrorText.of(e))
+                    } finally {
+                        busy = false
+                    }
+                }
+            })
+        } else {
+            CapsuleField(code, { code = it.filter(Char::isDigit).take(6) }, stringResource(R.string.w_otp_label), keyboard = KeyboardType.NumberPassword)
+            CapsuleField(pin, { pin = it.filter(Char::isDigit).take(4) }, stringResource(R.string.w_new_pin), keyboard = KeyboardType.NumberPassword, secret = true)
+            BigButton(stringResource(R.string.w_save), icon = Icons.Filled.Lock, enabled = !busy && code.length == 6 && pin.length == 4, onClick = {
+                if (FormRules.pin(pin) != null) {
+                    error = simple
+                    return@BigButton
+                }
+                val e164 = FormRules.phoneE164(phone) ?: return@BigButton
+                busy = true
+                scope.launch {
+                    try {
+                        app.core.api.resetPin(e164, code, pin)
+                        done = true
+                    } catch (e: Exception) {
+                        error = ctx.getString(ErrorText.of(e))
+                    } finally {
+                        busy = false
+                    }
+                }
+            })
+        }
+        error?.let { Text("⚠ $it", color = MaterialTheme.colorScheme.error) }
+        Spacer(Modifier.height(8.dp))
+    }
+}

@@ -1,0 +1,102 @@
+package support.ankita.api
+
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import support.ankita.api.http.InMemoryEtagCache
+import support.ankita.api.http.InMemoryTokenStore
+import support.ankita.api.http.OfflineException
+import support.ankita.api.http.Session
+import support.ankita.api.model.SyncChange
+import support.ankita.api.model.SyncPage
+import support.ankita.api.sync.InMemoryMirrorStore
+import support.ankita.api.sync.InMemoryQueueStore
+import support.ankita.api.sync.LocalMirror
+import support.ankita.api.sync.OpQueue
+import support.ankita.api.sync.SyncRunner
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class MirrorAndSyncTest {
+    private fun worker(id: String, name: String, last4: String, district: String = "Hyderabad", version: Int = 1) =
+        SyncChange("worker", id, "upsert", version, "r1", JsonObject(mapOf("full_name" to JsonPrimitive(name), "aadhaar_last4" to JsonPrimitive(last4), "present_district" to JsonPrimitive(district))))
+
+    private fun page(changes: List<SyncChange>, cursor: String, more: Boolean, initial: Boolean) = SyncPage(changes, cursor, more, initial, "2026-12-09T10:00:00Z")
+
+    @Test
+    fun `snapshot replaces the mirror only when complete, then incremental pages apply`() {
+        val store = InMemoryMirrorStore()
+        val m = LocalMirror(store)
+        m.apply(page(listOf(worker("w1", "Ravi Kumar", "1234")), "c1", more = true, initial = true))
+        assertEquals("c1", m.cursor)
+        assertEquals(0, m.rows("worker").size, "half a snapshot is not visible")
+        assertNull(store.load().cursor, "nothing persisted mid-snapshot")
+        m.apply(page(listOf(worker("w2", "Lakshmi Devi", "5678", "Warangal")), "c2", more = false, initial = true))
+        assertEquals(2, m.rows("worker").size)
+        assertEquals("c2", store.load().cursor)
+
+        m.apply(page(listOf(SyncChange("worker", "w1", "delete"), worker("w3", "Ravi Teja", "9012", version = 4)), "c3", more = false, initial = false))
+        assertEquals(listOf("w2", "w3"), m.rows("worker").map { it.id }.sorted())
+        assertEquals(4, m.get("worker", "w3")?.version)
+
+        // A restart mid-snapshot starts the snapshot again from the last complete cursor.
+        val m2 = LocalMirror(store)
+        assertEquals("c3", m2.cursor)
+    }
+
+    @Test
+    fun `local search matches every word against name, last four, district`() {
+        val m = LocalMirror(InMemoryMirrorStore())
+        m.apply(page(listOf(worker("w1", "Ravi Kumar", "1234"), worker("w2", "Lakshmi Devi", "5678", "Warangal"), worker("w3", "Ravi Teja", "9012", "Warangal")), "c", false, true))
+        assertEquals(listOf("w1", "w3"), m.searchWorkers("ravi").map { it.id })
+        assertEquals(listOf("w3"), m.searchWorkers("RAVI warangal").map { it.id })
+        assertEquals(listOf("w2"), m.searchWorkers("5678").map { it.id })
+        assertEquals(3, m.searchWorkers("  ").size)
+        m.patchLocal("worker", "w2", JsonObject(mapOf("present_district" to JsonPrimitive("Karimnagar"))))
+        assertEquals(listOf("w2"), m.searchWorkers("karimnagar").map { it.id })
+    }
+
+    @Test
+    fun `sync runner pushes the queue then pulls until caught up`() = runTest {
+        val server = MockWebServer().apply { start() }
+        try {
+            val tokens = InMemoryTokenStore(Session("T", "R", "field_tech", Long.MAX_VALUE))
+            val api = BocwApi(BocwApi.Config(server.url("/").toString()), tokens, InMemoryEtagCache())
+            var n = 0
+            val queue = OpQueue(InMemoryQueueStore(), { "op${++n}" })
+            val mirror = LocalMirror(InMemoryMirrorStore())
+            queue.enqueue("worker", "w1", 3, JsonObject(mapOf("trade" to JsonPrimitive("mason"))))
+            server.enqueue(MockResponse().setBody("""{"results":[{"op_id":"op1","status":"applied","entity":"worker","entity_id":"w1","new_version":4}]}"""))
+            server.enqueue(MockResponse().setBody("""{"changes":[{"entity":"worker","id":"w1","op":"upsert","version":4,"region_id":"r1","data":{"full_name":"A","trade":"mason"}}],"next_cursor":"k1","has_more":true,"initial":true,"server_time":"2026-12-09T10:00:00Z"}"""))
+            server.enqueue(MockResponse().setBody("""{"changes":[],"next_cursor":"k2","has_more":false,"initial":true,"server_time":"2026-12-09T10:00:01Z"}"""))
+            val r = SyncRunner(api, queue, mirror).runOnce()
+            assertEquals(1, r.push.applied.size)
+            assertEquals(2, r.pagesPulled)
+            assertEquals(0, queue.size())
+            val push = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+            val op = push.getValue("operations").jsonArray.single().jsonObject
+            assertEquals("op1", op.getValue("op_id").jsonPrimitive.content)
+            assertEquals(3, op.getValue("base_version").jsonPrimitive.content.toInt())
+            assertEquals("/v1/sync?limit=200", server.takeRequest().path)
+            assertEquals("/v1/sync?since=k1&limit=200", server.takeRequest().path)
+            assertEquals("mason", mirror.get("worker", "w1")?.str("trade"))
+
+            queue.enqueue("worker", "w1", 4, JsonObject(mapOf("trade" to JsonPrimitive("painter"))))
+            server.shutdown() // no signal
+            assertFailsWith<OfflineException> { SyncRunner(api, queue, mirror).runOnce() }
+            assertEquals(1, queue.pending().single().attempts, "kept for retry with backoff")
+            assertTrue(queue.nextBatch().isEmpty())
+        } finally {
+            server.shutdown()
+        }
+    }
+}

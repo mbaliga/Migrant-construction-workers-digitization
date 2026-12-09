@@ -1,0 +1,50 @@
+# Android apps (worker + field): unit tests for the shared client, lint, debug APKs and an unsigned release bundle.
+# Signed builds and Play uploads live in android-release.yml (manual only).
+name: Android
+
+on:
+  push:
+    paths:
+      - "apps/**"
+      - "shared-model/**"
+      - "docs/openapi.yaml"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths:
+      - "apps/**"
+      - "shared-model/**"
+      - "docs/openapi.yaml"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      # ubuntu-latest ships an Android SDK (ANDROID_HOME); AGP installs a missing platform on demand.
+      # No signing secrets here, so bundleRelease produces an unsigned AAB (proves R8 + resources build).
+      - name: Test, lint, build
+        run: ./gradlew -p apps -Papps.android=true :api-client:test lint assembleDebug bundleRelease --console=plain
+      # Debug APKs only on manual runs (for testers sideloading); nothing else is published from CI.
+      - name: Upload debug APKs
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-apks
+          path: apps/*/build/outputs/apk/debug/*.apk
+          retention-days: 14
+          if-no-files-found: error

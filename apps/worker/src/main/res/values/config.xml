@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PLACEHOLDER contacts: replace with the NGO helpline, WhatsApp number and the grievance officer named in the
+     privacy notice before release (DPDP: grievance officer shown in every app). Digits only for wa.me. -->
+<resources>
+    <string name="cfg_ngo_phone" translatable="false">+910000000000</string>
+    <string name="cfg_ngo_whatsapp" translatable="false">910000000000</string>
+    <string name="cfg_grievance_name" translatable="false">Grievance Officer (PLACEHOLDER)</string>
+    <string name="cfg_grievance_phone" translatable="false">+910000000001</string>
+    <string name="cfg_grievance_email" translatable="false">grievance@ankita.support</string>
+</resources>

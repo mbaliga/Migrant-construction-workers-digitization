@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TODO(translation): MACHINE PLACEHOLDER Hindi strings. Human review by a native speaker is required before release (docs/TODO-PRODUCTION.md). -->
+<resources>
+    <string name="core_listen">सुनें</string>
+    <string name="core_stop">रोकें</string>
+    <string name="core_back">वापस</string>
+    <string name="core_retry">फिर से कोशिश करें</string>
+    <string name="core_take_me_back">मुझे वापस ले चलें</string>
+    <string name="core_on_this_phone">इस फ़ोन पर</string>
+    <string name="core_cloud">क्लाउड</string>
+    <string name="core_up_to_date">अप टू डेट</string>
+    <string name="core_offline_saved">सिग्नल नहीं: इस फ़ोन में सहेजा हुआ दिखा रहे हैं</string>
+    <string name="core_offline_queued">सिग्नल नहीं: %1$d बदलाव बाद में भेजे जाएँगे</string>
+    <string name="core_queued">%1$d बदलाव भेजे जाने बाकी</string>
+    <string name="core_emulation_banner">%1$s के रूप में देख रहे हैं · केवल पढ़ने के लिए · %2$s बाकी</string>
+    <string name="core_emulation_end">समाप्त</string>
+    <string name="core_biometric_title">पुष्टि करें कि यह आप हैं</string>
+    <string name="core_biometric_subtitle">हस्ताक्षर के लिए फ़िंगरप्रिंट सेंसर छुएँ</string>
+    <string name="core_cancel">रद्द करें</string>
+    <string name="core_err_offline">सिग्नल नहीं है। आपका डेटा इस फ़ोन पर सुरक्षित है; सिग्नल आने पर फिर कोशिश करें।</string>
+    <string name="core_err_session">कृपया फिर से साइन इन करें।</string>
+    <string name="core_err_biometric_cancelled">फ़िंगरप्रिंट जाँच रद्द हुई।</string>
+    <string name="core_err_biometric_unavailable">पहले इस फ़ोन में फ़िंगरप्रिंट या स्क्रीन लॉक सेट करें।</string>
+    <string name="core_err_read_only">टेक के रूप में देखना केवल पढ़ने के लिए है।</string>
+    <string name="core_err_device_revoked">ऑफ़िस ने यह फ़ोन हटा दिया है। नया निमंत्रण माँगें।</string>
+    <string name="core_err_forbidden">आपको इसकी अनुमति नहीं है।</string>
+    <string name="core_err_not_found">नहीं मिला।</string>
+    <string name="core_err_conflict">किसी और ने इसे बदला है। ऑफ़िस इसकी समीक्षा करेगा।</string>
+    <string name="core_err_validation">कृपया चिह्नित जानकारी जाँचें।</string>
+    <string name="core_err_rate_limited">बहुत सारी कोशिशें। थोड़ा रुकें।</string>
+    <string name="core_err_not_configured">यह साइन-इन अभी सेट नहीं है।</string>
+    <string name="core_err_generic">कुछ गलत हुआ। फिर से कोशिश करें।</string>
+</resources>
