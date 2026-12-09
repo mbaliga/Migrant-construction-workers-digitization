@@ -75,4 +75,13 @@ class BundleController(private val bundles: BundleService) {
         description = "Re-encrypts the bundle's stored values under the worker's keys and destroys the bundle key. Idempotent for the same worker; 409 `worker_already_attached` otherwise.",
     )
     fun attachWorker(@PathVariable id: UUID, @RequestBody req: AttachWorkerRequest): BundleSummary = bundles.attachWorker(id, req.workerId)
+
+    @PostMapping("/v1/admin/bundles/{id}/erase")
+    @Operation(
+        summary = "Erase a bundle that has no worker (super_admin)",
+        description = "For capture data that was never linked to a worker (worker erasure covers linked bundles). Destroys the bundle's data keys first, so " +
+            "its values, scans and audio are unreadable at once, then soft deletes the rows and queues the deletion of the stored objects (a retried " +
+            "background job). Needs a `reason`. 409 `bundle_linked_to_worker` when a worker is attached; 404 `bundle_not_found`. Idempotent.",
+    )
+    fun eraseBundle(@PathVariable id: UUID, @RequestBody req: BundleEraseRequest): BundleEraseResponse = bundles.erase(id, req.reason)
 }

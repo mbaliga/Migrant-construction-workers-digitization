@@ -52,7 +52,7 @@ class WorkerService(
     private val named: NamedParameterJdbcTemplate,
     private val keys: KeyService,
     private val tokens: TokenService,
-    private val storage: org.bocw.platform.capture.storage.S3Storage,
+    private val deletions: org.bocw.platform.capture.storage.ObjectDeletions,
     private val erasureHooks: org.springframework.beans.factory.ObjectProvider<WorkerErasureHook>,
 ) {
     // ================================================================== create
@@ -394,24 +394,43 @@ class WorkerService(
     }
 
     /**
-     * Erasure (super_admin): soft delete + crypto-shred + audit. Blind indexes and clear-text identifiers are removed, the web/refresh
-     * sessions are revoked, and the worker's data keys (all purposes; dependants and nominees are encrypted under the same worker key)
-     * are destroyed, so the remaining ciphertext, including copies in backups, can never be read again.
+     * Erasure (super_admin): crypto-shred + soft delete + queued object deletion + audit. Order matters:
+     *  1. audited first (the intent is on record even if a later step fails; erase is idempotent and can be retried);
+     *  2. the worker's data keys (all purposes; dependants, nominees, transcripts and the object keys of scans, audio and worker clips are
+     *     encrypted under them) and the keys of every bundle linked to the worker are DESTROYED first: from here on the ciphertext, the
+     *     stored objects and any copies in replicas or backups can never be read again, whatever happens to the deletions;
+     *  3. one transaction removes blind indexes and clear-text identifiers, soft deletes the family, runs the other modules' hooks and
+     *     QUEUES the deletion of every stored object (an `object_delete` job retried with backoff, committed with the erasure);
+     *  4. sessions are revoked.
      */
     fun erase(id: UUID, reason: String?): EraseResponse {
         CurrentActor.require(Role.SUPER_ADMIN)
         val why = PiiAccess.requireReason(reason)
-        // audited first: the intent is on record even if a later step fails (erase is idempotent and can be retried)
         audit.record("worker.erase", "worker", id, why)
+        val bundleIds = tx.runAsCurrent {
+            if (named.queryForObject("SELECT count(*) FROM worker WHERE id = :id", mapOf("id" to id), Int::class.java) == 0) throw NotFoundException("Worker not found", "worker_not_found")
+            named.query("SELECT id FROM capture_bundle WHERE worker_id = :id", mapOf("id" to id)) { rs, _ -> rs.getObject(1, UUID::class.java) }
+        }
+        val destroyed = keys.destroyKeys(id) + bundleIds.sumOf { keys.destroyKeys(it) }
         var objectKeys: List<String> = emptyList()
         tx.runAsCurrent {
-            if (named.queryForObject("SELECT count(*) FROM worker WHERE id = :id", mapOf("id" to id), Int::class.java) == 0) throw NotFoundException("Worker not found", "worker_not_found")
-            // scans, audio and photo are plaintext objects (not covered by the key destruction): collect their keys before the references go
+            // stored objects are encrypted and their keys are gone; the objects themselves are deleted by the queued job
             objectKeys = (
-                named.query("SELECT s.object_key FROM document_scan s JOIN capture_bundle b ON b.id = s.bundle_id WHERE b.worker_id = :id", mapOf("id" to id)) { rs, _ -> rs.getString(1) } +
-                    named.query("SELECT v.audio_object_key FROM voice_note v JOIN capture_bundle b ON b.id = v.bundle_id WHERE b.worker_id = :id", mapOf("id" to id)) { rs, _ -> rs.getString(1) } +
+                named.query(
+                    """SELECT s.bundle_id, 'scan', s.id, s.object_key FROM document_scan s JOIN capture_bundle b ON b.id = s.bundle_id WHERE b.worker_id = :id
+                       UNION ALL SELECT v.bundle_id, 'voice', v.id, v.audio_object_key FROM voice_note v JOIN capture_bundle b ON b.id = v.bundle_id WHERE b.worker_id = :id""",
+                    mapOf("id" to id),
+                ) { rs, _ ->
+                    listOfNotNull(rs.getString(4), org.bocw.platform.capture.storage.S3Storage.bundleKey(rs.getObject(1, UUID::class.java), rs.getString(2), rs.getObject(3, UUID::class.java)))
+                }.flatten() +
                     named.query("SELECT photo_object_key FROM worker WHERE id = :id AND photo_object_key IS NOT NULL", mapOf("id" to id)) { rs, _ -> rs.getString(1) }
                 ).filterNotNull().filter { it.isNotBlank() }.distinct()
+            named.update(
+                "UPDATE document_scan SET content_dek_enc = NULL WHERE bundle_id IN (SELECT id FROM capture_bundle WHERE worker_id = :id)", mapOf("id" to id),
+            )
+            named.update(
+                "UPDATE voice_note SET content_dek_enc = NULL WHERE bundle_id IN (SELECT id FROM capture_bundle WHERE worker_id = :id)", mapOf("id" to id),
+            )
             named.update(
                 """UPDATE worker SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, :r), version = version + 1,
                           phone_bidx = NULL, name_bidx = NULL, ration_card_bidx = NULL, aadhaar_last4 = NULL, photo_object_key = NULL, current_site_id = NULL,
@@ -423,18 +442,16 @@ class WorkerService(
             named.update("UPDATE nominee SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), version = version + 1, ifsc = NULL WHERE worker_id = :id", mapOf("id" to id))
             // admin override reasons are free text typed in the office: redacted (the rows keep ids and field names only)
             named.queryForObject("SELECT record_override_erase(:id)", mapOf("id" to id), Int::class.java)
-            // other modules' worker data (e.g. voice clips and spoken questions): rows cleared here, their objects deleted below
+            // other modules' worker data (e.g. voice clips and spoken questions): rows cleared here, their objects deleted by the queued job
             erasureHooks.orderedStream().forEach { h -> objectKeys = (objectKeys + h.eraseWorker(id)).filter { it.isNotBlank() }.distinct() }
             named.update("UPDATE worker_pin SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure') WHERE worker_id = :id", mapOf("id" to id))
             events.eligibilityRecompute(id, "worker.erased")
+            // same transaction: the deletion job exists exactly when the erasure committed, and it retries until every object is gone
+            deletions.enqueue(objectKeys, "worker_erasure")
         }
         tokens.revokeForSubject("worker", id, "erased")
-        val destroyed = keys.destroyKeys(id)
-        // best effort and idempotent (delete of a missing object succeeds); failures are counted, never logged with keys, and a retry re-deletes
-        var failed = 0
-        objectKeys.forEach { k -> runCatching { storage.delete(k) }.onFailure { failed++ } }
-        audit.record("worker.erase.objects", "worker", id, detail = mapOf("objects" to objectKeys.size.toString(), "failed" to failed.toString()))
-        return EraseResponse(id, destroyed, objectsDeleted = objectKeys.size - failed, objectsFailed = failed)
+        audit.record("worker.erase.objects_queued", "worker", id, detail = mapOf("objects" to objectKeys.size.toString(), "keys_destroyed" to destroyed.toString()))
+        return EraseResponse(id, destroyed, objectsQueued = objectKeys.size)
     }
 
     companion object {

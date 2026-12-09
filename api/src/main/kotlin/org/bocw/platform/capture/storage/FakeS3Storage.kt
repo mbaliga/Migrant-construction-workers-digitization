@@ -15,11 +15,14 @@ class FakeS3Storage(private val clock: Clock = Clock.systemUTC()) : S3Storage {
     private val objects = ConcurrentHashMap<String, Obj>()
     val presignedPuts = ConcurrentHashMap<String, PresignedUpload>()
 
-    fun put(key: String, bytes: ByteArray, contentType: String?) {
-        objects[key] = Obj(bytes, contentType, AwsS3Storage.bytesToHex(MessageDigest.getInstance("SHA-256").digest(bytes)))
+    /** Keys whose delete throws (simulates an unavailable store) while the counter is positive; each failing call decrements it. */
+    val failDeletes = ConcurrentHashMap<String, Int>()
+
+    override fun put(key: String, bytes: ByteArray, contentType: String) {
+        objects[key] = Obj(bytes.copyOf(), contentType, AwsS3Storage.bytesToHex(MessageDigest.getInstance("SHA-256").digest(bytes)))
     }
 
-    fun get(key: String): ByteArray? = objects[key]?.bytes
+    override fun get(key: String): ByteArray? = objects[key]?.bytes?.copyOf()
     fun keys(): Set<String> = objects.keys.toSet()
 
     override fun presignPut(key: String, contentType: String, contentLength: Long, sha256Hex: String, expiry: Duration): PresignedUpload =
@@ -43,6 +46,11 @@ class FakeS3Storage(private val clock: Clock = Clock.systemUTC()) : S3Storage {
     override fun head(key: String): StoredObject? = objects[key]?.let { StoredObject(it.bytes.size.toLong(), it.contentType, it.sha256Hex, sha256Verified = true) }
 
     override fun delete(key: String) {
+        val left = failDeletes[key] ?: 0
+        if (left > 0) {
+            failDeletes[key] = left - 1
+            throw IllegalStateException("simulated storage outage")
+        }
         objects.remove(key)
     }
 }

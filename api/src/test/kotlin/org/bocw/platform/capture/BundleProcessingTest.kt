@@ -53,9 +53,9 @@ class BundleProcessingTest : CaptureTestBase() {
         assertEquals(0, jobs(spec.id).size)
 
         val (p1, p2, other) = spec.scans
-        s3.put("bundles/${spec.id}/scan/${p1.id}", p1.bytes + 1, p1.contentType)                                        // wrong size
-        s3.put("bundles/${spec.id}/scan/${p2.id}", p2.bytes.copyOf().also { it[0] = (it[0] + 1).toByte() }, p2.contentType)     // same size, other bytes
-        s3.put("bundles/${spec.id}/scan/${other.id}", other.bytes, "application/pdf")                                    // wrong content type
+        s3.put(staged(spec.id, "scan", p1.id), p1.bytes + 1, p1.contentType)                                        // wrong size
+        s3.put(staged(spec.id, "scan", p2.id), p2.bytes.copyOf().also { it[0] = (it[0] + 1).toByte() }, p2.contentType)     // same size, other bytes
+        s3.put(staged(spec.id, "scan", other.id), other.bytes, "application/pdf")                                    // wrong content type
         val bad = json(completeUploads(fx, spec.id))["files"].associate { it["id"].asText() to it["state"].asText() }
         assertEquals("size_mismatch", bad[p1.id.toString()]); assertEquals("hash_mismatch", bad[p2.id.toString()])
         assertEquals("content_type_mismatch", bad[other.id.toString()]); assertEquals("missing", bad[spec.voices[0].id.toString()])
@@ -74,7 +74,7 @@ class BundleProcessingTest : CaptureTestBase() {
         assertEquals("ts_form_xxvii", ocr1["template"].asText()); assertEquals(1, ocr1["page"].asInt()); assertEquals(p1.id.toString(), ocr1["scan_id"].asText())
         assertEquals("te", ocr1["script_hints"]["worker.full_name"].asText()); assertEquals("en", ocr1["script_hints"]["worker.phone"].asText())
         assertEquals("te", ocr1["script_hints"]["dependant[0].name"].asText()); assertEquals("en", ocr1["script_hints"]["dependant[5].age"].asText())
-        assertEquals("bundles/${spec.id}/scan/${p1.id}", ocr1["object_key"].asText())
+        assertFalse(ocr1.has("object_key"), "the job row holds ids only")
         val asr = mapper.readTree(js.first { it["kind"] == "asr" }["payload"] as String)
         assertEquals("bho", asr["language_hint"].asText()); assertEquals(spec.voices[0].id.toString(), asr["voice_note_id"].asText())
         assertEquals("processing", owner.queryForObject("SELECT processing_status FROM capture_bundle WHERE id = ?", String::class.java, spec.id))
@@ -100,7 +100,7 @@ class BundleProcessingTest : CaptureTestBase() {
     }
 
     @Test
-    fun `claim hands out presigned GET urls in the contract shape and claimers get disjoint jobs`() {
+    fun `claim hands out content paths in the contract shape and claimers get disjoint jobs`() {
         val fx = fixture()
         val spec = fullBundle(fx)
         val first = claim(listOf("ocr"), max = 1)
@@ -110,13 +110,13 @@ class BundleProcessingTest : CaptureTestBase() {
         val j = a[0]
         assertEquals(setOf("job_id", "kind", "bundle_id", "attempt", "payload"), j.fieldNames().asSequence().toSet())
         assertEquals("ocr", j["kind"].asText()); assertEquals(1, j["attempt"].asInt()); assertEquals(spec.id.toString(), j["bundle_id"].asText())
-        assertEquals(setOf("scan_id", "doc_type", "template", "page", "object_url", "script_hints"), j["payload"].fieldNames().asSequence().toSet())
-        assertTrue(j["payload"]["object_url"].asText().startsWith("https://fake-s3.internal.test/bundles/${spec.id}/scan/"))
+        assertEquals(setOf("scan_id", "doc_type", "template", "page", "content_path", "script_hints"), j["payload"].fieldNames().asSequence().toSet())
+        assertEquals("/internal/v1/jobs/${j["job_id"].asText()}/content", j["payload"]["content_path"].asText())
         val rest = claimFor(spec.id)
         assertEquals(2, rest.size, "the other two jobs; the first one is not handed out twice")
         assertTrue(rest.none { it["job_id"].asText() == j["job_id"].asText() })
         val asr = rest.first { it["kind"].asText() == "asr" }
-        assertEquals(setOf("voice_note_id", "audio_url", "language_hint"), asr["payload"].fieldNames().asSequence().toSet())
+        assertEquals(setOf("voice_note_id", "content_path", "language_hint"), asr["payload"].fieldNames().asSequence().toSet())
         assertEquals("bho", asr["payload"]["language_hint"].asText())
         assertEquals("running", owner.queryForObject("SELECT status FROM job WHERE id = ?::uuid", String::class.java, j["job_id"].asText()))
         assertEquals("ml-test", owner.queryForObject("SELECT locked_by FROM job WHERE id = ?::uuid", String::class.java, j["job_id"].asText()))
@@ -411,23 +411,6 @@ class BundleProcessingTest : CaptureTestBase() {
         val f = field(gone, "worker.full_name")!!
         assertNull(f["value"]); assertTrue(f["erased"].asBoolean())
         assertNotNull(gone["id"])
-    }
-
-    @Test
-    fun `erasing a worker deletes the scan photo and audio objects and reports the count`() {
-        val fx = fixture()
-        val worker = newWorker(region = fx.region)
-        val spec = BundleSpec(workerId = worker, scans = listOf(scan()))
-        createBundle(fx, spec); uploadAll(spec)
-        val keys = owner.queryForList("SELECT object_key FROM document_scan WHERE bundle_id = ?", String::class.java, spec.id)
-        assertTrue(keys.isNotEmpty() && keys.all { s3.get(it) != null }, "objects were uploaded")
-        val res = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/v1/admin/workers/$worker/erase")
-            .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("""{"reason":"DPDP erasure request"}""")
-            .header("Authorization", "Bearer ${superToken()}")).andReturn()
-        assertEquals(200, res.response.status, res.response.contentAsString)
-        val body = json(res)
-        assertEquals(keys.size, body["objects_deleted"].asInt()); assertEquals(0, body["objects_failed"].asInt())
-        assertTrue(keys.all { s3.get(it) == null }, "the plaintext objects are gone")
     }
 
     @org.springframework.beans.factory.annotation.Autowired lateinit var keyService: org.bocw.platform.crypto.KeyService

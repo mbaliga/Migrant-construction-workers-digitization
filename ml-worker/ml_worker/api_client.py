@@ -14,11 +14,15 @@ class ApiError(RuntimeError):
     pass
 
 
+CONTENT_PREFIX = "/internal/v1/jobs/"
+
+
 class ApiClient:
     def __init__(self, base_url: str, token: str, client: httpx.Client, max_retries: int = 3,
-                 backoff_base_s: float = 0.5, sleep: Callable[[float], None] = time.sleep):
+                 backoff_base_s: float = 0.5, sleep: Callable[[float], None] = time.sleep, worker_id: str = ""):
         self.base_url = base_url.rstrip("/")
         self.token = token
+        self.worker_id = worker_id
         self.client = client
         self.max_retries = max_retries
         self.backoff_base_s = backoff_base_s
@@ -48,6 +52,33 @@ class ApiClient:
 
     def post_result(self, job_id: str, body: dict) -> None:
         self._post(f"/internal/v1/jobs/{job_id}/result", body)
+
+    def fetch_content(self, path: str) -> bytes:
+        """Fetch a claimed job's DECRYPTED input from the api (`content_path` of the payload).
+
+        Scans and audio are stored encrypted; only the api holds keys and decrypts for the worker
+        holding the job's lease (`X-Ml-Worker-Id` = the worker_id we claimed with). The service token
+        goes to the api base URL only: the path must be a relative `/internal/v1/jobs/<id>/content`,
+        never a full URL.
+        """
+        if (not isinstance(path, str) or not path.startswith(CONTENT_PREFIX) or not path.endswith("/content")
+                or any(bad in path for bad in ("//", "..", "?", "#", "\\", "@"))):
+            raise ApiError("invalid content path")
+        last: Exception | None = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                resp = self.client.get(f"{self.base_url}{path}",
+                                       headers={"X-Service-Token": self.token, "X-Ml-Worker-Id": self.worker_id})
+                if resp.status_code < 400:
+                    return resp.content
+                if resp.status_code < 500 and resp.status_code != 429:
+                    raise ApiError(f"content download failed with {resp.status_code}")
+                last = ApiError(f"content download {resp.status_code}")
+            except httpx.TransportError as exc:
+                last = exc
+            if attempt < self.max_retries:
+                self.sleep(self.backoff_base_s * (2**attempt))
+        raise ApiError(f"content download failed after retries: {type(last).__name__}")
 
     def download(self, url: str) -> bytes:
         """Fetch a presigned URL. The service token is deliberately NOT sent to storage."""

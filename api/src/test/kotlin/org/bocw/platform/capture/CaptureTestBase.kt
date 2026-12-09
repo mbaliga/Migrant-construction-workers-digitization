@@ -97,13 +97,19 @@ abstract class CaptureTestBase : FieldopsTestBase() {
 
     fun techTok(fx: Fx) = techToken(fx.techId, fx.deviceId, fx.region)
 
-    /** Plays the phone: PUTs the bytes into the fake S3 under the key of each presigned URL. */
+    /** Plays the phone: PUTs the bytes into the fake S3 under the key of each presigned URL (the staging key `incoming/bundles/...`). */
     fun uploadAll(spec: BundleSpec, vararg skip: UUID) {
         (spec.scans + spec.voices).filter { it.id !in skip }.forEach { f ->
             val kind = if (f in spec.scans) "scan" else "voice"
-            s3.put("bundles/${spec.id}/$kind/${f.id}", f.bytes, f.contentType)
+            s3.put(staged(spec.id, kind, f.id), f.bytes, f.contentType)
         }
     }
+
+    fun staged(bundleId: UUID, kind: String, fileId: UUID) = "incoming/bundles/$bundleId/$kind/$fileId"
+
+    /** The ml-worker's download of a job's decrypted input. */
+    fun content(jobId: String, worker: String? = "ml-test", token: String? = SERVICE_TOKEN): MvcResult =
+        mvc.perform(get("/internal/v1/jobs/$jobId/content").apply { token?.let { header("X-Service-Token", it) }; worker?.let { header("X-Ml-Worker-Id", it) } }).andReturn()
 
     fun completeUploads(fx: Fx, id: UUID, token: String = techTok(fx)): MvcResult =
         mvc.perform(post("/v1/bundles/$id/uploads/complete").header("Authorization", "Bearer $token")).andReturn()
@@ -138,6 +144,9 @@ abstract class CaptureTestBase : FieldopsTestBase() {
     )
 
     fun keyOf(url: String): String = url.substringAfter("example.test/").substringBefore('?')
+
+    /** Staging-aware: the key a presigned PUT targets without the `incoming/` prefix. */
+    fun baseKeyOf(url: String): String = keyOf(url).removePrefix("incoming/")
 
     fun bundleAudit(action: String, entityId: UUID, reason: String? = null): Int = owner.queryForObject(
         "SELECT count(*) FROM audit_log WHERE action = ? AND entity_id = ? AND (?::text IS NULL OR reason = ?)", Int::class.java, action, entityId, reason, reason,

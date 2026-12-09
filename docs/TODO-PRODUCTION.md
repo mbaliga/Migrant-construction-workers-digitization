@@ -38,7 +38,7 @@
 
 ## Crypto, audit, logging (milestone 2)
 - [ ] `AwsKmsKeyService` is a PLACEHOLDER stub: implement with the AWS KMS SDK (GenerateDataKey/Decrypt with encryption context), move the blind-index key into KMS/Secrets Manager, and define key rotation (re-wrap data keys, rotate blind-index key with dual-write reindexing)
-- [ ] Per-node key cache means crypto-shred takes up to the cache TTL (5 min) to bite on other nodes; add cache invalidation over Postgres LISTEN/NOTIFY or a short TTL for erasure-sensitive paths
+- [x] Per-node key cache: destroyKeys now NOTIFYs `bocw_key_destroyed` and every node's `KeyEvictionListener` evicts at once; a node whose LISTEN connection is down bypasses its cache (V82 work, docs/crypto.md). Remaining: the listener needs a direct Postgres connection (not PgBouncer in transaction mode), and `AwsKmsKeyService` must send the same NOTIFY when implemented
 - [ ] Erasure workflow: `destroyKeys` is the primitive; still needed are the DPDP request flow, erasure of S3 objects (photos, scans, audio) and of non-encrypted derivatives, backup expiry so shredded keys do not live on in PITR backups beyond policy
 - [ ] Blind indexes of low-entropy values (phone, ration card) are brute-forceable by anyone holding the blind-index key; protect that key like the master key and rate-limit lookup endpoints
 - [ ] Audit chain is verified only on demand: schedule `verifyChain()` and anchor the head hash externally (WORM/object-lock); the full walk is O(rows), add incremental verification from a checkpoint for large logs
@@ -68,7 +68,7 @@
 ## Capture, jobs, S3 (milestone 5)
 - [ ] `/internal/**` must be unreachable from the internet: restrict it at the edge/network policy to the ml-worker; rotate `ML_SERVICE_TOKEN` (stored in a secret manager, per-environment) and consider mTLS or a signed short-lived token instead of a static shared secret
 - [ ] The MinIO Testcontainers test was skipped in the build sandbox (image not pullable): run it in CI and confirm MinIO/S3 accept the signed `x-amz-checksum-sha256` + `x-amz-meta-sha256` presigned PUT; real S3 with SSE-KMS bucket encryption, bucket policy (private, no public ACL), versioning/object-lock decisions and lifecycle rules still need to be set up
-- [ ] Uploaded scans/audio are stored as plaintext objects (bucket-level encryption only): the `FieldCipher.encryptBytes` primitive exists for per-bundle/per-worker object encryption but the ml-worker would then need decrypt access; decide the trade-off in the DPDP review. Erase now deletes the worker's scan/audio/photo objects best effort (counts reported as objects_deleted/objects_failed); object versions, replicas and backups still hold them until bucket lifecycle rules purge them
+- [x] Uploaded scans/audio, spoken questions and worker TTS clips are encrypted by the api (V82: per-object key wrapped under the worker or bundle key; the ml-worker gets decrypted bytes from `/internal/v1/jobs/{id}/content`, never keys). Crypto-shred now covers object versions, replicas and backups too; they still occupy storage until lifecycle rules purge them
 - [ ] Orphaned uploads: files uploaded for bundles that never call `uploads/complete`, and bundles stuck in `awaiting_upload`, need a cleanup/reminder job; rejected (hash/size mismatch) objects are not deleted
 - [ ] OCR templates are PLACEHOLDER calibration (see the ml-worker section); `script_hints` come from the template, bounding boxes are not used by the api. Only Form XXVII is wired; other document types are stored and skipped
 - [ ] No virus/content scanning of uploaded images and audio; the declared content type and SHA-256 are verified but the bytes are not inspected (the ml-worker decodes with Pillow)
@@ -83,7 +83,7 @@
 - [ ] Receipt SMS is sent inside the request transaction through the mock sender; send it via the job queue with a real provider and DLT-registered template ids, and get the en/te/hi wording signed off
 - [ ] `eligibility_recompute` events coalesce into a still-running job (dedupe key); the milestone 8 consumer must recompute from the current DB state, never from the payload
 - [ ] No endpoint to read the Aadhaar reference (`aadhaar_ref_enc`) and no Aadhaar verification/vault integration yet
-- [ ] Erasure deletes known S3 objects (scans, audio, photo) once; failed deletions (`objects_failed`) are not retried by a job, and bundles without a worker link at erase time are not covered: add a retention sweep and a queued retry
+- [x] Erasure destroys keys first, then commits a retried `object_delete` job with the erasure; bundles never linked to a worker are erased with `POST /v1/admin/bundles/{id}/erase`. Still open: an automatic retention sweep that erases unlinked bundles after N days (policy decision), and alerting on dead `object_delete` jobs (audit `objects.delete_failed`)
 - [ ] Consent notice texts and versions have no registry: `notice_version` is free text; add a versioned notice table with translations
 - [ ] Duplicate detection only sees the caller's region (RLS); cross-region duplicates surface only as a phone unique violation. Add a privileged, audited cross-region check
 - [ ] No periodic job lapses workers/enrollments whose `valid_until` has passed; add a scheduled lapse and renewal-reminder job
@@ -206,7 +206,7 @@ Consolidated list of everything that stands between this build and a real deploy
 - [ ] te/hi phrases are machine placeholders (`needs_review = true`); have native speakers review every phrase and the scheme names, then set `source = 'human'` (bumps the version and re-renders); add ur/bho/or if the pilot needs them
 - [ ] te/hi dates are spoken as dd-MM-yyyy digits; decide native month names / spoken number formats with the NGO
 - [ ] S3 lifecycle rules: expire `vq/` objects after 1 day (backstop for audio whose job never ran), and review `tts/w/`; the bucket must stay private (presigned GET only) with long max-age only on `tts/public/` (immutable, content-addressed names) behind an optional CDN
-- [ ] Worker-scoped clip objects and question audio are plaintext objects in the bucket until deleted (erasure deletes them, the key shred does not cover them); encrypt per worker (SSE-C or app-level) as for scans
+- [x] Worker-scoped clip objects and question audio are encrypted under the worker's key (V82); question audio also loses its object key when transcribed
 - [ ] The presigned PUT for tts output is not bound to length/digest; with MinIO/S3 not returning a checksum the api can only check the size. Consider a second step where the api fetches and hashes the object, or a per-job upload size cap via a POST policy
 - [ ] No clean-up of unused public clips (old phrase versions, old engine labels, one-off dated clips); add a job deleting clips with `last_used_at` older than N days and their objects
 - [ ] Phrase deletions are not visible in `/v1/voice/phrases?since=` (soft-deleted rows are filtered out); add tombstones if phrases are ever removed
@@ -228,3 +228,13 @@ Consolidated list of everything that stands between this build and a real deploy
 - [ ] Erasure deletes graph rows inside the erase transaction, but backups / replicas still hold them until rotated (same as the other tables)
 - [ ] The NL->SQL generator that grounds on `concepts[]` is still unbuilt; when it is, test it against synonym-heavy questions in te/hi and keep treating catalog text as data
 - [ ] Explanations evaluate the engine live per request (a few queries + decryption of dates of birth); cache per worker/version if the app polls it
+
+## Object encryption, queued deletion, key cache eviction (review rep5 §7 #1-#3)
+
+- [ ] S3 lifecycle rules for the new layout: expire `incoming/` (plaintext staging uploads) after 1 day including noncurrent versions; with bucket versioning on, also expire noncurrent versions of `bundles/`, `vq/` and `tts/w/` (they are ciphertext whose keys may be shredded, but they still cost storage)
+- [ ] Objects uploaded before V82 (rows without `content_dek_enc`) are refused by the content endpoint: run a one-off job that seals them (read, encrypt, write a sealed key, store the wrapped key, delete the plaintext and its versions) before go-live, or confirm there are none
+- [ ] Sealing reads the whole object into memory (scans <= 15 MB, audio <= 25 MB, AES-GCM single shot); move to chunked/streaming AEAD (e.g. 64 KiB segments with per-segment nonces) if limits grow or memory pressure shows in the load test
+- [ ] A crash between sealing and the row commit leaves an orphaned sealed object (`<base>~<seal id>`, unreadable: its object key was never stored); add a sweep that deletes sealed objects no row references, together with the orphaned-upload cleanup
+- [ ] The ml-worker now downloads scans/audio through the api (`/internal/v1/jobs/{id}/content`): size the api nodes and the internal network for that traffic, keep `/internal/` unreachable from the internet at the edge, and consider mTLS or a per-worker token instead of the single shared service token
+- [ ] The worker photo (`worker.photo_object_key`) has no upload flow yet; when one is added it must go through `EncryptedObjects` (staging key, sealed object, `content_dek_enc` under the worker key) like scans
+- [ ] Public TTS clips stay plaintext by design (catalog phrases, non-PII params): keep the `tts_clip_public_plain_ck` invariant and review any new phrase parameter type for PII

@@ -4,7 +4,13 @@ import java.security.MessageDigest
 import java.time.Instant
 import java.util.Locale
 import java.util.UUID
+import org.bocw.platform.capture.storage.EncryptedObjects
+import org.bocw.platform.capture.storage.ObjectOwner
+import org.bocw.platform.common.ApiException
 import org.bocw.platform.common.CurrentActor
+import org.bocw.platform.crypto.CryptoException
+import org.bocw.platform.crypto.KeyOwner
+import org.bocw.platform.crypto.KeyPurpose
 import org.bocw.platform.common.ForbiddenException
 import org.bocw.platform.common.NotFoundException
 import org.bocw.platform.common.RlsTransactions
@@ -14,13 +20,14 @@ import org.bocw.platform.eligibility.SchemesService
 import org.springframework.http.CacheControl
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.stereotype.Service
 
 /**
  * Phrase manifest, TTS clips and listen playlists. Public clips never carry personal data (phrase + non-PII params), so they are shared
- * by everyone and may be cached on phones; worker clips (free text) are private, short-lived URLs, behind `voice_assist` consent.
+ * by everyone and may be cached on phones; worker clips (free text) are stored encrypted under the worker's key and served decrypted by the api to their worker only, behind `voice_assist` consent.
  * On-device TTS comes first in the apps: every segment carries its `text`, the server clip is the fallback.
  */
 @Service
@@ -32,6 +39,7 @@ class VoiceService(
     private val schemes: SchemesService,
     private val props: VoiceProperties,
     private val mapper: com.fasterxml.jackson.databind.ObjectMapper,
+    private val objects: EncryptedObjects,
 ) {
     companion object {
         const val MANIFEST_PAGE = 500
@@ -106,6 +114,25 @@ class VoiceService(
         // a worker clip is the worker's own: staff do not listen to it through this endpoint
         if (clip.scope == "worker" && !(actor.role == Role.WORKER && actor.subject == clip.workerId)) throw NotFoundException("Clip not found", "clip_not_found")
         return respond(clip)
+    }
+
+    /**
+     * The decrypted audio of the caller's own worker clip (stored encrypted under the worker's key). 404 for anyone else, for public clips
+     * (use their presigned URL) and for clips not ready; 410 `clip_unavailable` when the object is gone or the worker was erased.
+     */
+    fun audio(id: UUID): ResponseEntity<ByteArray> {
+        val actor = CurrentActor.require(Role.WORKER)
+        val clip = tx.runAsCurrent { clips.byId(id) }
+            ?.takeIf { it.scope == "worker" && it.workerId == actor.subject && it.status == "ready" }
+            ?: throw NotFoundException("Clip not found", "clip_not_found")
+        val dek = clip.contentDekEnc ?: throw ApiException(HttpStatus.GONE, "clip_unavailable", "The clip is no longer available")
+        val bytes = try {
+            objects.open(clip.objectKey, dek, ObjectOwner(KeyOwner.worker(actor.subject), KeyPurpose.WORKER_DATA, "tts_clip", clip.id))
+        } catch (e: CryptoException) {
+            null
+        } ?: throw ApiException(HttpStatus.GONE, "clip_unavailable", "The clip is no longer available")
+        tx.runAsCurrent { clips.touch(listOf(clip.id)) }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.parseMediaType(clip.contentType)).body(bytes)
     }
 
     private fun respond(clip: ClipRow): ResponseEntity<ClipView> {

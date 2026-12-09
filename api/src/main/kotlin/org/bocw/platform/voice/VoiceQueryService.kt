@@ -7,7 +7,12 @@ import java.time.Instant
 import java.util.UUID
 import org.bocw.platform.audit.AuditService
 import org.bocw.platform.capture.BundleRequestParser
+import org.bocw.platform.capture.storage.EncryptedObjects
+import org.bocw.platform.capture.storage.ObjectOwner
 import org.bocw.platform.capture.storage.S3Storage
+import org.bocw.platform.capture.storage.SealOutcome
+import org.bocw.platform.crypto.KeyOwner
+import org.bocw.platform.crypto.KeyPurpose
 import org.bocw.platform.common.ApiException
 import org.bocw.platform.common.ConflictException
 import org.bocw.platform.common.CurrentActor
@@ -69,6 +74,7 @@ class VoiceQueryService(
     private val props: VoiceProperties,
     private val audit: AuditService,
     private val clock: Clock,
+    private val objects: EncryptedObjects,
 ) {
     private class Row(
         val id: UUID, val workerId: UUID, val key: String, val contentType: String, val size: Long, val sha256: String, val hint: String?, val status: String,
@@ -121,29 +127,52 @@ class VoiceQueryService(
                     .addValue("sha", sha).addValue("hint", hint).addValue("exp", Timestamp.from(expires)).addValue("now", Timestamp.from(now)),
             )
         }
-        val put = storage.presignPut(key, ct, size!!, sha!!, Duration.ofSeconds(props.uploadTtlSeconds))
+        // the phone uploads plaintext to the staging key only; complete() seals it under the worker's key
+        val put = storage.presignPut(S3Storage.stagingKey(key), ct, size!!, sha!!, Duration.ofSeconds(props.uploadTtlSeconds))
         audit.record("voice.query", "voice_query", id, detail = mapOf("lang" to (hint ?: "auto")))
         return VoiceQueryView(id, "awaiting_upload", hint, null, null, null, null, null, null, VoiceUpload(put.url, put.headers, put.expiresAt), now, expires)
     }
 
-    /** The recording is in storage: verify size, type and digest, then queue the transcription. Idempotent. */
+    /**
+     * The recording is in storage: verify size, type and digest, encrypt it under the worker's key (a per-object key kept in
+     * `content_dek_enc`), then queue the transcription. Idempotent. The row stays locked while sealing (one small file), so concurrent
+     * calls cannot seal twice; the plaintext staging copy is deleted after commit.
+     */
     fun complete(id: UUID): VoiceQueryView {
         val actor = CurrentActor.require(Role.WORKER)
-        tx.runAsCurrent {
-            val r = load(id, actor.subject, lock = true) ?: throw NotFoundException("Voice query not found", "voice_query_not_found")
-            if (r.status != "awaiting_upload") return@runAsCurrent
-            if (Instant.now(clock).isAfter(r.expiresAt)) throw ConflictException("The upload window has closed; record the question again", "voice_query_expired")
-            val o = storage.head(r.key) ?: throw ConflictException("The recording has not been uploaded", "upload_missing")
-            val problem = when {
-                o.size != r.size -> "size_mismatch"
-                o.contentType != null && !o.contentType.equals(r.contentType, ignoreCase = true) -> "content_type_mismatch"
-                o.sha256Hex == null -> "hash_unverifiable"
-                !o.sha256Hex.equals(r.sha256, ignoreCase = true) -> "hash_mismatch"
-                else -> null
+        var sealed: SealOutcome.Sealed? = null
+        var committed = false
+        try {
+            tx.runAsCurrent {
+                val r = load(id, actor.subject, lock = true) ?: throw NotFoundException("Voice query not found", "voice_query_not_found")
+                if (r.status != "awaiting_upload") return@runAsCurrent
+                if (Instant.now(clock).isAfter(r.expiresAt)) throw ConflictException("The upload window has closed; record the question again", "voice_query_expired")
+                val o = storage.head(S3Storage.stagingKey(r.key)) ?: throw ConflictException("The recording has not been uploaded", "upload_missing")
+                var problem = when {
+                    o.size != r.size -> "size_mismatch"
+                    o.contentType != null && !o.contentType.equals(r.contentType, ignoreCase = true) -> "content_type_mismatch"
+                    o.sha256Hex != null && !o.sha256Hex.equals(r.sha256, ignoreCase = true) -> "hash_mismatch"
+                    else -> null
+                }
+                if (problem == null) {
+                    // the digest is computed from the bytes themselves while sealing
+                    when (val out = objects.sealStaged(r.key, r.size, r.sha256, ObjectOwner(KeyOwner.worker(r.workerId), KeyPurpose.WORKER_DATA, "voice_query", r.id))) {
+                        is SealOutcome.Sealed -> sealed = out
+                        is SealOutcome.Rejected -> problem = out.state
+                    }
+                }
+                if (problem == "missing") throw ConflictException("The recording has not been uploaded", "upload_missing")
+                if (problem != null) throw ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "upload_mismatch", "The uploaded recording does not match what was declared", mapOf("state" to problem))
+                val s = sealed!!
+                val job = queue.enqueue(JobKind.ASR_QUERY, mapOf("voice_query_id" to id.toString()), dedupeKey = "vq:$id", maxAttempts = 3)
+                named.update(
+                    "UPDATE voice_query SET status = 'transcribing', job_id = :j, audio_object_key = :key, content_dek_enc = :dek, updated_at = now(), version = version + 1 WHERE id = :id",
+                    mapOf("j" to job, "id" to id, "key" to s.storageKey, "dek" to s.dekEnc),
+                )
             }
-            if (problem != null) throw ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "upload_mismatch", "The uploaded recording does not match what was declared", mapOf("state" to problem))
-            val job = queue.enqueue(JobKind.ASR_QUERY, mapOf("voice_query_id" to id.toString()), dedupeKey = "vq:$id", maxAttempts = 3)
-            named.update("UPDATE voice_query SET status = 'transcribing', job_id = :j, updated_at = now(), version = version + 1 WHERE id = :id", mapOf("j" to job, "id" to id))
+            committed = sealed != null
+        } finally {
+            sealed?.let { s -> if (committed) objects.discardStaging(s.storageKey, "voice_query_sealed") else objects.discardSealed(s.storageKey) }
         }
         return view(id, actor.subject, audited = false)
     }

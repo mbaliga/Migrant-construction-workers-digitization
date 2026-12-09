@@ -53,8 +53,8 @@ class ContractTest {
         val dtos: List<ClaimedJobDto> = strict.readValue(fx("job_claim.sample.json"))
         assertEquals(listOf("ocr", "asr"), dtos.map { it.kind })
         // same key sets BundleProcessingTest asserts on a real claim response
-        assertEquals(setOf("scan_id", "doc_type", "template", "page", "object_url", "script_hints"), keys(tree[0]["payload"]))
-        assertEquals(setOf("voice_note_id", "audio_url", "language_hint"), keys(tree[1]["payload"]))
+        assertEquals(setOf("scan_id", "doc_type", "template", "page", "content_path", "script_hints"), keys(tree[0]["payload"]))
+        assertEquals(setOf("voice_note_id", "content_path", "language_hint"), keys(tree[1]["payload"]))
         assertTrue(tree[1]["payload"]["language_hint"].isNull, "language_hint is present even when null")
     }
 

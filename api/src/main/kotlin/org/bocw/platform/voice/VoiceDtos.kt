@@ -16,7 +16,7 @@ data class ClipView(
     @field:Schema(description = "queued | ready | failed") val status: String,
     val lang: String,
     val voice: String,
-    @field:Schema(description = "Presigned GET of the audio, only when ready. Worker clips: short-lived, do not cache (no-store).") val url: String?,
+    @field:Schema(description = "Audio URL, only when ready. Public clips: presigned GET (cacheable). Worker clips: the api path `/v1/voice/tts/{id}/audio` (stored encrypted; fetch with the bearer token, do not cache: no-store).") val url: String?,
     val expiresAt: Instant?,
     val contentType: String,
     val durationMs: Long?,

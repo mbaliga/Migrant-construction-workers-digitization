@@ -89,7 +89,21 @@ data class BundlePage(val items: List<BundleSummary>, val limit: Int, val offset
 @JsonInclude(JsonInclude.Include.NON_NULL)
 data class UploadFileState(
     val kind: String, val id: UUID,
-    @field:Schema(allowableValues = ["uploaded", "missing", "size_mismatch", "content_type_mismatch", "hash_mismatch", "hash_unverifiable"]) val state: String,
+    @field:Schema(
+        description = "`retry`: a worker was attached while the file was being encrypted; call again (the upload is kept).",
+        allowableValues = ["uploaded", "missing", "size_mismatch", "content_type_mismatch", "hash_mismatch", "hash_unverifiable", "retry"],
+    ) val state: String,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class BundleEraseRequest(val reason: String = "")
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class BundleEraseResponse(
+    val bundleId: UUID,
+    @field:Schema(description = "Bundle data keys destroyed now (0 on a repeat)") val keysDestroyed: Int,
+    @field:Schema(description = "Stored objects (with their staging copies) queued for deletion; deleted by a retried background job") val objectsQueued: Int,
+    val erased: Boolean = true,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)

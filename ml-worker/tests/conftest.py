@@ -12,9 +12,10 @@ from ml_worker.main import build_runner
 
 TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates"
 TOKEN = "test-token"
-OBJ = "https://files.example.test/scan1.png?X-Amz-Signature=abc123"
-AUD = "https://files.example.test/note1.wav?X-Amz-Signature=abc123"
-QAUD = "https://files.example.test/query1.m4a?X-Amz-Signature=abc123"
+
+def content_path(job_id: str) -> str:
+    return f"/internal/v1/jobs/{job_id}/content"
+
 PUT = "https://files.example.test/tts/public/0a1b2c.wav?X-Amz-Signature=abc123"
 
 
@@ -37,6 +38,12 @@ class FakeApi:
         self.fail_results = 0
         self.uploads: dict[str, tuple[dict, bytes]] = {}
         self.fail_uploads = 0
+        self.content_requests: list[dict] = []
+        # the api decrypts stored scans/audio and serves them to the lease holder
+        self.contents: dict[str, bytes] = {}
+        for j in jobs:
+            data = {"ocr": None, "asr": b"RIFFfakeaudio", "asr_query": b"mock-query:claim_status"}.get(j.get("kind"), b"")
+            self.contents[j["job_id"]] = png_bytes() if j.get("kind") == "ocr" else data
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -56,6 +63,12 @@ class FakeApi:
                 return httpx.Response(200, content=b"RIFFfakeaudio")
             return httpx.Response(404)
         self.token_seen.append(request.headers.get("x-service-token"))
+        if request.method == "GET" and path.startswith("/internal/v1/jobs/") and path.endswith("/content"):
+            job_id = path.split("/")[4]
+            self.content_requests.append({"job_id": job_id, "worker": request.headers.get("x-ml-worker-id")})
+            if job_id not in self.contents:
+                return httpx.Response(410, json={"code": "content_unavailable"})
+            return httpx.Response(200, content=self.contents[job_id])
         if path == "/internal/v1/jobs/claim":
             self.claims += 1
             if self.fail_claims:
@@ -74,14 +87,14 @@ class FakeApi:
 
 def ocr_job(job_id="11111111-1111-1111-1111-111111111111", page=1, **over):
     payload = {"scan_id": "s1", "doc_type": f"bocw_form_page{page}", "template": "ts_form_xxvii",
-               "page": page, "object_url": OBJ, "script_hints": {}}
+               "page": page, "content_path": content_path(job_id), "script_hints": {}}
     payload.update(over)
     return {"job_id": job_id, "kind": "ocr", "bundle_id": "b1", "attempt": 1, "payload": payload}
 
 
 def asr_job(job_id="22222222-2222-2222-2222-222222222222", hint="bho"):
     return {"job_id": job_id, "kind": "asr", "bundle_id": "b1", "attempt": 1,
-            "payload": {"voice_note_id": "v1", "audio_url": AUD, "language_hint": hint}}
+            "payload": {"voice_note_id": "v1", "content_path": content_path(job_id), "language_hint": hint}}
 
 
 def tts_job(job_id="33333333-3333-3333-3333-333333333333", text="Children's education scholarship", lang="en",
@@ -94,7 +107,7 @@ def tts_job(job_id="33333333-3333-3333-3333-333333333333", text="Children's educ
 
 def asr_query_job(job_id="44444444-4444-4444-4444-444444444444", hint="hi"):
     return {"job_id": job_id, "kind": "asr_query", "bundle_id": None, "attempt": 1,
-            "payload": {"voice_query_id": "q1", "audio_url": QAUD, "language_hint": hint}}
+            "payload": {"voice_query_id": "q1", "content_path": content_path(job_id), "language_hint": hint}}
 
 
 @pytest.fixture

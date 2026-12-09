@@ -34,7 +34,29 @@ interface S3Storage {
 
     fun delete(key: String)
 
+    /** Reads a whole object (internal client); null when it does not exist. Objects are capped by the upload limits (<= 25 MB). */
+    fun get(key: String): ByteArray?
+
+    /** Writes a whole object (internal client). Used by the api for the encrypted copy of an upload ([EncryptedObjects]). */
+    fun put(key: String, bytes: ByteArray, contentType: String)
+
     companion object {
+        /**
+         * Phones and the ml-worker upload PLAINTEXT to `incoming/<base key>` only; the api reads it, writes the encrypted object under a
+         * [sealedKey] and deletes the staging copy (S3 lifecycle on `incoming/` expires leftovers after 1 day, TODO-PRODUCTION).
+         */
+        const val STAGING_PREFIX = "incoming/"
+
         fun bundleKey(bundleId: java.util.UUID, kind: String, id: java.util.UUID) = "bundles/$bundleId/$kind/$id"
+        fun stagingKey(baseKey: String) = STAGING_PREFIX + baseKey
+
+        /**
+         * Encrypted objects live at `<base key>~<seal id>`: every seal writes a NEW key, so two concurrent completions can never overwrite
+         * each other's ciphertext (the row stores the key whose object key it committed).
+         */
+        const val SEAL_SEPARATOR = '~'
+
+        fun sealedKey(baseKey: String, sealId: String) = "$baseKey$SEAL_SEPARATOR$sealId"
+        fun baseKey(key: String) = key.substringBefore(SEAL_SEPARATOR)
     }
 }

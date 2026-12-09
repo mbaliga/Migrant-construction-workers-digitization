@@ -29,7 +29,7 @@ def build_runner(settings: Settings, client: httpx.Client | None = None, metrics
     client = client or httpx.Client(timeout=settings.http_timeout_s)
     kw = {"sleep": sleep} if sleep else {}
     api = ApiClient(settings.api_base_url, settings.service_token, client, settings.max_retries,
-                    settings.backoff_base_s, **kw)
+                    settings.backoff_base_s, worker_id=settings.worker_id, **kw)
     return JobRunner(settings, api, ocr, asr, translator, extractor, TemplateRegistry(settings.template_dir),
                      metrics, tts=tts)
 

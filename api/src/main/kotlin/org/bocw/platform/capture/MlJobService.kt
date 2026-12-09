@@ -9,7 +9,9 @@ import java.time.Instant
 import java.util.UUID
 import org.bocw.platform.audit.AuditActor
 import org.bocw.platform.audit.AuditService
-import org.bocw.platform.capture.storage.S3Storage
+import org.bocw.platform.capture.storage.EncryptedObjects
+import org.bocw.platform.capture.storage.ObjectOwner
+import org.bocw.platform.crypto.CryptoException
 import org.bocw.platform.common.ApiException
 import org.bocw.platform.common.AppProperties
 import org.bocw.platform.common.NotFoundException
@@ -26,8 +28,9 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.stereotype.Service
 
 /**
- * The api side of the ml-worker contract: hands out ocr/asr jobs with presigned GET URLs and ingests results. The ml-worker never
- * touches Postgres or keys; this service encrypts and writes `field_value` / `document_scan` / `voice_note` as the SYSTEM actor.
+ * The api side of the ml-worker contract: hands out ocr/asr jobs, serves their DECRYPTED input through [content] (the scan or audio is
+ * stored encrypted; the ml-worker never gets keys or storage URLs for it) and ingests results. The ml-worker never touches Postgres or
+ * keys; this service encrypts and writes `field_value` / `document_scan` / `voice_note` as the SYSTEM actor.
  *
  * Results are idempotent: a redelivered result rewrites the same rows (OCR values a human already confirmed are kept), a result
  * for a finished job is a no-op, and bundle status is recomputed from stored state, never incrementally.
@@ -37,7 +40,7 @@ class MlJobService(
     private val named: NamedParameterJdbcTemplate,
     private val tx: RlsTransactions,
     private val queue: JobQueue,
-    private val storage: S3Storage,
+    private val objects: EncryptedObjects,
     private val crypto: BundleCrypto,
     private val review: BundleReview,
     private val audit: AuditService,
@@ -73,16 +76,64 @@ class MlJobService(
             when (job.kind) {
                 JobKind.OCR -> {
                     out.put("scan_id", p.path("scan_id").asText()).put("doc_type", p.path("doc_type").asText()).put("template", p.path("template").asText())
-                        .put("page", p.path("page").asInt()).put("object_url", storage.presignGet(p.path("object_key").asText(), ttl))
+                        .put("page", p.path("page").asInt()).put("content_path", contentPath(job.id))
                     out.set<com.fasterxml.jackson.databind.JsonNode>("script_hints", p.path("script_hints"))
                 }
                 else -> {
-                    out.put("voice_note_id", p.path("voice_note_id").asText()).put("audio_url", storage.presignGet(p.path("object_key").asText(), ttl))
+                    out.put("voice_note_id", p.path("voice_note_id").asText()).put("content_path", contentPath(job.id))
                     if (p.path("language_hint").isTextual) out.put("language_hint", p.path("language_hint").asText()) else out.putNull("language_hint")
                 }
             }
             ClaimedJobDto(job.id, job.kind.wire, job.bundleId, job.attempt, out)
         }
+    }
+
+    // ------------------------------------------------------------------ content (decrypted input of a leased job)
+
+    private class LeasedJob(val status: String, val kind: JobKind, val bundleId: UUID?, val payload: com.fasterxml.jackson.databind.JsonNode, val lockedBy: String?)
+
+    /**
+     * The decrypted scan / audio of a job, for the ml-worker that holds its lease (`X-Ml-Worker-Id` = the `worker_id` it claimed with).
+     * The ml-worker never receives keys or storage URLs for personal objects: the api decrypts and streams. 404 unknown job, 409
+     * `job_not_running` (finished, dead or re-queued), 403 `job_not_leased` (another worker's lease), 410 `content_unavailable` (object
+     * gone, never encrypted, or the owner was erased). Every read is audited (`job.content_read`, ids only).
+     */
+    fun content(jobId: UUID, mlWorkerId: String?): JobContent {
+        val job = named.query("SELECT status, kind, bundle_id, payload::text, locked_by FROM job WHERE id = :id AND kind IN (:kinds)", mapOf("id" to jobId, "kinds" to claimableKinds.map { it.wire })) { rs, _ ->
+            LeasedJob(rs.getString(1), JobKind.fromWire(rs.getString(2)), rs.getObject(3, UUID::class.java), json.readTree(rs.getString(4)), rs.getString(5))
+        }.firstOrNull() ?: throw NotFoundException("Job not found", "job_not_found")
+        if (job.status != "running") throw ApiException(HttpStatus.CONFLICT, "job_not_running", "Job is not running")
+        if (mlWorkerId.isNullOrBlank() || mlWorkerId != job.lockedBy) throw ApiException(HttpStatus.FORBIDDEN, "job_not_leased", "Job is leased to another worker")
+        val out = try {
+            extensions[job.kind]?.let { it.content(jobId, job.payload) } ?: when (job.kind) {
+                JobKind.OCR -> fileContent(job.bundleId, "scan", job.payload.path("scan_id").asText())
+                JobKind.ASR -> fileContent(job.bundleId, "voice_note", job.payload.path("voice_note_id").asText())
+                else -> null
+            }
+        } catch (e: CryptoException) {
+            null   // crypto-shredded owner, or a tampered/moved object: never served
+        } ?: throw ApiException(HttpStatus.GONE, "content_unavailable", "The job's content is no longer available")
+        audit.recordAs(AuditActor.SYSTEM, "job.content_read", "job", jobId, detail = mapOf("kind" to job.kind.wire, "ml_worker" to mlWorkerId.take(100)))
+        return out
+    }
+
+    private fun fileContent(bundleId: UUID?, kind: String, idText: String): JobContent? {
+        val b = bundleId ?: return null
+        val id = runCatching { UUID.fromString(idText) }.getOrNull() ?: return null
+        val table = if (kind == "scan") "document_scan" else "voice_note"
+        val keyCol = if (kind == "scan") "object_key" else "audio_object_key"
+        val row = tx.run(RlsContext.system()) {
+            named.query(
+                """SELECT f.$keyCol, f.content_dek_enc, f.content_type, c.worker_id FROM $table f JOIN capture_bundle c ON c.id = f.bundle_id
+                   WHERE f.id = :id AND f.bundle_id = :b AND f.deleted_at IS NULL AND f.upload_status = 'uploaded'""",
+                mapOf("id" to id, "b" to b),
+            ) { rs, _ -> listOf(rs.getString(1), rs.getBytes(2), rs.getString(3), rs.getObject(4, UUID::class.java)) }.firstOrNull()
+        } ?: return null
+        val dek = row[1] as ByteArray? ?: return null   // uploaded before V82 (plaintext object): refused, see TODO-PRODUCTION
+        val workerId = row[3] as UUID?
+        val owner = ObjectOwner(crypto.owner(workerId, b), crypto.purpose(workerId, null), table, id)
+        val bytes = objects.open(row[0] as String, dek, owner) ?: return null
+        return JobContent(bytes, (row[2] as String?) ?: "application/octet-stream")
     }
 
     // ------------------------------------------------------------------ result
@@ -271,6 +322,9 @@ class MlJobService(
     }
 
     companion object {
+        /** Where the ml-worker fetches a job's decrypted input (relative to the api base URL; sent with the service token). */
+        fun contentPath(jobId: UUID) = "/internal/v1/jobs/$jobId/content"
+
         /** Voice fact types that map onto a canonical form field. */
         val VOICE_FIELD_KEYS: Map<String, String> = mapOf("origin" to "worker.origin_village_town")
         private val VOICE_FACT_PROPERTY: Map<String, String> = mapOf("origin" to "village_town")

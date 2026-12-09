@@ -19,7 +19,11 @@ import org.bocw.platform.common.Perms
 import org.bocw.platform.common.RlsContext
 import org.bocw.platform.common.RlsTransactions
 import org.bocw.platform.common.Role
+import org.bocw.platform.capture.storage.EncryptedObjects
+import org.bocw.platform.capture.storage.ObjectDeletions
+import org.bocw.platform.capture.storage.ObjectOwner
 import org.bocw.platform.capture.storage.S3Storage
+import org.bocw.platform.capture.storage.SealOutcome
 import org.bocw.platform.crypto.CryptoException
 import org.bocw.platform.crypto.KeyService
 import org.bocw.platform.fieldops.identity.DeviceSignatureVerifier
@@ -55,6 +59,8 @@ class BundleService(
     private val review: BundleReview,
     private val props: CaptureProperties,
     private val app: AppProperties,
+    private val objects: EncryptedObjects,
+    private val deletions: ObjectDeletions,
 ) {
     private val json = ObjectMapper()
     private fun presignTtl() = Duration.ofSeconds(app.storage.presignTtlSeconds)
@@ -191,27 +197,51 @@ class BundleService(
             mapOf("b" to bundleId),
         ) { rs, _ -> FileRow(rs.getString(1), rs.getObject(2, UUID::class.java), rs.getString(3), rs.getString(4), rs.getObject(5) as Long?, rs.getBytes(6)?.let(BundleRequestParser::bytesToHex), rs.getBoolean(7), rs.getString(8), rs.getString(9)) }
 
+    /** Phones upload plaintext to the STAGING key only; [completeUploads] seals it under the final key (docs/crypto.md "Objects"). */
     private fun uploadTargets(bundleId: UUID): List<UploadTarget> = files(bundleId).filter { !it.uploaded }.map {
-        val up = storage.presignPut(it.key, it.contentType ?: "application/octet-stream", it.size ?: 0, it.sha256 ?: "", presignTtl())
+        val up = storage.presignPut(S3Storage.stagingKey(it.key), it.contentType ?: "application/octet-stream", it.size ?: 0, it.sha256 ?: "", presignTtl())
         UploadTarget(it.kind, it.id, "PUT", up.url, up.headers, up.expiresAt)
     }
 
+    private fun tableOf(kind: String) = if (kind == "scan") "document_scan" else "voice_note"
+
+    /** Owner of a bundle file's object key: the worker's worker_data key, or the bundle's own key while no worker is attached. */
+    private fun objectOwner(workerId: UUID?, bundleId: UUID, kind: String, fileId: UUID) =
+        ObjectOwner(crypto.owner(workerId, bundleId), crypto.purpose(workerId, null), tableOf(kind), fileId)
+
     fun completeUploads(bundleId: UUID): UploadsCompleteResponse {
         val actor = CurrentActor.require(Role.FIELD_TECH)
-        val pending = tx.runAsCurrent {
-            ownBundleOrThrow(bundleId, actor)
-            files(bundleId)
+        val (pending, workerAtSeal) = tx.runAsCurrent {
+            val b = ownBundleOrThrow(bundleId, actor)
+            files(bundleId) to b.workerId
         }
-        // HEAD requests happen outside the transaction (network calls must not hold row locks)
-        val verdict: Map<UUID, String> = pending.filter { !it.uploaded }.associate { it.id to classify(it) }
-        val response = tx.runAsCurrent {
+        // storage calls happen outside the transaction (network calls must not hold row locks): HEAD the staged upload, then read,
+        // verify (size + SHA-256 of the actual bytes), encrypt and write it under the final key
+        val verdict = HashMap<UUID, String>()
+        val sealed = HashMap<UUID, SealOutcome.Sealed>()
+        for (f in pending.filter { !it.uploaded }) {
+            val state = classify(f)
+            if (state != "uploaded") { verdict[f.id] = state; continue }
+            when (val o = objects.sealStaged(f.key, f.size, f.sha256, objectOwner(workerAtSeal, bundleId, f.kind, f.id))) {
+                is SealOutcome.Sealed -> { sealed[f.id] = o; verdict[f.id] = "uploaded" }
+                is SealOutcome.Rejected -> verdict[f.id] = o.state
+            }
+        }
+        val committed = HashSet<UUID>()
+        val response = try { tx.runAsCurrent {
             ownBundleOrThrow(bundleId, actor)
-            named.query("SELECT 1 FROM capture_bundle WHERE id = :b FOR UPDATE", mapOf("b" to bundleId)) { _, _ -> 1 }   // serialise concurrent completions
+            // serialise concurrent completions, and see a worker attached meanwhile (the object key was wrapped for the old owner)
+            val workerNow = named.query("SELECT worker_id FROM capture_bundle WHERE id = :b FOR UPDATE", mapOf("b" to bundleId)) { rs, _ -> listOf(rs.getObject(1, UUID::class.java)) }.first().single()
             var enqueued = 0
             for (f in pending.filter { !it.uploaded && verdict[it.id] == "uploaded" }) {
-                val table = if (f.kind == "scan") "document_scan" else "voice_note"
-                val moved = named.update("UPDATE $table SET upload_status = 'uploaded', updated_at = now(), version = version + 1 WHERE id = :id AND bundle_id = :b AND upload_status = 'awaiting_upload'", mapOf("id" to f.id, "b" to bundleId))
-                if (moved == 1) enqueued += enqueueJob(bundleId, f)
+                val s = sealed.getValue(f.id)
+                if (workerNow != workerAtSeal) { verdict[f.id] = "retry"; continue }   // staged copy kept: the next call seals again
+                val keyCol = if (f.kind == "scan") "object_key" else "audio_object_key"
+                val moved = named.update(
+                    "UPDATE ${tableOf(f.kind)} SET upload_status = 'uploaded', $keyCol = :key, content_dek_enc = :dek, updated_at = now(), version = version + 1 WHERE id = :id AND bundle_id = :b AND upload_status = 'awaiting_upload'",
+                    mapOf("id" to f.id, "b" to bundleId, "key" to s.storageKey, "dek" to s.dekEnc),
+                )
+                if (moved == 1) { enqueued += enqueueJob(bundleId, f); committed += f.id } else verdict[f.id] = "uploaded"   // a concurrent call won
             }
             if (enqueued > 0) named.update("UPDATE capture_bundle SET processing_status = 'processing' WHERE id = :b AND review_status <> 'accepted'", mapOf("b" to bundleId))
             review.touch(bundleId)
@@ -220,18 +250,27 @@ class BundleService(
             val summary = summary(bundleId)
             UploadsCompleteResponse(
                 bundleId, summary.status, now.all { it.uploaded },
-                now.map { UploadFileState(it.kind, it.id, if (it.uploaded) "uploaded" else verdict[it.id] ?: "missing") }, enqueued,
+                now.map { UploadFileState(it.kind, it.id, if (it.uploaded) "uploaded" else verdict[it.id]?.takeIf { v -> v != "uploaded" } ?: "missing") }, enqueued,
             )
+        } } catch (e: Exception) {
+            committed.clear()
+            sealed.values.forEach { objects.discardSealed(it.storageKey) }
+            throw e
         }
+        // sealed objects no committed row references are removed; the plaintext staging copies go only once a committed row holds the
+        // encrypted object
+        sealed.filterKeys { it !in committed }.values.forEach { objects.discardSealed(it.storageKey) }
+        pending.filter { it.id in committed }.forEach { objects.discardStaging(it.key, "upload_sealed") }
         audit.record("bundle.uploads_complete", "capture_bundle", bundleId, detail = mapOf("jobs_enqueued" to response.jobsEnqueued.toString(), "all_uploaded" to response.allUploaded.toString()))
         return response
     }
 
     private fun classify(f: FileRow): String {
-        val o = storage.head(f.key) ?: return "missing"
+        val o = storage.head(S3Storage.stagingKey(f.key)) ?: return "missing"
         if (o.size != f.size) return "size_mismatch"
         if (f.contentType != null && !o.contentType.equals(f.contentType, ignoreCase = true)) return "content_type_mismatch"
-        val actual = o.sha256Hex ?: return "hash_unverifiable"
+        // the digest is re-computed from the bytes when sealing; a store-reported digest that disagrees is rejected early
+        val actual = o.sha256Hex ?: return "uploaded"
         return if (actual.equals(f.sha256, ignoreCase = true)) "uploaded" else "hash_mismatch"
     }
 
@@ -241,13 +280,13 @@ class BundleService(
             val plan = templates.planFor(f.docType ?: return 0) ?: return 0
             queue.enqueue(
                 JobKind.OCR,
-                mapOf("scan_id" to f.id.toString(), "doc_type" to f.docType, "template" to plan.template, "page" to plan.page, "script_hints" to plan.scriptHints, "object_key" to f.key),
+                mapOf("scan_id" to f.id.toString(), "doc_type" to f.docType, "template" to plan.template, "page" to plan.page, "script_hints" to plan.scriptHints),
                 dedupeKey = "ocr:${f.id}", bundleId = bundleId,
             )
         } else {
             queue.enqueue(
                 JobKind.ASR,
-                mapOf("voice_note_id" to f.id.toString(), "object_key" to f.key, "language_hint" to f.languageHint),
+                mapOf("voice_note_id" to f.id.toString(), "language_hint" to f.languageHint),
                 dedupeKey = "asr:${f.id}", bundleId = bundleId,
             )
         }
@@ -447,7 +486,7 @@ class BundleService(
 
     /**
      * Attaches the (now known) worker to a bundle captured without one and RE-ENCRYPTS everything stored under the bundle key
-     * (field values, voice transcripts/facts, OCR raw, signed payload) under the worker's keys, then crypto-shreds the bundle
+     * (field values, voice transcripts/facts, OCR raw, signed payload, the object keys of scans and audio) under the worker's keys, then crypto-shreds the bundle
      * key. Idempotent for the same worker; a different worker is 409. One transaction: either all values move or none.
      */
     fun attachWorker(id: UUID, workerId: UUID): BundleSummary {
@@ -492,9 +531,70 @@ class BundleService(
         named.query("SELECT id, ocr_raw_enc FROM document_scan WHERE bundle_id = :b AND ocr_raw_enc IS NOT NULL", mapOf("b" to bundleId)) { rs, _ -> rs.getObject(1, UUID::class.java) to rs.getBytes(2) }.forEach { (id, blob) ->
             named.update("UPDATE document_scan SET ocr_raw_enc = :x WHERE id = :id", mapOf("id" to id, "x" to move("document_scan", "ocr_raw_enc", id, blob)))
         }
+        // stored objects: only their object keys move to the worker (the encrypted objects are not rewritten)
+        for (kind in listOf("scan", "voice_note")) {
+            val table = tableOf(kind)
+            named.query("SELECT id, content_dek_enc FROM $table WHERE bundle_id = :b AND content_dek_enc IS NOT NULL", mapOf("b" to bundleId)) { rs, _ -> rs.getObject(1, UUID::class.java) to rs.getBytes(2) }.forEach { (id, dek) ->
+                named.update(
+                    "UPDATE $table SET content_dek_enc = :x WHERE id = :id",
+                    mapOf("id" to id, "x" to objects.rewrap(dek, objectOwner(null, bundleId, kind, id), objectOwner(workerId, bundleId, kind, id))),
+                )
+            }
+        }
         named.query("SELECT signed_payload_enc FROM capture_bundle WHERE id = :b AND signed_payload_enc IS NOT NULL", mapOf("b" to bundleId)) { rs, _ -> rs.getBytes(1) }.forEach { blob ->
             named.update("UPDATE capture_bundle SET signed_payload_enc = :x WHERE id = :b", mapOf("b" to bundleId, "x" to move("capture_bundle", "signed_payload_enc", bundleId, blob)))
         }
+    }
+
+    // ================================================================== erase (bundle never linked to a worker)
+
+    /**
+     * Erases a bundle that has NO worker (super_admin): its values, scans and audio are under the bundle's own keys, which worker
+     * erasure cannot reach. Order: audit, crypto-shred the bundle keys (every value and stored object becomes unreadable at once), then
+     * one transaction soft-deletes the rows, drops the object keys, closes open jobs and queues the object deletion (retried job).
+     * 409 `bundle_linked_to_worker` when a worker is attached (erase the worker instead). Idempotent.
+     */
+    fun erase(id: UUID, reason: String?): BundleEraseResponse {
+        CurrentActor.require(Role.SUPER_ADMIN)
+        val why = org.bocw.platform.enrollment.PiiAccess.requireReason(reason)
+        val worker = tx.run(RlsContext.system()) {
+            named.query("SELECT worker_id FROM capture_bundle WHERE id = :b", mapOf("b" to id)) { rs, _ -> listOf(rs.getObject(1, UUID::class.java)) }.firstOrNull()
+        } ?: throw NotFoundException("Bundle not found", "bundle_not_found")
+        if (worker.single() != null) throw ConflictException("The bundle belongs to a worker: erase the worker", "bundle_linked_to_worker")
+        audit.record("bundle.erase", "capture_bundle", id, why)
+        val destroyed = keys.destroyKeys(id)
+        var objectsQueued = 0
+        tx.run(RlsContext.system()) {
+            if (named.query("SELECT 1 FROM capture_bundle WHERE id = :b AND worker_id IS NULL FOR UPDATE", mapOf("b" to id)) { _, _ -> 1 }.isEmpty()) {
+                throw ConflictException("The bundle belongs to a worker: erase the worker", "bundle_linked_to_worker")
+            }
+            val objectKeys = bundleObjectKeys(listOf(id))
+            named.update(
+                """UPDATE capture_bundle SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), signed_payload_enc = NULL,
+                          updated_at = now(), version = version + 1 WHERE id = :b""", mapOf("b" to id),
+            )
+            for (t in listOf("document_scan", "voice_note")) {
+                named.update(
+                    "UPDATE $t SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), content_dek_enc = NULL, updated_at = now(), version = version + 1 WHERE bundle_id = :b",
+                    mapOf("b" to id),
+                )
+            }
+            named.update("UPDATE job SET status = 'dead', last_error = 'bundle erased', locked_by = NULL, locked_until = NULL, updated_at = now() WHERE bundle_id = :b AND status IN ('queued', 'running')", mapOf("b" to id))
+            deletions.enqueue(objectKeys, "bundle_erasure")
+            objectsQueued = objectKeys.size
+        }
+        audit.record("bundle.erase.objects_queued", "capture_bundle", id, detail = mapOf("objects" to objectsQueued.toString(), "keys_destroyed" to destroyed.toString()))
+        return BundleEraseResponse(id, destroyed, objectsQueued)
+    }
+
+    /** Storage keys (sealed objects and the base keys their uploads were staged under) of the given bundles' scans and audio. */
+    fun bundleObjectKeys(bundleIds: Collection<UUID>): List<String> {
+        if (bundleIds.isEmpty()) return emptyList()
+        return named.query(
+            "SELECT bundle_id, 'scan', id, object_key FROM document_scan WHERE bundle_id IN (:b) UNION ALL SELECT bundle_id, 'voice', id, audio_object_key FROM voice_note WHERE bundle_id IN (:b)",
+            mapOf("b" to bundleIds),
+        ) { rs, _ -> listOfNotNull(rs.getString(4), S3Storage.bundleKey(rs.getObject(1, UUID::class.java), rs.getString(2), rs.getObject(3, UUID::class.java))) }
+            .flatten().filter { it.isNotBlank() }.distinct()
     }
 
     // ================================================================== errors

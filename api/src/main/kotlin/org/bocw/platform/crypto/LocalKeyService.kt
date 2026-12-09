@@ -16,8 +16,10 @@ import org.springframework.transaction.support.TransactionTemplate
 /**
  * KeyService with the master key from the environment (BOCW_MASTER_KEY, base64, 32 bytes). Data keys are wrapped with
  * AES-256-GCM (AAD = key id + owner + purpose, so a wrapped key cannot be moved to another owner) and stored in `data_key`.
- * Unwrapped keys are cached in memory for [cacheTtlMillis]; destroyKeys evicts them at once on this node (other nodes
- * stop serving within the TTL; see docs/TODO-PRODUCTION.md).
+ * Unwrapped keys are cached in memory for [cacheTtlMillis]. destroyKeys evicts them at once on this node and sends
+ * `NOTIFY bocw_key_destroyed '<owner id>'` (delivered on commit); every node's [KeyEvictionListener] evicts that owner as soon as the
+ * notification arrives. While a node's listener is not connected the cache is not trusted ([cacheTrusted] = false: every read goes to
+ * the database), so a missed notification can never keep a shredded key alive.
  */
 class LocalKeyService(
     private val jdbc: JdbcTemplate,
@@ -33,6 +35,20 @@ class LocalKeyService(
     private val byId = TtlCache<UUID, DataKey>(clock, cacheTtlMillis, cacheMaxEntries)
     private val byOwner = TtlCache<Pair<KeyOwner, KeyPurpose>, DataKey>(clock, cacheTtlMillis, cacheMaxEntries)
 
+    /** Owners evicted recently: a read that raced the destruction must not put their key back into the cache. */
+    private val tombstones = TtlCache<UUID, Boolean>(clock, cacheTtlMillis, cacheMaxEntries)
+
+    /**
+     * Whether cached keys may be served. Set by [KeyEvictionListener]: true only while it is LISTENing (so evictions of other nodes
+     * reach this one). Nodes built without a listener (tools, unit tests) keep the default.
+     */
+    @Volatile
+    var cacheTrusted: Boolean = true
+        set(value) {
+            if (!value) clearCache()
+            field = value
+        }
+
     /** Key creation commits independently so a rolled-back business transaction can never strand ciphertext without its key. */
     private val newTx = TransactionTemplate(txManager).apply { propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW }
 
@@ -43,7 +59,7 @@ class LocalKeyService(
     override fun blindIndexKey(): ByteArray = blindIndexKey.copyOf()
 
     override fun generateDataKey(owner: KeyOwner, purpose: KeyPurpose): DataKey {
-        byOwner.get(owner to purpose)?.let { return it }
+        if (cacheTrusted) byOwner.get(owner to purpose)?.let { return it }
         loadLive(owner, purpose)?.let { return remember(it) }
         if (isErased(owner)) throw KeyDestroyedException(null)
         val key = try {
@@ -55,7 +71,7 @@ class LocalKeyService(
     }
 
     override fun unwrap(keyId: UUID): DataKey {
-        byId.get(keyId)?.let { return it }
+        if (cacheTrusted) byId.get(keyId)?.let { return it }
         val row = jdbc.query(
             "SELECT owner_type, owner_id, purpose, wrapped_key, destroyed_at IS NOT NULL AS destroyed FROM data_key WHERE id = ?",
             { rs, _ -> Row(rs.getString(1), UUID.fromString(rs.getString(2)), rs.getString(3), rs.getBytes(4), rs.getBoolean(5)) },
@@ -75,22 +91,36 @@ class LocalKeyService(
             UUID::class.java, ownerId,
         )
         val idSet = ids.toSet()
-        byId.removeIf { id, key -> id in idSet || key.owner.id == ownerId }
-        byOwner.removeIf { k, _ -> k.first.id == ownerId }
+        byId.removeIf { id, _ -> id in idSet }
+        evictOwner(ownerId)
+        // other nodes evict on commit (or at once when not in a transaction); sent even when nothing was left to destroy, so a retried
+        // erasure also clears caches that a lost notification left behind
+        jdbc.query("SELECT pg_notify(?, ?)", { _, _ -> 1 }, EVICT_CHANNEL, ownerId.toString())
         return ids.size
     }
 
-    /** Drops every cached key (tests, or a forced re-read after rotation). */
+    /** Drops every cached key of [ownerId] on this node (called for local destruction and for other nodes' notifications). */
+    fun evictOwner(ownerId: UUID) {
+        tombstones.put(ownerId, true)
+        byId.removeIf { _, key -> key.owner.id == ownerId }
+        byOwner.removeIf { k, _ -> k.first.id == ownerId }
+    }
+
+    /** Drops every cached key (tests, a forced re-read after rotation, or a (re)connect of the eviction listener). */
     fun clearCache() {
         byId.clear()
         byOwner.clear()
     }
+
+    /** Number of cached keys (diagnostics and tests). */
+    fun cachedKeys(): Int = byId.size()
 
     // ---- internals ----
 
     private class Row(val ownerType: String, val ownerId: UUID, val purpose: String, val wrapped: ByteArray?, val destroyed: Boolean)
 
     private fun remember(key: DataKey): DataKey {
+        if (!cacheTrusted || tombstones.get(key.owner.id) != null) return key
         byId.put(key.id, key)
         byOwner.put(key.owner to key.purpose, key)
         return key
@@ -141,6 +171,9 @@ class LocalKeyService(
 
     companion object {
         const val WRAP_VERSION: Byte = 1
+
+        /** Postgres channel of key destructions; the payload is the owner id only. */
+        const val EVICT_CHANNEL = "bocw_key_destroyed"
 
         private fun aad(id: UUID, ownerType: String, ownerId: UUID, purpose: String): ByteArray =
             "bocw-key-wrap/v1|$id|$ownerType|$ownerId|$purpose".toByteArray(Charsets.UTF_8)

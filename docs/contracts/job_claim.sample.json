@@ -9,7 +9,7 @@
       "doc_type": "bocw_form_page1",
       "template": "ts_form_xxvii",
       "page": 1,
-      "object_url": "https://files.example.test/scan1.png?X-Amz-Signature=abc123",
+      "content_path": "/internal/v1/jobs/01a24546-0000-7000-8000-000000000001/content",
       "script_hints": {
         "worker.full_name": "te",
         "worker.phone": "en",
@@ -26,7 +26,7 @@
     "attempt": 2,
     "payload": {
       "voice_note_id": "5c1f0c0e-0000-4000-8000-000000000002",
-      "audio_url": "https://files.example.test/note1.wav?X-Amz-Signature=abc123",
+      "content_path": "/internal/v1/jobs/01a24546-0000-7000-8000-000000000002/content",
       "language_hint": null
     }
   }

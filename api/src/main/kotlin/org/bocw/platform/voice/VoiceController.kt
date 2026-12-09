@@ -56,6 +56,14 @@ class VoiceController(private val voice: VoiceService, private val queries: Voic
     @Operation(summary = "Clip status", description = "200 for ready and failed clips, 202 while queued. A worker clip is visible only to its worker (404 otherwise).")
     fun clip(@PathVariable id: UUID): ResponseEntity<ClipView> = voice.clip(id)
 
+    @GetMapping("/v1/voice/tts/{id}/audio", produces = ["audio/wav", "application/json"])
+    @Operation(
+        summary = "Audio of my own worker clip (worker)",
+        description = "Worker clips are stored encrypted under the worker's key; this answers the decrypted WAV to that worker only (Cache-Control: no-store). " +
+            "404 `clip_not_found` for other callers, public clips (use their presigned `url`) and clips not ready; 410 `clip_unavailable` when the audio is gone.",
+    )
+    fun clipAudio(@PathVariable id: UUID): ResponseEntity<ByteArray> = voice.audio(id)
+
     @GetMapping("/v1/me/schemes/{code}/listen")
     @Operation(
         summary = "Listen to one of my schemes (worker)",

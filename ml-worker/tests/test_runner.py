@@ -30,6 +30,9 @@ def test_ocr_happy_path(make_runner, caplog):
     assert by["dependant[1].relation"]["value_en"] == "Son"
     assert "dependant[4].name" not in by and "worker.photo" not in by  # blank / image zones skipped
     assert set(fake.token_seen) == {TOKEN} and not fake.storage_got_token
+    # the decrypted scan came from the api's content endpoint, asked for as the lease holder
+    assert fake.content_requests == [{"job_id": "11111111-1111-1111-1111-111111111111", "worker": runner.s.worker_id}]
+    assert runner.s.worker_id
     # no values or presigned query strings in logs
     logs = " ".join(r.getMessage() + json.dumps(getattr(r, "ctx", {}), default=str) for r in caplog.records)
     assert "Ramayya" not in logs and "Signature" not in logs
@@ -61,7 +64,8 @@ def test_asr_detects_language_without_hint(make_runner):
 
 @pytest.mark.parametrize("job,expect", [
     (ocr_job(template="nope"), "unknown template"),
-    (ocr_job(object_url="https://files.example.test/missing.png"), "download failed"),
+    (ocr_job(content_path="/internal/v1/jobs/missing/content"), "content download failed with 410"),
+    (ocr_job(content_path="https://evil.example.test/internal/v1/jobs/x/content"), "invalid content path"),
     ({**ocr_job(), "kind": "video"}, "unsupported job kind"),
 ])
 def test_failures_reported_as_failed(make_runner, job, expect):

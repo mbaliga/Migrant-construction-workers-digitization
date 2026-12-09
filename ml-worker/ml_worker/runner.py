@@ -1,4 +1,7 @@
-"""Job loop: claim -> download -> process -> write back. Failures become status=failed results."""
+"""Job loop: claim -> fetch the decrypted input from the api -> process -> write back.
+
+Failures become status=failed results.
+"""
 from __future__ import annotations
 
 import logging
@@ -32,13 +35,13 @@ class JobRunner:
         kind, payload = job["kind"], job["payload"]
         if kind == "ocr":
             return {"status": "done", "error": None, "asr": None,
-                    "ocr": run_ocr(payload, self.api.download, self.ocr, self.templates)}
+                    "ocr": run_ocr(payload, self.api.fetch_content, self.ocr, self.templates)}
         if kind == "asr":
             return {"status": "done", "error": None, "ocr": None,
-                    "asr": run_asr(payload, self.api.download, self.asr, self.translator, self.extractor)}
+                    "asr": run_asr(payload, self.api.fetch_content, self.asr, self.translator, self.extractor)}
         if kind == "asr_query":
             return {"status": "done", "error": None, "ocr": None,
-                    "asr": run_asr_query(payload, self.api.download, self.asr, self.translator, self.extractor)}
+                    "asr": run_asr_query(payload, self.api.fetch_content, self.asr, self.translator, self.extractor)}
         if kind == "tts":
             if self.tts is None:
                 raise JobError("no tts engine configured")

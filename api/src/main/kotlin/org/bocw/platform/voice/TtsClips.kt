@@ -21,7 +21,7 @@ import org.springframework.stereotype.Component
 class ClipRow(
     val id: UUID, val scope: String, val workerId: UUID?, val cacheKey: ByteArray, val phraseId: String?, val text: String?, val textEnc: ByteArray?,
     val lang: String, val voice: String, val objectKey: String, val contentType: String, val status: String, val bytes: Long?, val sha256: String?,
-    val durationMs: Long?, val version: Int,
+    val durationMs: Long?, val version: Int, val contentDekEnc: ByteArray? = null,
 )
 
 /** What the in-call rate limit does when the caller's daily synthesis budget is spent. */
@@ -51,13 +51,14 @@ class TtsClips(
         const val DEFAULT_VOICE = "default"
         val VOICE = Regex("^[a-z0-9_-]{1,20}$")
         fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
-        private const val COLS = "id, scope, worker_id, cache_key, phrase_id, text, text_enc, lang, voice, object_key, content_type, status, bytes, sha256, duration_ms, version"
+        fun audioPath(clipId: UUID) = "/v1/voice/tts/$clipId/audio"
+        private const val COLS = "id, scope, worker_id, cache_key, phrase_id, text, text_enc, lang, voice, object_key, content_type, status, bytes, sha256, duration_ms, version, content_dek_enc"
     }
 
     private fun map(rs: ResultSet) = ClipRow(
         rs.getObject(1, UUID::class.java), rs.getString(2), rs.getObject(3, UUID::class.java), rs.getBytes(4), rs.getString(5), rs.getString(6), rs.getBytes(7),
         rs.getString(8), rs.getString(9), rs.getString(10), rs.getString(11), rs.getString(12), rs.getLong(13).takeUnless { rs.wasNull() }, rs.getString(14),
-        rs.getLong(15).takeUnless { rs.wasNull() }, rs.getInt(16),
+        rs.getLong(15).takeUnless { rs.wasNull() }, rs.getInt(16), rs.getBytes(17),
     )
 
     fun publicKey(phrase: Phrase, params: Map<String, String>, voice: String): ByteArray =
@@ -146,7 +147,8 @@ class TtsClips(
         val ttl = Duration.ofSeconds(if (c.scope == "public") props.publicUrlTtlSeconds else props.workerUrlTtlSeconds)
         return ClipView(
             clipId = c.id, scope = c.scope, status = c.status, lang = c.lang, voice = c.voice,
-            url = if (ready) storage.presignPublicGet(c.objectKey, ttl) else null,
+            // worker clips are stored encrypted: the api decrypts them for their worker (GET /v1/voice/tts/{id}/audio, bearer token)
+            url = if (!ready) null else if (c.scope == "public") storage.presignPublicGet(c.objectKey, ttl) else audioPath(c.id),
             expiresAt = if (ready) Instant.now(clock).plus(ttl) else null,
             contentType = c.contentType, durationMs = c.durationMs, bytes = c.bytes, sha256 = c.sha256,
             cacheKeyHex = if (c.scope == "public") hex(c.cacheKey) else null,

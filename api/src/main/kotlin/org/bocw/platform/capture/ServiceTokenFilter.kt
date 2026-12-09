@@ -19,6 +19,9 @@ import org.springframework.web.filter.OncePerRequestFilter
 /** Name of the service principal and the only authority `/internal/` paths accepts (SecurityConfig). */
 object ServiceAuth {
     const val HEADER = "X-Service-Token"
+
+    /** Sent by the ml-worker on content downloads: the `worker_id` it claimed with (must hold the job's lease). */
+    const val WORKER_HEADER = "X-Ml-Worker-Id"
     const val AUTHORITY = "SERVICE_ML_WORKER"
     const val PREFIX = "/internal/"
     const val DEV_DEFAULT_TOKEN = "dev-ml-service-token"

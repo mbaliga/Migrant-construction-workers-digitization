@@ -12,6 +12,7 @@ import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider
 import software.amazon.awssdk.core.checksums.RequestChecksumCalculation
+import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.S3Configuration
@@ -85,6 +86,18 @@ class AwsS3Storage(
 
     override fun delete(key: String) {
         client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(key).build())
+    }
+
+    override fun get(key: String): ByteArray? = try {
+        client.getObjectAsBytes(GetObjectRequest.builder().bucket(bucket).key(key).build()).asByteArray()
+    } catch (e: NoSuchKeyException) {
+        null
+    } catch (e: S3Exception) {
+        if (e.statusCode() == 404) null else throw e
+    }
+
+    override fun put(key: String, bytes: ByteArray, contentType: String) {
+        client.putObject(PutObjectRequest.builder().bucket(bucket).key(key).contentType(contentType).contentLength(bytes.size.toLong()).build(), RequestBody.fromBytes(bytes))
     }
 
     companion object {

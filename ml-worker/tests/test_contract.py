@@ -112,8 +112,9 @@ def test_fixtures_conform_to_the_contract_models():
     assert asr.status == "done" and asr.asr and not asr.ocr and asr.asr.facts
     claimed = [ClaimedJob(**j) for j in load("job_claim.sample.json")]
     assert [j.kind for j in claimed] == ["ocr", "asr"]
-    assert set(claimed[0].payload) == {"scan_id", "doc_type", "template", "page", "object_url", "script_hints"}
-    assert set(claimed[1].payload) == {"voice_note_id", "audio_url", "language_hint"}
+    assert set(claimed[0].payload) == {"scan_id", "doc_type", "template", "page", "content_path", "script_hints"}
+    assert set(claimed[1].payload) == {"voice_note_id", "content_path", "language_hint"}
+    assert all(j.payload["content_path"] == f"/internal/v1/jobs/{j.job_id}/content" for j in claimed)
 
 
 def test_ocr_output_matches_the_golden_fixture():
@@ -168,7 +169,7 @@ def test_voice_claim_sample_has_the_documented_payloads():
     assert [j.kind for j in claimed] == ["tts", "asr_query"]
     assert all(j.bundle_id is None for j in claimed)
     assert set(claimed[0].payload) == {"tts_clip_id", "text", "lang", "voice", "content_type", "put_url", "put_headers"}
-    assert set(claimed[1].payload) == {"voice_query_id", "audio_url", "language_hint"}
+    assert set(claimed[1].payload) == {"voice_query_id", "content_path", "language_hint"}
 
 
 def test_tts_and_asr_query_outputs_match_the_golden_fixtures():

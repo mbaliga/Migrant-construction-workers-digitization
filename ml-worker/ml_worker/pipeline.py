@@ -41,7 +41,7 @@ def run_ocr(payload: dict, fetch: Callable[[str], bytes], ocr: OcrEngine, templa
     except KeyError as exc:
         raise JobError("unknown template or page") from exc
     hints: dict[str, str] = payload.get("script_hints") or {}
-    image = _open_image(fetch(payload["object_url"]))
+    image = _open_image(fetch(payload["content_path"]))  # decrypted by the api; the ml-worker never holds keys
 
     results: list[dict] = []
     for f in fields:
@@ -72,7 +72,7 @@ def _read_one(image: Image.Image, f: ExpandedField, hints: dict[str, str], ocr: 
 
 def run_asr(payload: dict, fetch: Callable[[str], bytes], asr: AsrEngine, translator: Translator,
             extractor: FactExtractor) -> dict:
-    audio = fetch(payload["audio_url"])
+    audio = fetch(payload["content_path"])
     if not audio:
         raise JobError("audio is empty")
     heard = asr.transcribe(audio, payload.get("language_hint"))  # detects language when no hint

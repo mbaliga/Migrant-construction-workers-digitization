@@ -28,7 +28,10 @@ enum class JobKind(val wire: String) {
     TTS_PRERENDER("tts_prerender"),
 
     /** in-process: project change_log into the semantic graph (graph module). */
-    GRAPH_PROJECTION("graph_projection");
+    GRAPH_PROJECTION("graph_projection"),
+
+    /** in-process: delete stored objects after an erasure, retried with backoff (capture.storage.ObjectDeletions). */
+    OBJECT_DELETE("object_delete");
 
     companion object {
         fun fromWire(v: String): JobKind = entries.firstOrNull { it.wire == v } ?: throw IllegalArgumentException("unknown job kind")

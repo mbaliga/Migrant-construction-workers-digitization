@@ -2327,6 +2327,46 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/admin/bundles/{id}/erase:
+    post:
+      tags:
+      - Capture
+      summary: Erase a bundle that has no worker (super_admin)
+      description: "For capture data that was never linked to a worker (worker erasure\
+        \ covers linked bundles). Destroys the bundle's data keys first, so its values,\
+        \ scans and audio are unreadable at once, then soft deletes the rows and queues\
+        \ the deletion of the stored objects (a retried background job). Needs a `reason`.\
+        \ 409 `bundle_linked_to_worker` when a worker is attached; 404 `bundle_not_found`.\
+        \ Idempotent."
+      operationId: eraseBundle
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BundleEraseRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/BundleEraseResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/admin/ask:
     post:
       tags:
@@ -3318,6 +3358,43 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/ClipView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/voice/tts/{id}/audio:
+    get:
+      tags:
+      - Voice
+      summary: Audio of my own worker clip (worker)
+      description: "Worker clips are stored encrypted under the worker's key; this\
+        \ answers the decrypted WAV to that worker only (Cache-Control: no-store).\
+        \ 404 `clip_not_found` for other callers, public clips (use their presigned\
+        \ `url`) and clips not ready; 410 `clip_unavailable` when the audio is gone."
+      operationId: clipAudio
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            audio/wav:
+              schema:
+                type: string
+                format: byte
+            application/json:
+              schema:
+                type: string
+                format: byte
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -5195,8 +5272,9 @@ components:
           type:
           - string
           - "null"
-          description: "Presigned GET of the audio, only when ready. Worker clips:\
-            \ short-lived, do not cache (no-store)."
+          description: "Audio URL, only when ready. Public clips: presigned GET (cacheable).\
+            \ Worker clips: the api path `/v1/voice/tts/{id}/audio` (stored encrypted;\
+            \ fetch with the bearer token, do not cache: no-store)."
         expires_at:
           type: string
           format: date-time
@@ -6065,6 +6143,8 @@ components:
           format: uuid
         state:
           type: string
+          description: "`retry`: a worker was attached while the file was being encrypted;\
+            \ call again (the upload is kept)."
           enum:
           - uploaded
           - missing
@@ -6072,6 +6152,7 @@ components:
           - content_type_mismatch
           - hash_mismatch
           - hash_unverifiable
+          - retry
       required:
       - id
       - kind
@@ -6412,19 +6493,20 @@ components:
         keys_destroyed:
           type: integer
           format: int32
+          description: "Data keys destroyed now: the worker's and those of bundles\
+            \ linked to the worker (0 on a repeat)"
         erased:
           type: boolean
-        objects_deleted:
+        objects_queued:
           type: integer
           format: int32
-        objects_failed:
-          type: integer
-          format: int32
+          description: "Stored objects (scans, audio, worker clips, photo; with their\
+            \ staging copies) queued for deletion by a retried background job. They\
+            \ are already unreadable: their keys were destroyed first."
       required:
       - erased
       - keys_destroyed
-      - objects_deleted
-      - objects_failed
+      - objects_queued
       - worker_id
     AdminEnrollmentCreateRequest:
       type: object
@@ -6928,6 +7010,35 @@ components:
           format: int32
       required:
       - conflict
+    BundleEraseRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+      required:
+      - reason
+    BundleEraseResponse:
+      type: object
+      properties:
+        bundle_id:
+          type: string
+          format: uuid
+        keys_destroyed:
+          type: integer
+          format: int32
+          description: Bundle data keys destroyed now (0 on a repeat)
+        objects_queued:
+          type: integer
+          format: int32
+          description: Stored objects (with their staging copies) queued for deletion;
+            deleted by a retried background job
+        erased:
+          type: boolean
+      required:
+      - bundle_id
+      - erased
+      - keys_destroyed
+      - objects_queued
     AskRequest:
       type: object
       properties:

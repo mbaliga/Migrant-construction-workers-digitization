@@ -23,7 +23,7 @@
     "attempt": 1,
     "payload": {
       "voice_query_id": "5c1f0c0e-0000-4000-8000-000000000004",
-      "audio_url": "https://files.example.test/query1.m4a?X-Amz-Signature=abc123",
+      "content_path": "/internal/v1/jobs/01a24546-0000-7000-8000-000000000004/content",
       "language_hint": "hi"
     }
   }

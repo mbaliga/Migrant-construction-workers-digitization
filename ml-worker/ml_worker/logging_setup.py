@@ -10,7 +10,7 @@ from typing import Any
 
 SENSITIVE_KEYS = frozenset(
     {"value", "value_en", "text", "text_en", "transcript", "transcript_orig", "transcript_en", "facts",
-     "fields", "audio", "image", "name", "phone", "address", "payload", "object_url", "audio_url",
+     "fields", "audio", "image", "name", "phone", "address", "payload", "object_url", "audio_url", "content_path",
      "token", "api_key", "authorization", "password"}
 )
 _INDIC = re.compile(r"[ऀ-෿]+")  # Devanagari .. Sinhala blocks (covers Telugu, Hindi, Bhojpuri)

@@ -28,6 +28,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
  */
 class VoiceTest : CaptureTestBase() {
     @Autowired lateinit var prerender: TtsPrerender
+    @Autowired lateinit var deletions: org.bocw.platform.capture.storage.ObjectDeletions
 
     private val scholarship = UUID.fromString("018f4000-0000-7000-8000-000000000004")
 
@@ -211,13 +212,29 @@ class VoiceTest : CaptureTestBase() {
         assertFalse(String(row["text_enc"] as ByteArray, Charsets.ISO_8859_1).contains("Fakename"))
         assertTrue((row["object_key"] as String).startsWith("tts/w/$w/") && !(row["object_key"] as String).contains("Fakename"))
         assertFalse(owner.queryForObject("SELECT payload::text FROM job WHERE kind = 'tts' AND payload->>'tts_clip_id' = ?", String::class.java, clipId)!!.contains("Fakename"))
-        // the text reaches the ml-worker only in the claim response
-        assertEquals(text, render(clipId)["text"].asText())
+        // the text reaches the ml-worker only in the claim response; it uploads plaintext to the staging key only
+        val audio = "RIFF-fake-wav-worker-clip".toByteArray()
+        val p = render(clipId, audio)
+        assertEquals(text, p["text"].asText())
+        assertTrue(objectKeyOf(p["put_url"].asText()).startsWith("incoming/tts/w/$w/"))
+        // stored sealed under the worker's key; the staging copy is gone
+        val sealedRow = owner.queryForMap("SELECT object_key, content_dek_enc FROM tts_clip WHERE id = ?::uuid", clipId)
+        val stored = s3.get(sealedRow["object_key"] as String)!!
+        assertTrue(org.bocw.platform.crypto.ObjectCipher.isSealed(stored))
+        assertFalse(String(stored, Charsets.ISO_8859_1).contains("RIFF-fake-wav"))
+        assertNull(s3.get(objectKeyOf(p["put_url"].asText())))
+        assertEquals("worker" to "worker_data", keyInfoOf(sealedRow["content_dek_enc"] as ByteArray))
         val mine = call("/v1/voice/tts/$clipId", workerTok(w)).expect(200)
         assertTrue(mine.response.getHeader("Cache-Control")!!.contains("no-store"))
         assertNull(mine.body()["text"].takeUnless { it.isNull })
+        assertEquals("/v1/voice/tts/$clipId/audio", mine.body()["url"].asText())
+        val played = call("/v1/voice/tts/$clipId/audio", workerTok(w)).expect(200)
+        assertTrue(played.response.contentAsByteArray.contentEquals(audio))
+        assertTrue(played.response.getHeader("Cache-Control")!!.contains("no-store"))
         call("/v1/voice/tts/$clipId", workerTok(newWorker())).expect(404)
+        call("/v1/voice/tts/$clipId/audio", workerTok(newWorker())).expect(404)
         call("/v1/voice/tts/$clipId", superToken()).expect(404)
+        call("/v1/voice/tts/$clipId/audio", superToken()).expect(403)
         // staff cannot synthesise free text
         call("/v1/voice/tts", superToken(), req).expect(403)
     }
@@ -283,8 +300,8 @@ class VoiceTest : CaptureTestBase() {
         val created = newQuery(w, audio)
         val id = created["id"].asText()
         assertEquals("awaiting_upload", created["status"].asText())
-        val key = "vq/$w/$id"
-        assertEquals(key, objectKeyOf(created["upload"]["url"].asText()))
+        val key = "incoming/vq/$w/$id"
+        assertEquals(key, objectKeyOf(created["upload"]["url"].asText()), "the phone uploads to the staging key only")
         assertEquals("409", call("/v1/voice/queries/$id/complete", workerTok(w), emptyMap<String, Any>()).response.status.toString())
         s3.put(key, "other".toByteArray(), "audio/mp4")
         assertEquals("size_mismatch", call("/v1/voice/queries/$id/complete", workerTok(w), emptyMap<String, Any>()).expect(422).body()["state"].asText())
@@ -292,15 +309,22 @@ class VoiceTest : CaptureTestBase() {
         assertEquals("transcribing", call("/v1/voice/queries/$id/complete", workerTok(w), emptyMap<String, Any>()).expect(202).body()["status"].asText())
         call("/v1/voice/queries/$id/complete", workerTok(w), emptyMap<String, Any>()).expect(202) // idempotent
 
+        val sealedKey = owner.queryForObject("SELECT audio_object_key FROM voice_query WHERE id = ?::uuid", String::class.java, id)!!
+        assertTrue(sealedKey.startsWith("vq/$w/$id~")); assertNull(s3.get(key), "staging copy removed once sealed")
+        assertFalse(String(s3.get(sealedKey)!!, Charsets.ISO_8859_1).contains("mock-query"))
+
         val job = claimVoice("asr_query", "voice_query_id", id)!!
-        assertEquals(setOf("voice_query_id", "audio_url", "language_hint"), job["payload"].fieldNames().asSequence().toSet())
-        assertTrue(job["payload"]["audio_url"].asText().contains(key))
+        assertEquals(setOf("voice_query_id", "content_path", "language_hint"), job["payload"].fieldNames().asSequence().toSet())
+        assertEquals("/internal/v1/jobs/${job["job_id"].asText()}/content", job["payload"]["content_path"].asText())
         assertEquals("hi", job["payload"]["language_hint"].asText())
+        val got = content(job["job_id"].asText())
+        assertEquals(200, got.response.status)
+        assertTrue(got.response.contentAsByteArray.contentEquals(audio), "the lease holder gets the decrypted audio")
         assertEquals(204, result(job["job_id"].asText(), fixture("asr_query_result.sample.json")).response.status)
 
-        assertNull(s3.get(key), "audio deleted after transcription")
-        val row = owner.queryForMap("SELECT transcript_enc, audio_deleted_at, intent FROM voice_query WHERE id = ?::uuid", id)
-        assertNotNull(row["audio_deleted_at"])
+        assertNull(s3.get(sealedKey), "audio deleted after transcription")
+        val row = owner.queryForMap("SELECT transcript_enc, audio_deleted_at, intent, content_dek_enc FROM voice_query WHERE id = ?::uuid", id)
+        assertNotNull(row["audio_deleted_at"]); assertNull(row["content_dek_enc"], "the object key is dropped with the transcription")
         assertFalse(String(row["transcript_enc"] as ByteArray, Charsets.UTF_8).contains("दावे"))
         val view = call("/v1/voice/queries/$id", workerTok(w)).expect(200).body()
         assertEquals("done", view["status"].asText())
@@ -339,16 +363,22 @@ class VoiceTest : CaptureTestBase() {
         val w = newWorker()
         voiceConsent(w)
         val clipId = call("/v1/voice/tts", workerTok(w), mapOf("text" to "Fakeperson nominee", "lang" to "te")).expect(202).body()["clip_id"].asText()
-        val clipKey = render(clipId).let { objectKeyOf(it["put_url"].asText()) }
+        render(clipId)
+        val clipKey = owner.queryForObject("SELECT object_key FROM tts_clip WHERE id = ?::uuid", String::class.java, clipId)!!
         assertNotNull(s3.get(clipKey))
         val audio = "mock-query:renewal".toByteArray()
         val qid = newQuery(w, audio)["id"].asText()
-        s3.put("vq/$w/$qid", audio, "audio/mp4")
+        s3.put("incoming/vq/$w/$qid", audio, "audio/mp4")   // uploaded, never completed
         val res = mvc.perform(postJson("/v1/admin/workers/$w/erase", mapOf("reason" to "DPDP erasure request 7"), superToken())).andReturn()
         assertEquals(200, res.response.status, res.response.contentAsString)
         assertEquals(0, owner.queryForObject("SELECT count(*) FROM tts_clip WHERE worker_id = ?", Int::class.java, w))
+        // objects go through the queued (retried) deletion job committed with the erasure
+        val job = owner.queryForList("SELECT id, payload::text AS payload FROM job WHERE kind = 'object_delete'")
+            .single { (it["payload"] as String).contains(clipKey) }
+        assertTrue((job["payload"] as String).contains("incoming/vq/$w/$qid"))
+        deletions.handle(org.bocw.platform.jobs.ClaimedJob(job["id"] as UUID, org.bocw.platform.jobs.JobKind.OBJECT_DELETE, null, mapper.readTree(job["payload"] as String), 1, 12, java.time.Instant.now().plusSeconds(60)))
         assertNull(s3.get(clipKey))
-        assertNull(s3.get("vq/$w/$qid"))
+        assertNull(s3.get("incoming/vq/$w/$qid"))
         val q = owner.queryForMap("SELECT transcript_enc, deleted_at, status FROM voice_query WHERE id = ?::uuid", qid)
         assertNull(q["transcript_enc"]); assertNotNull(q["deleted_at"]); assertEquals("failed", q["status"])
     }

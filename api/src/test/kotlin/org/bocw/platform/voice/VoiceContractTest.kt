@@ -29,7 +29,7 @@ class VoiceContractTest {
         assertEquals(listOf("tts", "asr_query"), dtos.map { it.kind })
         assertTrue(dtos.all { it.bundleId == null })
         assertEquals(setOf("tts_clip_id", "text", "lang", "voice", "content_type", "put_url", "put_headers"), keys(tree[0]["payload"]))
-        assertEquals(setOf("voice_query_id", "audio_url", "language_hint"), keys(tree[1]["payload"]))
+        assertEquals(setOf("voice_query_id", "content_path", "language_hint"), keys(tree[1]["payload"]))
     }
 
     @Test

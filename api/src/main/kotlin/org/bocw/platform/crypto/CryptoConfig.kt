@@ -4,6 +4,8 @@ import java.time.Clock
 import java.util.Base64
 import org.bocw.platform.common.AppProperties
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
+import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties
+import org.springframework.jdbc.datasource.SimpleDriverDataSource
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.env.Environment
@@ -33,6 +35,19 @@ class CryptoConfig {
     private fun resolveSecret(what: String, value: String, devDefault: String, prod: Boolean): String {
         if (prod) check(value.isNotBlank() && value != devDefault) { "Refusing to start under profile prod: $what is unset or is the public dev default" }
         return value.ifBlank { devDefault }
+    }
+
+    /**
+     * Cross-node cache eviction for [LocalKeyService] (LISTEN/NOTIFY). Uses its own unpooled connection (from the datasource settings) so
+     * it never holds a pool slot. `bocw.crypto.cache-eviction-listener=false` turns it off; the cache then stays trusted for its TTL
+     * (single-node development only).
+     */
+    @Bean
+    @ConditionalOnProperty(name = ["bocw.crypto.cache-eviction-listener"], havingValue = "true", matchIfMissing = true)
+    fun keyEvictionListener(keys: KeyService, dsProps: DataSourceProperties): KeyEvictionListener? {
+        val local = keys as? LocalKeyService ?: return null
+        val ds = dsProps.initializeDataSourceBuilder().type(SimpleDriverDataSource::class.java).build()
+        return KeyEvictionListener(ds, local)
     }
 
     @Bean

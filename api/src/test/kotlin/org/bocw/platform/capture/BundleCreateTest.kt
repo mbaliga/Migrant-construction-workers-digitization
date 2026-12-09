@@ -24,7 +24,7 @@ class BundleCreateTest : CaptureTestBase() {
         assertEquals(4, body["uploads"].size())
         val first = body["uploads"].first { it["id"].asText() == spec.scans[0].id.toString() }
         assertEquals("PUT", first["method"].asText())
-        assertEquals("bundles/${spec.id}/scan/${spec.scans[0].id}", keyOf(first["url"].asText()))
+        assertEquals("incoming/bundles/${spec.id}/scan/${spec.scans[0].id}", keyOf(first["url"].asText()), "phones upload to the staging key only")
         assertEquals("image/png", first["headers"]["content-type"].asText())
         assertEquals(spec.scans[0].bytes.size.toString(), first["headers"]["content-length"].asText())
 

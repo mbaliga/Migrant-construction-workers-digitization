@@ -66,7 +66,12 @@ data class SocialCategoryResponse(val workerId: UUID, val socialCategory: String
 data class EraseRequest(val reason: String = "")
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
-data class EraseResponse(val workerId: UUID, val keysDestroyed: Int, val erased: Boolean = true, val objectsDeleted: Int = 0, val objectsFailed: Int = 0)
+data class EraseResponse(
+    val workerId: UUID,
+    @field:io.swagger.v3.oas.annotations.media.Schema(description = "Data keys destroyed now: the worker's and those of bundles linked to the worker (0 on a repeat)") val keysDestroyed: Int,
+    val erased: Boolean = true,
+    @field:io.swagger.v3.oas.annotations.media.Schema(description = "Stored objects (scans, audio, worker clips, photo; with their staging copies) queued for deletion by a retried background job. They are already unreadable: their keys were destroyed first.") val objectsQueued: Int = 0,
+)
 
 // ------------------------------------------------------------------ dependants
 
