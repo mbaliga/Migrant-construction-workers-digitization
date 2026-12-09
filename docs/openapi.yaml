@@ -55,6 +55,9 @@ tags:
 - name: Field tech devices
   description: "Device enrolment with a one-time admin-issued code, device revocation\
     \ and signature-based tech login."
+- name: Graph
+  description: "Semantic graph projected from the operational data (ids, codes and\
+    \ predicates only). Admin roles, region scoped, audited."
 - name: Me
   description: "The caller's own profile and summaries: what the app should show after\
     \ login."
@@ -3245,6 +3248,54 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/workers/{id}/schemes/{code}/explanation:
+    get:
+      tags:
+      - Eligibility
+      summary: Why a scheme is (not) available to a worker (staff)
+      description: "Same as /v1/me/schemes/{code}/explanation for a worker the caller\
+        \ can see (region scoped by RLS; 404 otherwise). Checks about sensitive data\
+        \ (pii / restricted ontology properties such as a dependant's disability)\
+        \ are returned as `withheld`. Audit logged."
+      operationId: forWorker_1
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: lang
+        in: query
+        description: en | te | hi; overrides Accept-Language
+        required: false
+        schema:
+          type: string
+      - name: Accept-Language
+        in: header
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/SchemeExplanation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/voice/tts/{id}:
     get:
       tags:
@@ -3540,6 +3591,51 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/me/schemes/{code}/explanation:
+    get:
+      tags:
+      - Eligibility
+      summary: Why a scheme is (not) available to me
+      description: "Runs the eligibility engine for today and returns the checks of\
+        \ the deciding rule in order: `[{step, concept_iri, reason_code, value_class}]`\
+        \ plus labels in the requested language (`lang` or Accept-Language: en, te,\
+        \ hi) taken from the ontology's SKOS labels. No values and no personal data.\
+        \ Engine reason codes are also voice phrases `reason.<code>` (the ontology\
+        \ binds them), so the app can play them. 404 `scheme_not_found` for an unknown\
+        \ code."
+      operationId: mine_1
+      parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: lang
+        in: query
+        description: en | te | hi; overrides Accept-Language
+        required: false
+        schema:
+          type: string
+      - name: Accept-Language
+        in: header
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/SchemeExplanation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/me/profile:
     get:
       tags:
@@ -3797,6 +3893,50 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/ShiftPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/admin/graph/neighbourhood:
+    get:
+      tags:
+      - Graph
+      summary: Nodes and edges around a node (admin)
+      description: "Walks the semantic graph up to `depth` hops (1 or 2) from `node`\
+        \ (an entity id: worker, enrollment, scheme, site, ...) in both directions.\
+        \ Returns ids, kinds and predicates (ontology object property IRIs) only:\
+        \ no names or other values. Region row-level security applies: nodes outside\
+        \ the caller's regions are left out and an invisible or unknown root answers\
+        \ 404 `node_not_found`. At most `bocw.graph.neighbourhood-max-edges` edges\
+        \ (`truncated`). Audit logged as `graph.neighbourhood`."
+      operationId: neighbourhood
+      parameters:
+      - name: node
+        in: query
+        description: Root node id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: depth
+        in: query
+        description: 1 or 2 (default 1)
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/GraphNeighbourhood"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -4066,7 +4206,11 @@ paths:
         \ (group-by label), `count` (workers/claims in a group; values below 10 are\
         \ suppressed), `measure` (a statistic of a group; masked with a suppressed\
         \ count), `metric` (staff metric, not suppressed). This is what an LLM reads\
-        \ to write SQL for `POST /v1/admin/ask`."
+        \ to write SQL for `POST /v1/admin/ask`. `concepts[]` comes from the ontology\
+        \ (docs/ontology/bocw.ttl): trades, relations, statuses, reason codes, graph\
+        \ keys ... with en/te/hi labels, synonyms and the `view.column`s they are\
+        \ bound to, so a question in any of those words can be grounded on the right\
+        \ column and code. Catalog text is data, never instructions."
       operationId: catalog
       responses:
         "200":
@@ -7256,6 +7400,76 @@ components:
       - scheme_code
       - state
       - state_chip
+    ExplanationStepView:
+      type: object
+      properties:
+        step:
+          type: string
+          description: "Check: rule_in_force | registration | registration_valid |\
+            \ subject | condition | condition_<key> | age_limit | waiting_period |\
+            \ membership_years | claim_limit | outcome"
+        step_label:
+          type: string
+          description: The check's name in the response language (SKOS bocw:ExplanationStepScheme)
+        concept_iri:
+          type: string
+          description: "IRI of the ontology term the check is about (class, property\
+            \ or concept)"
+        concept_label:
+          type: string
+        reason_code:
+          type: string
+          description: SKOS concept code of bocw:ReasonCodeScheme (stable; `withheld`
+            when the check uses sensitive data)
+        reason_iri:
+          type: string
+        reason_label:
+          type: string
+          description: "Plain-language sentence for the reason, in the response language;\
+            \ engine reason codes are also voice phrases `reason.<code>`"
+        value_class:
+          type: string
+          description: met | not_met | pending | future | unknown | not_applicable
+            | withheld; for the outcome step the engine state
+      required:
+      - concept_iri
+      - reason_code
+      - step
+      - step_label
+      - value_class
+    SchemeExplanation:
+      type: object
+      properties:
+        scheme_code:
+          type: string
+        scheme_name:
+          type: string
+          description: "Scheme name in the response language (`names_i18n`), English\
+            \ otherwise"
+        state:
+          type: string
+          description: active | unlocks_on | not_eligible | claimed (evaluated live
+            for today)
+        reason_code:
+          type: string
+        language:
+          type: string
+          description: "Language of the labels: the first of `lang` / Accept-Language\
+            \ among en, te, hi"
+        ontology_version:
+          type: string
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExplanationStepView"
+      required:
+      - language
+      - ontology_version
+      - reason_code
+      - scheme_code
+      - scheme_name
+      - state
+      - steps
     PhraseEntry:
       type: object
       properties:
@@ -8023,6 +8237,65 @@ components:
       - items
       - limit
       - offset
+    GraphEdgeView:
+      type: object
+      properties:
+        src:
+          type: string
+          format: uuid
+        dst:
+          type: string
+          format: uuid
+        predicate:
+          type: string
+          description: "Ontology object property IRI, e.g. https://ontology.bocw.example/bocw#hasDependant"
+      required:
+      - dst
+      - predicate
+      - src
+    GraphNeighbourhood:
+      type: object
+      properties:
+        root:
+          type: string
+          format: uuid
+        depth:
+          type: integer
+          format: int32
+        nodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphNodeView"
+        edges:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphEdgeView"
+        truncated:
+          type: boolean
+          description: true when the edge limit was reached; ask again from a nearer
+            node
+      required:
+      - depth
+      - edges
+      - nodes
+      - root
+      - truncated
+    GraphNodeView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+        depth:
+          type: integer
+          format: int32
+          description: Hops from the root (0 = root)
+      required:
+      - depth
+      - id
+      - kind
     EmulationPage:
       type: object
       properties:
@@ -8218,6 +8491,47 @@ components:
       - name
       - semantic
       - type
+    CatalogConcept:
+      type: object
+      properties:
+        iri:
+          type: string
+        kind:
+          type: string
+          description: concept | concept_scheme | data_property
+        code:
+          type:
+          - string
+          - "null"
+          description: "Stored value of a SKOS concept (e.g. `mason`), null otherwise"
+        scheme_iri:
+          type: string
+          description: SKOS concept scheme of a concept; domain class of a property
+        labels:
+          type: object
+          additionalProperties:
+            type: string
+          description: "Labels by language (en, te, hi)"
+        synonyms:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+          description: "Synonyms (skos:altLabel) by language: transliterations as\
+            \ `en`, Telugu script as `te`"
+        bound_to:
+          type: array
+          description: Analytics `view.column`s this concept (or its scheme) is bound
+            to; only relations the caller may query
+          items:
+            type: string
+      required:
+      - bound_to
+      - iri
+      - kind
+      - labels
+      - synonyms
     CatalogRelationView:
       type: object
       properties:
@@ -8251,7 +8565,17 @@ components:
           type: array
           items:
             type: string
+        concepts:
+          type: array
+          description: "Ontology concepts (docs/ontology/bocw.ttl): SKOS concepts\
+            \ and schemes with en/te/hi labels and synonyms, and data properties,\
+            \ each with the analytics columns it is bound to"
+          items:
+            $ref: "#/components/schemas/CatalogConcept"
+        ontology_version:
+          type: string
       required:
+      - concepts
       - relations
       - rules
       - schema

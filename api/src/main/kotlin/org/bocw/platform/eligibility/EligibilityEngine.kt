@@ -64,10 +64,20 @@ data class EngineInput(
     val asOf: LocalDate,
 )
 
+/**
+ * One check the engine made on the way to an outcome: the trace behind `GET .../schemes/{code}/explanation`. Values never appear:
+ * [subject] is the local name of the ontology term the check is about (docs/ontology/bocw.ttl, e.g. `waitingDays`, `Enrollment`,
+ * `EnrollmentStatus_lapsed`), [reasonCode] a SKOS concept of `bocw:ReasonCodeScheme` and [valueClass] one of
+ * met | not_met | pending | future | unknown | not_applicable (the outcome step carries the engine state instead).
+ */
+data class EngineStep(val step: String, val subject: String, val reasonCode: String, val valueClass: String)
+
 /** The outcome for one (worker, scheme). [unlocksOn] is null for a pending approval and for benefits that were active from day 0. */
 data class SchemeOutcome(
     val schemeId: UUID, val schemeCode: String, val state: EligibilityState, val unlocksOn: LocalDate?, val reason: String, val reasonCode: String,
     val ruleId: UUID?, val renewalDueOn: LocalDate?, val validUntil: LocalDate?, val recheckOn: LocalDate?,
+    /** The checks of the winning rule in evaluation order, ending with the `outcome` step (not stored; explanation endpoints only). */
+    val steps: List<EngineStep> = emptyList(),
 )
 
 /**
@@ -104,6 +114,7 @@ class EligibilityEngine {
 
     private class RR(
         val state: EligibilityState, val unlocksOn: LocalDate?, val code: String, val reason: String, val rule: RuleFacts?, val recheck: List<LocalDate>,
+        val steps: List<EngineStep> = emptyList(),
     )
 
     private class Ctx(val input: EngineInput, val asOf: LocalDate, val deceased: Boolean, val members: Membership)
@@ -145,7 +156,8 @@ class EligibilityEngine {
         val validUntil = ctx.members.valid?.validUntil
         if (effective.isEmpty()) {
             val reason = if (futureStarts.isNotEmpty()) "This benefit is not available yet" else "This benefit is not currently offered"
-            return SchemeOutcome(scheme.id, scheme.code, EligibilityState.NOT_ELIGIBLE, null, reason, "no_rule", null, renewalDue, validUntil, futureStarts.minOrNull())
+            val steps = listOf(EngineStep("rule_in_force", "SchemeRule", "no_rule", "not_met"), outcomeStep(EligibilityState.NOT_ELIGIBLE, "no_rule"))
+            return SchemeOutcome(scheme.id, scheme.code, EligibilityState.NOT_ELIGIBLE, null, reason, "no_rule", null, renewalDue, validUntil, futureStarts.minOrNull(), steps)
         }
         val results = effective.flatMap { evaluateRule(it, ctx) }
         val best = results.sortedWith(
@@ -154,8 +166,11 @@ class EligibilityEngine {
                 .thenByDescending { if (it.state == EligibilityState.NOT_ELIGIBLE) NOT_ELIGIBLE_RANK[it.code] ?: 0 else 0 },
         ).first()
         val recheck = (results.flatMap { it.recheck } + futureStarts).filter { it > asOf }.minOrNull()
-        return SchemeOutcome(scheme.id, scheme.code, best.state, best.unlocksOn, best.reason, best.code, best.rule?.id, renewalDue, validUntil, recheck)
+        return SchemeOutcome(scheme.id, scheme.code, best.state, best.unlocksOn, best.reason, best.code, best.rule?.id, renewalDue, validUntil, recheck,
+            best.steps + outcomeStep(best.state, best.code))
     }
+
+    private fun outcomeStep(state: EligibilityState, code: String) = EngineStep("outcome", "EligibilityState_" + state.wire, code, state.wire)
 
     private fun rank(r: RR) = when (r.state) {
         EligibilityState.ACTIVE -> 5
@@ -168,18 +183,28 @@ class EligibilityEngine {
 
     private fun evaluateRule(rule: RuleFacts, ctx: Ctx): List<RR> {
         val asOf = ctx.asOf
-        val cond = RuleConditionsParser.parse(rule.conditions).let { if (it.errors.isEmpty()) it.conditions else return listOf(notEligible(rule, emptyList(), "condition_not_met", "Conditions for this benefit are not met")) }
+        val steps = mutableListOf(EngineStep("rule_in_force", "SchemeRule", "rule_in_force", "met"))
+        val cond = RuleConditionsParser.parse(rule.conditions).let {
+            if (it.errors.isEmpty()) it.conditions
+            else return listOf(notEligible(rule, emptyList(), "condition_not_met", "Conditions for this benefit are not met", steps + EngineStep("condition", "ruleConditions", "condition_not_met", "not_met")))
+        }
         val recheck = mutableListOf<LocalDate>()
         rule.effectiveTo?.plusDays(1)?.let { recheck += it }
         val m = ctx.members
         val needApproved = RuleConditions.APPROVED in cond.requires || rule.waitingDays > 0 || cond.minMembershipYears != null
 
         if (needApproved && !m.started) {
-            return if (m.pending) listOf(RR(EligibilityState.UNLOCKS_ON, null, "pending_approval", "Unlocks after board approval of the registration", rule, recheck))
-            else listOf(notEligible(rule, recheck, "no_registration", "No approved registration on record — complete registration first"))
+            return if (m.pending) listOf(RR(EligibilityState.UNLOCKS_ON, null, "pending_approval", "Unlocks after board approval of the registration", rule, recheck,
+                steps + EngineStep("registration", "Enrollment", "pending_approval", "pending")))
+            else listOf(notEligible(rule, recheck, "no_registration", "No approved registration on record — complete registration first",
+                steps + EngineStep("registration", "Enrollment", "no_registration", "not_met")))
         }
+        steps += if (needApproved) EngineStep("registration", "Enrollment", "registration_approved", "met")
+        else EngineStep("registration", "Enrollment", "registration_not_required", "not_applicable")
         if (RuleConditions.NOT_LAPSED in cond.requires && m.started) {
-            if (m.valid == null) return listOf(notEligible(rule, recheck, "lapsed", "Registration lapsed on ${fmt(m.lapsedOn!!)} — renew to restore"))
+            if (m.valid == null) return listOf(notEligible(rule, recheck, "lapsed", "Registration lapsed on ${fmt(m.lapsedOn!!)} — renew to restore",
+                steps + EngineStep("registration_valid", "EnrollmentStatus_lapsed", "lapsed", "not_met")))
+            steps += EngineStep("registration_valid", "EnrollmentStatus_approved", "registration_valid", "met")
             if (!ctx.deceased) recheck += m.valid.validUntil!!.plusDays(1)
         }
 
@@ -194,25 +219,48 @@ class EligibilityEngine {
         val w = ctx.input.worker
         return when (rule.appliesTo) {
             "worker" -> {
-                if (ctx.deceased) return listOf(notEligible(rule, recheck, "deceased", "Not applicable — the worker is deceased"))
-                if (cond.gender != null && w.gender != cond.gender) return listOf(notEligible(rule, recheck, "condition_not_met", "This benefit is for ${cond.gender} beneficiaries only"))
-                listOf(subjectResult(rule, cond, ctx, w.age, gates, recheck))
+                if (ctx.deceased) return listOf(notEligible(rule, recheck, "deceased", "Not applicable — the worker is deceased", steps + EngineStep("subject", "Worker", "deceased", "not_met")))
+                steps += EngineStep("subject", "Worker", "subject_found", "met")
+                if (cond.gender != null && w.gender != cond.gender) return listOf(notEligible(rule, recheck, "condition_not_met", "This benefit is for ${cond.gender} beneficiaries only",
+                    steps + EngineStep("condition_gender", "gender", "condition_not_met", "not_met")))
+                if (cond.gender != null) steps += EngineStep("condition_gender", "gender", "condition_met", "met")
+                listOf(subjectResult(rule, cond, ctx, w.age, gates, recheck, steps))
             }
             "dependant" -> {
                 val candidates = ctx.input.dependants.filter { dependantMatches(it, cond) }
-                if (candidates.isEmpty()) return listOf(notEligible(rule, recheck, "no_dependant", "No dependant on record meets the conditions for this benefit"))
-                candidates.map { subjectResult(rule, cond, ctx, it.age, gates, recheck.toMutableList()) }
+                val condClass = if (candidates.isNotEmpty()) "met" else if (ctx.input.dependants.isEmpty()) "unknown" else "not_met"
+                val condSteps = conditionSteps(cond, condClass)
+                if (candidates.isEmpty()) return listOf(notEligible(rule, recheck, "no_dependant", "No dependant on record meets the conditions for this benefit",
+                    steps + EngineStep("subject", "Dependant", "no_dependant", "not_met") + condSteps))
+                val base = steps + EngineStep("subject", "Dependant", "subject_found", "met") + condSteps
+                candidates.map { subjectResult(rule, cond, ctx, it.age, gates, recheck.toMutableList(), base) }
             }
             "nominee" -> {
                 val candidates = ctx.input.nominees.filter { cond.relations.isEmpty() || it.relation.lowercase() in cond.relations }
                 if (cond.gender != null || cond.isStudent != null || cond.schoolClass != null || cond.disability != null) {
-                    return listOf(notEligible(rule, recheck, "condition_not_met", "Conditions for this benefit are not met"))
+                    return listOf(notEligible(rule, recheck, "condition_not_met", "Conditions for this benefit are not met", steps + EngineStep("condition", "ruleConditions", "condition_not_met", "not_met")))
                 }
-                if (candidates.isEmpty()) return listOf(notEligible(rule, recheck, "no_nominee", "No nominee on record — add a nominee to activate this benefit"))
-                candidates.map { subjectResult(rule, cond, ctx, it.age, gates, recheck.toMutableList()) }
+                val condClass = if (candidates.isNotEmpty()) "met" else if (ctx.input.nominees.isEmpty()) "unknown" else "not_met"
+                val condSteps = conditionSteps(cond, condClass)
+                if (candidates.isEmpty()) return listOf(notEligible(rule, recheck, "no_nominee", "No nominee on record — add a nominee to activate this benefit",
+                    steps + EngineStep("subject", "Nominee", "no_nominee", "not_met") + condSteps))
+                val base = steps + EngineStep("subject", "Nominee", "subject_found", "met") + condSteps
+                candidates.map { subjectResult(rule, cond, ctx, it.age, gates, recheck.toMutableList(), base) }
             }
-            else -> listOf(notEligible(rule, recheck, "condition_not_met", "Conditions for this benefit are not met"))
+            else -> listOf(notEligible(rule, recheck, "condition_not_met", "Conditions for this benefit are not met", steps + EngineStep("condition", "ruleConditions", "condition_not_met", "not_met")))
         }
+    }
+
+    /** One step per condition of a dependant / nominee rule; [valueClass] says whether anybody on record satisfies all of them together. */
+    private fun conditionSteps(c: RuleConditions, valueClass: String): List<EngineStep> {
+        val code = if (valueClass == "met") "condition_met" else "condition_not_met"
+        return listOfNotNull(
+            c.gender?.let { EngineStep("condition_gender", "gender", code, valueClass) },
+            c.relations.takeIf { it.isNotEmpty() }?.let { EngineStep("condition_relation", "relation", code, valueClass) },
+            c.isStudent?.let { EngineStep("condition_is_student", "isStudent", code, valueClass) },
+            c.schoolClass?.let { EngineStep("condition_school_class", "schoolClass", code, valueClass) },
+            c.disability?.let { EngineStep("condition_disability", "disability", code, valueClass) },
+        )
     }
 
     private fun dependantMatches(d: DependantFacts, c: RuleConditions): Boolean {
@@ -227,19 +275,33 @@ class EligibilityEngine {
         return true
     }
 
-    private fun subjectResult(rule: RuleFacts, cond: RuleConditions, ctx: Ctx, age: AgeInfo, baseGates: List<Pair<LocalDate, String>>, recheck: MutableList<LocalDate>): RR {
+    private fun subjectResult(
+        rule: RuleFacts, cond: RuleConditions, ctx: Ctx, age: AgeInfo, baseGates: List<Pair<LocalDate, String>>, recheck: MutableList<LocalDate>, baseSteps: List<EngineStep>,
+    ): RR {
         val asOf = ctx.asOf
         val gates = baseGates.toMutableList()
+        val steps = baseSteps.toMutableList()
+        val ageProp = if (rule.minAge != null) "minAge" else "maxAge"
         if (rule.minAge != null || rule.maxAge != null) {
-            val a = age.ageOn(asOf) ?: return notEligible(rule, recheck, "age_unknown", "Age is not on record — add the date of birth or age")
+            val a = age.ageOn(asOf) ?: return notEligible(rule, recheck, "age_unknown", "Age is not on record — add the date of birth or age", steps + EngineStep("age_limit", ageProp, "age_unknown", "unknown"))
             if (rule.maxAge != null) {
-                if (a > rule.maxAge) return notEligible(rule, recheck, "age_exceeded", "Age limit of ${rule.maxAge} years exceeded")
+                if (a > rule.maxAge) return notEligible(rule, recheck, "age_exceeded", "Age limit of ${rule.maxAge} years exceeded", steps + EngineStep("age_limit", "maxAge", "age_exceeded", "not_met"))
                 age.dateReaching(rule.maxAge + 1)?.let { if (it > asOf) recheck += it }
             }
+            if (rule.minAge == null) steps += EngineStep("age_limit", "maxAge", "age_within_limit", "met")
             if (rule.minAge != null) {
                 val reach = age.dateReaching(rule.minAge)
                 // an age known only from the form is not a real "unlock" once reached; an exact birth date is
                 if (reach != null && (reach > asOf || age.exact)) gates += reach to "AGE"
+            }
+        }
+        if (rule.minAge != null && gates.none { it.second == "AGE" }) steps += EngineStep("age_limit", "minAge", "age_within_limit", "met")
+        for ((date, kind) in gates) {
+            val future = date > asOf
+            steps += when (kind) {
+                "WAIT" -> EngineStep("waiting_period", "waitingDays", if (future) "unlock_wait" else "waiting_complete", if (future) "future" else "met")
+                "MEMBER" -> EngineStep("membership_years", "enrolledOn", if (future) "unlock_member" else "membership_complete", if (future) "future" else "met")
+                else -> EngineStep("age_limit", "minAge", if (future) "unlock_age" else "age_within_limit", if (future) "future" else "met")
             }
         }
         val binding = gates.maxWithOrNull(compareBy<Pair<LocalDate, String>> { it.first }.thenByDescending { listOf("WAIT", "MEMBER", "AGE").indexOf(it.second) })
@@ -249,13 +311,15 @@ class EligibilityEngine {
                 "MEMBER" -> "${cond.minMembershipYears} years of membership completed"
                 else -> "at age ${rule.minAge}"
             }
-            return RR(EligibilityState.UNLOCKS_ON, binding.first, "unlock_" + binding.second.lowercase(), "Unlocks ${fmt(binding.first)} — $why", rule, recheck + binding.first)
+            return RR(EligibilityState.UNLOCKS_ON, binding.first, "unlock_" + binding.second.lowercase(), "Unlocks ${fmt(binding.first)} — $why", rule, recheck + binding.first, steps)
         }
         val max = cond.maxClaimsPerWorker
         val paid = ctx.input.paidClaims[rule.schemeId] ?: 0
         if (max != null && paid >= max) {
-            return RR(EligibilityState.CLAIMED, null, "claimed", "Already claimed — the limit of $max ${if (max == 1) "claim" else "claims"} has been reached", rule, recheck)
+            return RR(EligibilityState.CLAIMED, null, "claimed", "Already claimed — the limit of $max ${if (max == 1) "claim" else "claims"} has been reached", rule, recheck,
+                steps + EngineStep("claim_limit", "Claim", "claimed", "not_met"))
         }
+        if (max != null) steps += EngineStep("claim_limit", "Claim", "claims_within_limit", "met")
         val unlockedOn = binding?.first
         val reason = when {
             ctx.deceased && rule.appliesTo == "nominee" -> "Worker deceased — the nominee can claim"
@@ -263,9 +327,9 @@ class EligibilityEngine {
             unlockedOn == null -> "Active now"
             else -> "Active since ${fmt(unlockedOn)}"
         }
-        return RR(EligibilityState.ACTIVE, unlockedOn, if (unlockedOn == null) "active" else "active_unlocked", reason, rule, recheck)
+        return RR(EligibilityState.ACTIVE, unlockedOn, if (unlockedOn == null) "active" else "active_unlocked", reason, rule, recheck, steps)
     }
 
-    private fun notEligible(rule: RuleFacts, recheck: List<LocalDate>, code: String, reason: String) =
-        RR(EligibilityState.NOT_ELIGIBLE, null, code, reason, rule, recheck)
+    private fun notEligible(rule: RuleFacts, recheck: List<LocalDate>, code: String, reason: String, steps: List<EngineStep>) =
+        RR(EligibilityState.NOT_ELIGIBLE, null, code, reason, rule, recheck, steps)
 }

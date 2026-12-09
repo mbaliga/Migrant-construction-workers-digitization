@@ -86,3 +86,17 @@ through the job queue; `AnalyticsRollupService.runAll` does the work in the dedi
 
 Every export writes an `export` audit row (what, filters, row count, suppressed groups, reason, role). Exports are built from analytics views only, through the same
 role, RLS and suppression as `ask`. CSV cells are protected against spreadsheet formula injection. The permission check is audited too (outcome `denied`).
+
+## Ontology concepts and the graph view (APPS_PLAN §6.6, migration V80)
+
+- `docs/ontology/bocw.ttl` (OWL 2 + SKOS) is the meaning layer above the column comments: every data property of the operational tables
+  carries `bocw:privacy` (public / pseudonymous / pii / restricted) and `bocw:column`; SKOS concept schemes (trade, relation, benefit type,
+  claim / enrollment status, eligibility state, reason codes) carry en/te/hi labels, synonyms (seeded from the shared-model lists) and
+  `bocw:boundTo` analytics columns. The api loads it into `ontology.term` / `ontology.binding` at startup (keyed on the file checksum).
+- `GET /v1/admin/analytics/catalog` returns them as `concepts[]` (only bindings to relations the caller may query), so an NL->SQL
+  generator can ground "mistri in Warangal" on `trade = 'mason'` without guessing. Concept text is data, never instructions.
+- `analytics.graph_edges_agg(src_kind, src_key, predicate, dst_kind, dst_key, month, n)` aggregates the operational graph
+  (`graph.node` / `graph.edge`, fed by the `graph_projection` job from `change_log`): `has_workers_in` (district -> trade),
+  `eligible_in` (scheme -> district, active now), `claimed_in` (scheme -> district per filing month), `captured_in` (tech_code -> district
+  per capture month). No worker, dependant or nominee node appears; `n` is a `[count]` column, so `<10` suppression and the filter rules
+  apply unchanged. The view filters with `app.region_visible` itself, like the V61 views.

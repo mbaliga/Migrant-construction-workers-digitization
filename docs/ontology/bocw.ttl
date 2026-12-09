@@ -1,0 +1,1245 @@
+# BOCW welfare platform ontology: OWL 2 classes and properties + SKOS concept schemes.
+#
+# Single source of truth for the meaning of the data (docs/APPS_PLAN.md §6.6). Copied to the api classpath at build time
+# (ontology/bocw.ttl) and loaded into the `ontology` schema by OntologyLoader, keyed on the file checksum.
+#
+# Conventions
+#  * every data property carries bocw:privacy: public | pseudonymous | pii | restricted
+#      public        - reference data / metadata, no link to a person (board, fee, version)
+#      pseudonymous  - ids, codes, enums and dates about a person that do not identify them on their own (may enter the graph)
+#      pii           - identifies or describes a person (encrypted columns, names, numbers, free text, exact ages)
+#      restricted    - special category: social category and Aadhaar; own key, own permission, never in lists, logs or the graph
+#  * bocw:column binds a property to "table.column" of the operational database (one property may bind several columns)
+#  * bocw:boundTo binds a concept or concept scheme to "analytics_view.column" (what the admin AI layer grounds on)
+#  * bocw:code is the stored code of a SKOS concept; bocw:ttsPhrase the phrase id the voice module plays for it
+#  * te / hi labels are PLACEHOLDER translations pending native-speaker review (docs/TODO-PRODUCTION.md)
+
+@prefix bocw: <https://ontology.bocw.example/bocw#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix dct:  <http://purl.org/dc/terms/> .
+
+<https://ontology.bocw.example/bocw> a owl:Ontology ;
+    owl:versionIRI <https://ontology.bocw.example/bocw/1.0.0> ;
+    owl:versionInfo "1.0.0" ;
+    rdfs:label "BOCW welfare platform ontology"@en ;
+    dct:description "Workers, families, enrollments, schemes, claims, field operations and capture evidence of the Telangana BOCW pilot."@en .
+
+# ------------------------------------------------------------------ annotation properties
+bocw:privacy a owl:AnnotationProperty ; rdfs:label "privacy class"@en ;
+    rdfs:comment "public | pseudonymous | pii | restricted"@en .
+bocw:column a owl:AnnotationProperty ; rdfs:label "bound database column"@en ;
+    rdfs:comment "table.column in the operational schema"@en .
+bocw:boundTo a owl:AnnotationProperty ; rdfs:label "bound analytics column"@en ;
+    rdfs:comment "view.column in the analytics schema"@en .
+bocw:code a owl:AnnotationProperty ; rdfs:label "stored code"@en .
+bocw:ttsPhrase a owl:AnnotationProperty ; rdfs:label "voice phrase id"@en .
+
+# ------------------------------------------------------------------ classes
+bocw:Worker a owl:Class ;
+    rdfs:label "Worker"@en, "కార్మికుడు"@te, "श्रमिक"@hi ;
+    bocw:column "worker" .
+bocw:Dependant a owl:Class ;
+    rdfs:label "Dependant (family member)"@en, "ఆధారిత కుటుంబ సభ్యుడు"@te, "आश्रित (परिवार का सदस्य)"@hi ;
+    bocw:column "dependant" .
+bocw:Nominee a owl:Class ;
+    rdfs:label "Nominee"@en, "నామినీ"@te, "नामांकित व्यक्ति"@hi ;
+    bocw:column "nominee" .
+bocw:Enrollment a owl:Class ;
+    rdfs:label "Enrollment (board registration)"@en, "నమోదు"@te, "पंजीकरण"@hi ;
+    bocw:column "enrollment" .
+bocw:Scheme a owl:Class ;
+    rdfs:label "Welfare scheme"@en, "సంక్షేమ పథకం"@te, "कल्याण योजना"@hi ;
+    bocw:column "scheme" .
+bocw:SchemeRule a owl:Class ;
+    rdfs:label "Scheme rule"@en, "పథకం నియమం"@te, "योजना नियम"@hi ;
+    bocw:column "scheme_rule" .
+bocw:Claim a owl:Class ;
+    rdfs:label "Benefit claim"@en, "ప్రయోజన క్లెయిమ్"@te, "लाभ दावा"@hi ;
+    bocw:column "claim" .
+bocw:ClaimFollowup a owl:Class ;
+    rdfs:label "Claim follow-up"@en, "క్లెయిమ్ ఫాలో-అప్"@te, "दावा अनुवर्ती"@hi ;
+    bocw:column "claim_followup" .
+bocw:Site a owl:Class ;
+    rdfs:label "Construction site"@en, "నిర్మాణ స్థలం"@te, "निर्माण स्थल"@hi ;
+    bocw:column "site" .
+bocw:Region a owl:Class ;
+    rdfs:label "Region"@en, "ప్రాంతం"@te, "क्षेत्र"@hi ;
+    bocw:column "region" .
+bocw:State a owl:Class ;
+    rdfs:label "State"@en, "రాష్ట్రం"@te, "राज्य"@hi ;
+    rdfs:subClassOf bocw:Region .
+bocw:District a owl:Class ;
+    rdfs:label "District"@en, "జిల్లా"@te, "ज़िला"@hi ;
+    rdfs:subClassOf bocw:Region .
+bocw:FieldTech a owl:Class ;
+    rdfs:label "Field technician"@en, "ఫీల్డ్ టెక్నీషియన్"@te, "फील्ड तकनीशियन"@hi ;
+    bocw:column "field_tech" .
+bocw:Device a owl:Class ;
+    rdfs:label "Field device"@en, "ఫీల్డ్ పరికరం"@te, "फील्ड उपकरण"@hi ;
+    bocw:column "device" .
+bocw:Shift a owl:Class ;
+    rdfs:label "Field shift"@en, "ఫీల్డ్ షిఫ్ట్"@te, "फील्ड शिफ्ट"@hi ;
+    bocw:column "shift" .
+bocw:CaptureBundle a owl:Class ;
+    rdfs:label "Capture bundle"@en, "సేకరణ బండిల్"@te, "संग्रह बंडल"@hi ;
+    bocw:column "capture_bundle" .
+bocw:DocumentScan a owl:Class ;
+    rdfs:label "Document scan"@en, "పత్రం స్కాన్"@te, "दस्तावेज़ स्कैन"@hi ;
+    bocw:column "document_scan" .
+bocw:VoiceNote a owl:Class ;
+    rdfs:label "Voice note"@en, "వాయిస్ నోట్"@te, "वॉयस नोट"@hi ;
+    bocw:column "voice_note" .
+bocw:FieldValue a owl:Class ;
+    rdfs:label "Extracted field value"@en, "సేకరించిన విలువ"@te, "निकाला गया मान"@hi ;
+    bocw:column "field_value" .
+bocw:Consent a owl:Class ;
+    rdfs:label "Consent"@en, "సమ్మతి"@te, "सहमति"@hi ;
+    bocw:column "consent" .
+bocw:EligibilityState a owl:Class ;
+    rdfs:label "Eligibility state"@en, "అర్హత స్థితి"@te, "पात्रता स्थिति"@hi ;
+    bocw:column "eligibility" .
+
+# ------------------------------------------------------------------ object properties
+bocw:inRegion a owl:ObjectProperty ;
+    rdfs:label "lives and works in region"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range bocw:Region ;
+    bocw:column "worker.region_id" .
+bocw:worksAt a owl:ObjectProperty ;
+    rdfs:label "currently works at site"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range bocw:Site ;
+    bocw:column "worker.current_site_id" .
+bocw:hasDependant a owl:ObjectProperty ;
+    rdfs:label "has dependant"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range bocw:Dependant ;
+    bocw:column "dependant.worker_id" .
+bocw:hasNominee a owl:ObjectProperty ;
+    rdfs:label "has nominee (with a share)"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range bocw:Nominee ;
+    bocw:column "nominee.worker_id" .
+bocw:nomineeIsDependant a owl:ObjectProperty ;
+    rdfs:label "nominee is also the dependant"@en ;
+    rdfs:domain bocw:Nominee ;
+    rdfs:range bocw:Dependant ;
+    bocw:column "nominee.dependant_id" .
+bocw:hasEnrollment a owl:ObjectProperty ;
+    rdfs:label "has enrollment"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range bocw:Enrollment ;
+    bocw:column "enrollment.worker_id" .
+bocw:evidences a owl:ObjectProperty ;
+    rdfs:label "is the capture evidence of (worker or enrollment)"@en ;
+    rdfs:domain bocw:CaptureBundle ;
+    bocw:column "enrollment.capture_bundle_id" .
+bocw:capturedBy a owl:ObjectProperty ;
+    rdfs:label "captured by field tech"@en ;
+    rdfs:domain bocw:CaptureBundle ;
+    rdfs:range bocw:FieldTech ;
+    bocw:column "capture_bundle.tech_id" .
+bocw:capturedOn a owl:ObjectProperty ;
+    rdfs:label "captured on device"@en ;
+    rdfs:domain bocw:CaptureBundle ;
+    rdfs:range bocw:Device ;
+    bocw:column "capture_bundle.device_id" .
+bocw:duringShift a owl:ObjectProperty ;
+    rdfs:label "captured during shift"@en ;
+    rdfs:domain bocw:CaptureBundle ;
+    rdfs:range bocw:Shift ;
+    bocw:column "capture_bundle.shift_id" .
+bocw:atSite a owl:ObjectProperty ;
+    rdfs:label "shift at site"@en ;
+    rdfs:domain bocw:Shift ;
+    rdfs:range bocw:Site ;
+    bocw:column "shift.site_id" .
+bocw:siteIn a owl:ObjectProperty ;
+    rdfs:label "site lies in region"@en ;
+    rdfs:domain bocw:Site ;
+    rdfs:range bocw:Region ;
+    bocw:column "site.region_id" .
+bocw:regionPartOf a owl:ObjectProperty ;
+    rdfs:label "region is part of"@en ;
+    rdfs:domain bocw:Region ;
+    rdfs:range bocw:Region ;
+    bocw:column "region.parent_id" .
+bocw:assignedTo a owl:ObjectProperty ;
+    rdfs:label "field tech assigned to region"@en ;
+    rdfs:domain bocw:FieldTech ;
+    rdfs:range bocw:Region ;
+    bocw:column "field_tech.assigned_region_id" .
+bocw:deviceOf a owl:ObjectProperty ;
+    rdfs:label "device belongs to field tech"@en ;
+    rdfs:domain bocw:Device ;
+    rdfs:range bocw:FieldTech ;
+    bocw:column "device.tech_id" .
+bocw:governedBy a owl:ObjectProperty ;
+    rdfs:label "scheme is governed by rule"@en ;
+    rdfs:domain bocw:Scheme ;
+    rdfs:range bocw:SchemeRule ;
+    bocw:column "scheme_rule.scheme_id" .
+bocw:eligibleFor a owl:ObjectProperty ;
+    rdfs:label "eligibility of the worker for a scheme (state on the edge)"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range bocw:Scheme ;
+    bocw:column "eligibility.scheme_id" .
+bocw:hasClaim a owl:ObjectProperty ;
+    rdfs:label "has claim"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range bocw:Claim ;
+    bocw:column "claim.worker_id" .
+bocw:claims a owl:ObjectProperty ;
+    rdfs:label "claim is for scheme"@en ;
+    rdfs:domain bocw:Claim ;
+    rdfs:range bocw:Scheme ;
+    bocw:column "claim.scheme_id" .
+bocw:hasFollowup a owl:ObjectProperty ;
+    rdfs:label "claim has follow-up"@en ;
+    rdfs:domain bocw:Claim ;
+    rdfs:range bocw:ClaimFollowup ;
+    bocw:column "claim_followup.claim_id" .
+bocw:gaveConsent a owl:ObjectProperty ;
+    rdfs:label "worker gave consent"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range bocw:Consent ;
+    bocw:column "consent.worker_id" .
+
+# ------------------------------------------------------------------ data properties
+bocw:recordId a owl:DatatypeProperty ;
+    rdfs:label "record id (UUIDv7)"@en ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "worker.id", "dependant.id", "nominee.id", "enrollment.id", "claim.id", "consent.id", "capture_bundle.id", "scheme.id", "region.id", "site.id", "field_tech.id", "shift.id", "device.id" .
+bocw:workerRef a owl:DatatypeProperty ;
+    rdfs:label "id of the worker the record belongs to"@en ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "dependant.worker_id", "nominee.worker_id", "enrollment.worker_id", "claim.worker_id", "consent.worker_id", "capture_bundle.worker_id" .
+bocw:createdAt a owl:DatatypeProperty ;
+    rdfs:label "created at"@en ;
+    rdfs:range xsd:dateTime ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "worker.created_at", "dependant.created_at", "nominee.created_at", "enrollment.created_at" .
+bocw:updatedAt a owl:DatatypeProperty ;
+    rdfs:label "updated at"@en ;
+    rdfs:range xsd:dateTime ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "worker.updated_at", "dependant.updated_at", "nominee.updated_at", "enrollment.updated_at" .
+bocw:createdBy a owl:DatatypeProperty ;
+    rdfs:label "created by (staff id)"@en ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "worker.created_by", "dependant.created_by", "nominee.created_by", "enrollment.created_by" .
+bocw:rowVersion a owl:DatatypeProperty ;
+    rdfs:label "optimistic-lock version"@en ;
+    rdfs:range xsd:integer ;
+    bocw:privacy "public" ;
+    bocw:column "worker.version", "dependant.version", "nominee.version", "enrollment.version" .
+bocw:deletedAt a owl:DatatypeProperty ;
+    rdfs:label "soft-deleted at"@en ;
+    rdfs:range xsd:dateTime ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "worker.deleted_at", "dependant.deleted_at", "nominee.deleted_at", "enrollment.deleted_at" .
+bocw:deletedReason a owl:DatatypeProperty ;
+    rdfs:label "deletion reason (free text)"@en ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.deleted_reason", "dependant.deleted_reason", "nominee.deleted_reason", "enrollment.deleted_reason" .
+bocw:recordSource a owl:DatatypeProperty ;
+    rdfs:label "who wrote the record (field capture, admin, offline)"@en ;
+    rdfs:range xsd:string ;
+    bocw:privacy "public" ;
+    bocw:column "worker.record_source", "dependant.record_source", "nominee.record_source", "enrollment.record_source" .
+bocw:regionRef a owl:DatatypeProperty ;
+    rdfs:label "region id"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "public" ;
+    bocw:column "worker.region_id", "capture_bundle.region_id", "shift.region_id" .
+bocw:fullName a owl:DatatypeProperty ;
+    rdfs:label "full name (encrypted)"@en ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.full_name_enc", "dependant.full_name_enc", "nominee.full_name_enc" .
+bocw:nameBlindIndex a owl:DatatypeProperty ;
+    rdfs:label "name blind index (HMAC)"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:base64Binary ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.name_bidx" .
+bocw:phone a owl:DatatypeProperty ;
+    rdfs:label "phone number (encrypted)"@en ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.phone_enc", "nominee.phone_enc" .
+bocw:phoneBlindIndex a owl:DatatypeProperty ;
+    rdfs:label "phone blind index (HMAC)"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:base64Binary ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.phone_bidx" .
+bocw:photoObjectKey a owl:DatatypeProperty ;
+    rdfs:label "photo object key"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.photo_object_key" .
+bocw:aadhaarLast4 a owl:DatatypeProperty ;
+    rdfs:label "last four Aadhaar digits"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "restricted" ;
+    bocw:column "worker.aadhaar_last4" .
+bocw:aadhaarRef a owl:DatatypeProperty ;
+    rdfs:label "Aadhaar reference (own key)"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "restricted" ;
+    bocw:column "worker.aadhaar_ref_enc" .
+bocw:rationCardNo a owl:DatatypeProperty ;
+    rdfs:label "ration card number (encrypted)"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.ration_card_no_enc" .
+bocw:rationCardBlindIndex a owl:DatatypeProperty ;
+    rdfs:label "ration card blind index (HMAC)"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:base64Binary ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.ration_card_bidx" .
+bocw:voterId a owl:DatatypeProperty ;
+    rdfs:label "voter id (encrypted)"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.voter_id_enc" .
+bocw:eshramUan a owl:DatatypeProperty ;
+    rdfs:label "e-Shram UAN (encrypted)"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.eshram_uan_enc" .
+bocw:socialCategory a owl:DatatypeProperty ;
+    rdfs:label "social category (own key, view_social_category)"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "restricted" ;
+    bocw:column "worker.social_category_enc" .
+bocw:dateOfBirth a owl:DatatypeProperty ;
+    rdfs:label "date of birth (encrypted)"@en ;
+    rdfs:range xsd:date ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.dob_enc", "dependant.dob_enc" .
+bocw:ageDeclared a owl:DatatypeProperty ;
+    rdfs:label "age declared on the form"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:integer ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.age_declared" .
+bocw:birthYear a owl:DatatypeProperty ;
+    rdfs:label "birth year"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:integer ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.birth_year" .
+bocw:gender a owl:DatatypeProperty ;
+    rdfs:label "gender"@en ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "worker.gender", "dependant.gender" .
+bocw:fatherOrHusband a owl:DatatypeProperty ;
+    rdfs:label "father or husband name (encrypted)"@en ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.father_or_husband_enc", "nominee.father_or_husband_enc" .
+bocw:permanentAddress a owl:DatatypeProperty ;
+    rdfs:label "permanent address (encrypted)"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.permanent_address_enc" .
+bocw:presentAddress a owl:DatatypeProperty ;
+    rdfs:label "present address (encrypted)"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.present_address_enc" .
+bocw:presentDistrict a owl:DatatypeProperty ;
+    rdfs:label "present district"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "worker.present_district" .
+bocw:currentSiteRef a owl:DatatypeProperty ;
+    rdfs:label "current site id"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "worker.current_site_id" .
+bocw:employerName a owl:DatatypeProperty ;
+    rdfs:label "employer name"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.employer_name" .
+bocw:employerAddress a owl:DatatypeProperty ;
+    rdfs:label "employer address"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.employer_address" .
+bocw:trade a owl:DatatypeProperty ;
+    rdfs:label "trade (SKOS bocw:TradeScheme)"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "worker.trade" ;
+    bocw:boundTo "enrollments_by_district_month.trade" .
+bocw:workDurationValue a owl:DatatypeProperty ;
+    rdfs:label "work duration value"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:integer ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "worker.work_duration_value" .
+bocw:workDurationUnit a owl:DatatypeProperty ;
+    rdfs:label "work duration unit"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "worker.work_duration_unit" .
+bocw:bankAccount a owl:DatatypeProperty ;
+    rdfs:label "bank account (encrypted)"@en ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.bank_account_enc", "nominee.bank_account_enc" .
+bocw:bankName a owl:DatatypeProperty ;
+    rdfs:label "bank name"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.bank_name" .
+bocw:bankBranch a owl:DatatypeProperty ;
+    rdfs:label "bank branch"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.bank_branch" .
+bocw:bankVillageTown a owl:DatatypeProperty ;
+    rdfs:label "bank village or town"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.bank_village_town" .
+bocw:ifsc a owl:DatatypeProperty ;
+    rdfs:label "IFSC code"@en ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.ifsc", "nominee.ifsc" .
+bocw:hasJanashreeBima a owl:DatatypeProperty ;
+    rdfs:label "has Janashree Bima"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:boolean ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "worker.has_janashree_bima" .
+bocw:hasAamAadmiBima a owl:DatatypeProperty ;
+    rdfs:label "has Aam Aadmi Bima"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:boolean ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "worker.has_aam_aadmi_bima" .
+bocw:hasAarogyasri a owl:DatatypeProperty ;
+    rdfs:label "has Aarogyasri"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:boolean ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "worker.has_aarogyasri" .
+bocw:isMigrant a owl:DatatypeProperty ;
+    rdfs:label "is a migrant worker"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:boolean ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "worker.is_migrant" .
+bocw:originVillageTown a owl:DatatypeProperty ;
+    rdfs:label "origin village or town"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.origin_village_town" .
+bocw:originDistrict a owl:DatatypeProperty ;
+    rdfs:label "origin district"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "worker.origin_district" .
+bocw:originState a owl:DatatypeProperty ;
+    rdfs:label "origin state"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "worker.origin_state" .
+bocw:migrationNotes a owl:DatatypeProperty ;
+    rdfs:label "migration notes (free text)"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.migration_notes_en" .
+bocw:preferredLanguage a owl:DatatypeProperty ;
+    rdfs:label "preferred language"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "worker.preferred_language" .
+bocw:workerStatus a owl:DatatypeProperty ;
+    rdfs:label "worker status"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "worker.status" .
+bocw:deceasedOn a owl:DatatypeProperty ;
+    rdfs:label "date of death"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:date ;
+    bocw:privacy "pii" ;
+    bocw:column "worker.deceased_on" .
+bocw:relation a owl:DatatypeProperty ;
+    rdfs:label "relation to the worker (SKOS bocw:RelationScheme)"@en ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "dependant.relation", "nominee.relation" .
+bocw:ageAtCapture a owl:DatatypeProperty ;
+    rdfs:label "age when captured"@en ;
+    rdfs:domain bocw:Dependant ;
+    rdfs:range xsd:integer ;
+    bocw:privacy "pii" ;
+    bocw:column "dependant.age_at_capture" .
+bocw:dependantCapturedOn a owl:DatatypeProperty ;
+    rdfs:label "captured on"@en ;
+    rdfs:domain bocw:Dependant ;
+    rdfs:range xsd:date ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "dependant.captured_on" .
+bocw:isStudent a owl:DatatypeProperty ;
+    rdfs:label "is a student"@en ;
+    rdfs:domain bocw:Dependant ;
+    rdfs:range xsd:boolean ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "dependant.is_student" .
+bocw:schoolClass a owl:DatatypeProperty ;
+    rdfs:label "school class"@en ;
+    rdfs:domain bocw:Dependant ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "dependant.school_class" .
+bocw:disability a owl:DatatypeProperty ;
+    rdfs:label "has a disability (health data)"@en ;
+    rdfs:domain bocw:Dependant ;
+    rdfs:range xsd:boolean ;
+    bocw:privacy "pii" ;
+    bocw:column "dependant.disability" .
+bocw:dependantRef a owl:DatatypeProperty ;
+    rdfs:label "dependant id of the nominee"@en ;
+    rdfs:domain bocw:Nominee ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "nominee.dependant_id" .
+bocw:nomineeAge a owl:DatatypeProperty ;
+    rdfs:label "nominee age"@en ;
+    rdfs:domain bocw:Nominee ;
+    rdfs:range xsd:integer ;
+    bocw:privacy "pii" ;
+    bocw:column "nominee.age" .
+bocw:sharePercent a owl:DatatypeProperty ;
+    rdfs:label "share of the benefit in percent"@en ;
+    rdfs:domain bocw:Nominee ;
+    rdfs:range xsd:decimal ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "nominee.share_percent" .
+bocw:isMinor a owl:DatatypeProperty ;
+    rdfs:label "nominee is a minor"@en ;
+    rdfs:domain bocw:Nominee ;
+    rdfs:range xsd:boolean ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "nominee.is_minor" .
+bocw:guardianName a owl:DatatypeProperty ;
+    rdfs:label "guardian name (encrypted)"@en ;
+    rdfs:domain bocw:Nominee ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "nominee.guardian_name_enc" .
+bocw:board a owl:DatatypeProperty ;
+    rdfs:label "welfare board"@en ;
+    rdfs:domain bocw:Enrollment ;
+    rdfs:range xsd:string ;
+    bocw:privacy "public" ;
+    bocw:column "enrollment.board" .
+bocw:formCode a owl:DatatypeProperty ;
+    rdfs:label "form code"@en ;
+    rdfs:domain bocw:Enrollment ;
+    rdfs:range xsd:string ;
+    bocw:privacy "public" ;
+    bocw:column "enrollment.form_code" .
+bocw:applicationNo a owl:DatatypeProperty ;
+    rdfs:label "board application number"@en ;
+    rdfs:domain bocw:Enrollment ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "enrollment.application_no" .
+bocw:registrationNo a owl:DatatypeProperty ;
+    rdfs:label "board registration number"@en ;
+    rdfs:domain bocw:Enrollment ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "enrollment.registration_no" .
+bocw:acknowledgementNo a owl:DatatypeProperty ;
+    rdfs:label "acknowledgement number"@en ;
+    rdfs:domain bocw:Enrollment ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "enrollment.acknowledgement_no" .
+bocw:membershipTerm a owl:DatatypeProperty ;
+    rdfs:label "membership term (1y / 5y)"@en ;
+    rdfs:domain bocw:Enrollment ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "enrollment.membership_term" .
+bocw:registrationFee a owl:DatatypeProperty ;
+    rdfs:label "registration fee (INR)"@en ;
+    rdfs:domain bocw:Enrollment ;
+    rdfs:range xsd:integer ;
+    bocw:privacy "public" ;
+    bocw:column "enrollment.registration_fee_inr" .
+bocw:membershipFee a owl:DatatypeProperty ;
+    rdfs:label "membership fee (INR)"@en ;
+    rdfs:domain bocw:Enrollment ;
+    rdfs:range xsd:integer ;
+    bocw:privacy "public" ;
+    bocw:column "enrollment.membership_fee_inr" .
+bocw:feePaidOn a owl:DatatypeProperty ;
+    rdfs:label "fee paid on"@en ;
+    rdfs:domain bocw:Enrollment ;
+    rdfs:range xsd:date ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "enrollment.fee_paid_on" .
+bocw:declaredOn a owl:DatatypeProperty ;
+    rdfs:label "declaration date"@en ;
+    rdfs:domain bocw:Enrollment ;
+    rdfs:range xsd:date ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "enrollment.declared_on" .
+bocw:declaredPlace a owl:DatatypeProperty ;
+    rdfs:label "declaration place"@en ;
+    rdfs:domain bocw:Enrollment ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "enrollment.declared_place" .
+bocw:signatureType a owl:DatatypeProperty ;
+    rdfs:label "signature or thumb impression"@en ;
+    rdfs:domain bocw:Enrollment ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "enrollment.signature_type" .
+bocw:documentsAttached a owl:DatatypeProperty ;
+    rdfs:label "documents attached (codes)"@en ;
+    rdfs:domain bocw:Enrollment ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "enrollment.documents_attached" .
+bocw:enrolledOn a owl:DatatypeProperty ;
+    rdfs:label "enrolled on (board approval date)"@en ;
+    rdfs:domain bocw:Enrollment ;
+    rdfs:range xsd:date ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "enrollment.enrolled_on" .
+bocw:validUntil a owl:DatatypeProperty ;
+    rdfs:label "registration valid until"@en ;
+    rdfs:domain bocw:Enrollment ;
+    rdfs:range xsd:date ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "enrollment.valid_until" ;
+    bocw:boundTo "renewals_due.bucket" .
+bocw:renewalDueOn a owl:DatatypeProperty ;
+    rdfs:label "renewal due on"@en ;
+    rdfs:domain bocw:Enrollment ;
+    rdfs:range xsd:date ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "enrollment.renewal_due_on" .
+bocw:captureBundleRef a owl:DatatypeProperty ;
+    rdfs:label "capture bundle id"@en ;
+    rdfs:domain bocw:Enrollment ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "enrollment.capture_bundle_id" .
+bocw:enrollmentStatus a owl:DatatypeProperty ;
+    rdfs:label "enrollment status (SKOS bocw:EnrollmentStatusScheme)"@en ;
+    rdfs:domain bocw:Enrollment ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "enrollment.status" ;
+    bocw:boundTo "enrollments_by_district_month.captured", "enrollments_by_district_month.submitted", "enrollments_by_district_month.approved", "enrollments_by_district_month.rejected", "enrollments_by_district_month.lapsed" .
+bocw:claimStatus a owl:DatatypeProperty ;
+    rdfs:label "claim status (SKOS bocw:ClaimStatusScheme)"@en ;
+    rdfs:domain bocw:Claim ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "claim.status" .
+bocw:claimantType a owl:DatatypeProperty ;
+    rdfs:label "claimant type"@en ;
+    rdfs:domain bocw:Claim ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "claim.claimant_type" .
+bocw:filedOn a owl:DatatypeProperty ;
+    rdfs:label "claim filed on"@en ;
+    rdfs:domain bocw:Claim ;
+    rdfs:range xsd:date ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "claim.filed_on" .
+bocw:consentPurpose a owl:DatatypeProperty ;
+    rdfs:label "consent purpose"@en ;
+    rdfs:domain bocw:Consent ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "consent.purpose" .
+bocw:givenAt a owl:DatatypeProperty ;
+    rdfs:label "consent given at"@en ;
+    rdfs:domain bocw:Consent ;
+    rdfs:range xsd:dateTime ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "consent.given_at" .
+bocw:withdrawnAt a owl:DatatypeProperty ;
+    rdfs:label "consent withdrawn at"@en ;
+    rdfs:domain bocw:Consent ;
+    rdfs:range xsd:dateTime ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "consent.withdrawn_at" .
+bocw:reviewStatus a owl:DatatypeProperty ;
+    rdfs:label "bundle review status"@en ;
+    rdfs:domain bocw:CaptureBundle ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "capture_bundle.review_status" .
+bocw:processingStatus a owl:DatatypeProperty ;
+    rdfs:label "bundle processing status"@en ;
+    rdfs:domain bocw:CaptureBundle ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "capture_bundle.processing_status" .
+bocw:capturedAt a owl:DatatypeProperty ;
+    rdfs:label "captured at"@en ;
+    rdfs:domain bocw:CaptureBundle ;
+    rdfs:range xsd:dateTime ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "capture_bundle.captured_at" .
+bocw:schemeCode a owl:DatatypeProperty ;
+    rdfs:label "scheme code"@en ;
+    rdfs:domain bocw:Scheme ;
+    rdfs:range xsd:string ;
+    bocw:privacy "public" ;
+    bocw:column "scheme.code" ;
+    bocw:boundTo "claims_stuck_30d.scheme_code", "graph_edges_agg.src_key" .
+bocw:benefitType a owl:DatatypeProperty ;
+    rdfs:label "benefit type (SKOS bocw:BenefitTypeScheme)"@en ;
+    rdfs:domain bocw:Scheme ;
+    rdfs:range xsd:string ;
+    bocw:privacy "public" ;
+    bocw:column "scheme.benefit_type" .
+bocw:stateName a owl:DatatypeProperty ;
+    rdfs:label "state name"@en ;
+    rdfs:domain bocw:Region ;
+    rdfs:range xsd:string ;
+    bocw:privacy "public" ;
+    bocw:column "region.state" .
+bocw:districtName a owl:DatatypeProperty ;
+    rdfs:label "district name"@en ;
+    rdfs:domain bocw:Region ;
+    rdfs:range xsd:string ;
+    bocw:privacy "public" ;
+    bocw:column "region.district" ;
+    bocw:boundTo "enrollments_by_district_month.district", "claims_funnel.district", "tech_daily_metrics.district", "renewals_due.district", "claims_stuck_30d.district", "graph_edges_agg.src_key", "graph_edges_agg.dst_key" .
+bocw:siteType a owl:DatatypeProperty ;
+    rdfs:label "site type"@en ;
+    rdfs:domain bocw:Site ;
+    rdfs:range xsd:string ;
+    bocw:privacy "public" ;
+    bocw:column "site.site_type" .
+bocw:employeeCode a owl:DatatypeProperty ;
+    rdfs:label "field tech employee code (tech_code)"@en ;
+    rdfs:domain bocw:FieldTech ;
+    rdfs:range xsd:string ;
+    bocw:privacy "public" ;
+    bocw:column "field_tech.employee_code" ;
+    bocw:boundTo "tech_daily_metrics.tech_code", "graph_edges_agg.src_key" .
+bocw:checkInAt a owl:DatatypeProperty ;
+    rdfs:label "shift check-in time"@en ;
+    rdfs:domain bocw:Shift ;
+    rdfs:range xsd:dateTime ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "shift.check_in_at" .
+bocw:revokedAt a owl:DatatypeProperty ;
+    rdfs:label "device revoked at"@en ;
+    rdfs:domain bocw:Device ;
+    rdfs:range xsd:dateTime ;
+    bocw:privacy "public" ;
+    bocw:column "device.revoked_at" .
+bocw:waitingDays a owl:DatatypeProperty ;
+    rdfs:label "waiting days after enrollment"@en ;
+    rdfs:domain bocw:SchemeRule ;
+    rdfs:range xsd:integer ;
+    bocw:privacy "public" ;
+    bocw:column "scheme_rule.waiting_days" .
+bocw:minAge a owl:DatatypeProperty ;
+    rdfs:label "minimum age"@en ;
+    rdfs:domain bocw:SchemeRule ;
+    rdfs:range xsd:integer ;
+    bocw:privacy "public" ;
+    bocw:column "scheme_rule.min_age" .
+bocw:maxAge a owl:DatatypeProperty ;
+    rdfs:label "maximum age"@en ;
+    rdfs:domain bocw:SchemeRule ;
+    rdfs:range xsd:integer ;
+    bocw:privacy "public" ;
+    bocw:column "scheme_rule.max_age" .
+bocw:appliesTo a owl:DatatypeProperty ;
+    rdfs:label "who the rule applies to (worker / dependant / nominee)"@en ;
+    rdfs:domain bocw:SchemeRule ;
+    rdfs:range xsd:string ;
+    bocw:privacy "public" ;
+    bocw:column "scheme_rule.applies_to" .
+bocw:ruleConditions a owl:DatatypeProperty ;
+    rdfs:label "rule conditions (json)"@en ;
+    rdfs:domain bocw:SchemeRule ;
+    rdfs:range xsd:string ;
+    bocw:privacy "public" ;
+    bocw:column "scheme_rule.conditions" .
+bocw:eligibilityState a owl:DatatypeProperty ;
+    rdfs:label "eligibility state (SKOS bocw:EligibilityStateScheme)"@en ;
+    rdfs:domain bocw:EligibilityState ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "eligibility.state" .
+bocw:unlocksOn a owl:DatatypeProperty ;
+    rdfs:label "unlocks on"@en ;
+    rdfs:domain bocw:EligibilityState ;
+    rdfs:range xsd:date ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "eligibility.unlocks_on" .
+bocw:reasonCode a owl:DatatypeProperty ;
+    rdfs:label "reason code (SKOS bocw:ReasonCodeScheme)"@en ;
+    rdfs:domain bocw:EligibilityState ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "eligibility.reason_code" .
+
+# ------------------------------------------------------------------ SKOS concept schemes
+# altLabels are seeded from the shared-model synonym lists (org.bocw.shared.enums.Trade / Relation): transliterations as @en, script as @te
+bocw:TradeScheme a skos:ConceptScheme ;
+    skos:prefLabel "Trade"@en, "వృత్తి"@te, "व्यवसाय"@hi ;
+    bocw:boundTo "enrollments_by_district_month.trade", "graph_edges_agg.dst_key" .
+bocw:Trade_mason a skos:Concept ;
+    skos:inScheme bocw:TradeScheme ;
+    bocw:code "mason" ;
+    skos:prefLabel "Mason"@en, "తాపీ మేస్త్రి"@te, "राजमिस्त्री"@hi ;
+    skos:altLabel "mistri"@en, "mestri"@en, "raj mistri"@en, "bricklayer"@en, "tapi mestri"@en, "plastering"@en, "tile layer"@en, "తాపీ"@te, "మేస్త్రి"@te .
+bocw:Trade_carpenter a skos:Concept ;
+    skos:inScheme bocw:TradeScheme ;
+    bocw:code "carpenter" ;
+    skos:prefLabel "Carpenter"@en, "వడ్రంగి"@te, "बढ़ई"@hi ;
+    skos:altLabel "badhai"@en, "barhai"@en, "vadrangi"@en, "tarkhan"@en, "wood worker"@en, "వడ్డ్రంగి"@te .
+bocw:Trade_centring_worker a skos:Concept ;
+    skos:inScheme bocw:TradeScheme ;
+    bocw:code "centring_worker" ;
+    skos:prefLabel "Centring worker"@en, "సెంటరింగ్ కార్మికుడు"@te, "सेंटरिंग मज़दूर"@hi ;
+    skos:altLabel "centering"@en, "shuttering"@en, "sentering"@en, "formwork"@en, "సెంటరింగ్"@te .
+bocw:Trade_painter a skos:Concept ;
+    skos:inScheme bocw:TradeScheme ;
+    bocw:code "painter" ;
+    skos:prefLabel "Painter"@en, "పెయింటర్"@te, "पेंटर"@hi ;
+    skos:altLabel "painting"@en, "whitewash"@en, "polish"@en, "putty"@en, "పెయింటర్"@te .
+bocw:Trade_electrician a skos:Concept ;
+    skos:inScheme bocw:TradeScheme ;
+    bocw:code "electrician" ;
+    skos:prefLabel "Electrician"@en, "ఎలక్ట్రీషియన్"@te, "इलेक्ट्रीशियन"@hi ;
+    skos:altLabel "wireman"@en, "wiring"@en, "lineman"@en, "ఎలక్ట్రీషియన్"@te .
+bocw:Trade_plumber a skos:Concept ;
+    skos:inScheme bocw:TradeScheme ;
+    bocw:code "plumber" ;
+    skos:prefLabel "Plumber"@en, "ప్లంబర్"@te, "प्लंबर"@hi ;
+    skos:altLabel "plumbing"@en, "pipe fitter"@en, "sanitary"@en, "nalla"@en, "ప్లంబర్"@te .
+bocw:Trade_construction_labourer a skos:Concept ;
+    skos:inScheme bocw:TradeScheme ;
+    bocw:code "construction_labourer" ;
+    skos:prefLabel "Construction labourer"@en, "భవన నిర్మాణ కూలీ"@te, "निर्माण मज़दूर"@hi ;
+    skos:altLabel "coolie"@en, "kuli"@en, "mazdoor"@en, "beldar"@en, "helper"@en, "daily wager"@en, "కూలీ"@te, "కార్మికుడు"@te, "హెల్పర్"@te, "मज़दूर"@hi, "बेलदार"@hi .
+bocw:Trade_other a skos:Concept ;
+    skos:inScheme bocw:TradeScheme ;
+    bocw:code "other" ;
+    skos:prefLabel "Other trade"@en, "ఇతర వృత్తి"@te, "अन्य व्यवसाय"@hi ;
+    skos:altLabel "welder"@en, "driver"@en, "operator"@en, "fitter"@en, "supervisor"@en .
+
+bocw:RelationScheme a skos:ConceptScheme ;
+    skos:prefLabel "Relation to the worker"@en, "కార్మికునితో సంబంధం"@te, "श्रमिक से संबंध"@hi .
+bocw:Relation_spouse a skos:Concept ;
+    skos:inScheme bocw:RelationScheme ;
+    bocw:code "spouse" ;
+    skos:prefLabel "Spouse"@en, "జీవిత భాగస్వామి"@te, "पति या पत्नी"@hi ;
+    skos:altLabel "wife"@en, "husband"@en, "bharya"@en, "bhartha"@en, "pati"@en, "patni"@en, "భార్య"@te, "భర్త"@te, "पत्नी"@hi, "पति"@hi .
+bocw:Relation_son a skos:Concept ;
+    skos:inScheme bocw:RelationScheme ;
+    bocw:code "son" ;
+    skos:prefLabel "Son"@en, "కొడుకు"@te, "बेटा"@hi ;
+    skos:altLabel "koduku"@en, "beta"@en, "putra"@en .
+bocw:Relation_daughter a skos:Concept ;
+    skos:inScheme bocw:RelationScheme ;
+    bocw:code "daughter" ;
+    skos:prefLabel "Daughter"@en, "కూతురు"@te, "बेटी"@hi ;
+    skos:altLabel "kuthuru"@en, "kooturu"@en, "beti"@en, "putri"@en .
+bocw:Relation_mother a skos:Concept ;
+    skos:inScheme bocw:RelationScheme ;
+    bocw:code "mother" ;
+    skos:prefLabel "Mother"@en, "తల్లి"@te, "माँ"@hi ;
+    skos:altLabel "amma"@en, "maa"@en, "mata"@en, "talli"@en, "అమ్మ"@te .
+bocw:Relation_father a skos:Concept ;
+    skos:inScheme bocw:RelationScheme ;
+    bocw:code "father" ;
+    skos:prefLabel "Father"@en, "తండ్రి"@te, "पिता"@hi ;
+    skos:altLabel "nanna"@en, "baap"@en, "pita"@en, "tandri"@en, "నాన్న"@te .
+bocw:Relation_brother a skos:Concept ;
+    skos:inScheme bocw:RelationScheme ;
+    bocw:code "brother" ;
+    skos:prefLabel "Brother"@en, "సోదరుడు"@te, "भाई"@hi ;
+    skos:altLabel "anna"@en, "tammudu"@en, "bhai"@en .
+bocw:Relation_sister a skos:Concept ;
+    skos:inScheme bocw:RelationScheme ;
+    bocw:code "sister" ;
+    skos:prefLabel "Sister"@en, "సోదరి"@te, "बहन"@hi ;
+    skos:altLabel "akka"@en, "chelli"@en, "behen"@en .
+bocw:Relation_grandchild a skos:Concept ;
+    skos:inScheme bocw:RelationScheme ;
+    bocw:code "grandchild" ;
+    skos:prefLabel "Grandchild"@en, "మనవడు / మనవరాలు"@te, "पोता / पोती"@hi ;
+    skos:altLabel "grandson"@en, "granddaughter"@en, "manavadu"@en, "manavaralu"@en .
+bocw:Relation_other a skos:Concept ;
+    skos:inScheme bocw:RelationScheme ;
+    bocw:code "other" ;
+    skos:prefLabel "Other relative"@en, "ఇతర బంధువు"@te, "अन्य रिश्तेदार"@hi ;
+    skos:altLabel "relative"@en .
+
+bocw:BenefitTypeScheme a skos:ConceptScheme ;
+    skos:prefLabel "Benefit type"@en, "ప్రయోజన రకం"@te, "लाभ का प्रकार"@hi .
+bocw:BenefitType_cash a skos:Concept ;
+    skos:inScheme bocw:BenefitTypeScheme ;
+    bocw:code "cash" ;
+    skos:prefLabel "Cash"@en, "నగదు"@te, "नकद"@hi .
+bocw:BenefitType_insurance a skos:Concept ;
+    skos:inScheme bocw:BenefitTypeScheme ;
+    bocw:code "insurance" ;
+    skos:prefLabel "Insurance"@en, "బీమా"@te, "बीमा"@hi .
+bocw:BenefitType_in_kind a skos:Concept ;
+    skos:inScheme bocw:BenefitTypeScheme ;
+    bocw:code "in-kind" ;
+    skos:prefLabel "In kind"@en, "వస్తు రూపంలో"@te, "वस्तु के रूप में"@hi .
+
+bocw:ClaimStatusScheme a skos:ConceptScheme ;
+    skos:prefLabel "Claim status"@en, "క్లెయిమ్ స్థితి"@te, "दावे की स्थिति"@hi .
+bocw:ClaimStatus_draft a skos:Concept ;
+    skos:inScheme bocw:ClaimStatusScheme ;
+    bocw:code "draft" ;
+    skos:prefLabel "Draft"@en, "ముసాయిదా"@te, "मसौदा"@hi .
+bocw:ClaimStatus_filed a skos:Concept ;
+    skos:inScheme bocw:ClaimStatusScheme ;
+    bocw:code "filed" ;
+    skos:prefLabel "Filed"@en, "దాఖలు చేయబడింది"@te, "दाखिल"@hi .
+bocw:ClaimStatus_under_review a skos:Concept ;
+    skos:inScheme bocw:ClaimStatusScheme ;
+    bocw:code "under_review" ;
+    skos:prefLabel "Under review"@en, "పరిశీలనలో ఉంది"@te, "समीक्षा में"@hi .
+bocw:ClaimStatus_paid a skos:Concept ;
+    skos:inScheme bocw:ClaimStatusScheme ;
+    bocw:code "paid" ;
+    skos:prefLabel "Paid"@en, "చెల్లించబడింది"@te, "भुगतान हो गया"@hi .
+bocw:ClaimStatus_rejected a skos:Concept ;
+    skos:inScheme bocw:ClaimStatusScheme ;
+    bocw:code "rejected" ;
+    skos:prefLabel "Rejected"@en, "తిరస్కరించబడింది"@te, "अस्वीकृत"@hi .
+
+bocw:EnrollmentStatusScheme a skos:ConceptScheme ;
+    skos:prefLabel "Enrollment status"@en, "నమోదు స్థితి"@te, "पंजीकरण की स्थिति"@hi .
+bocw:EnrollmentStatus_captured a skos:Concept ;
+    skos:inScheme bocw:EnrollmentStatusScheme ;
+    bocw:code "captured" ;
+    skos:prefLabel "Captured"@en, "సేకరించబడింది"@te, "दर्ज किया गया"@hi .
+bocw:EnrollmentStatus_submitted a skos:Concept ;
+    skos:inScheme bocw:EnrollmentStatusScheme ;
+    bocw:code "submitted" ;
+    skos:prefLabel "Submitted to the board"@en, "బోర్డుకు సమర్పించబడింది"@te, "बोर्ड को जमा किया गया"@hi .
+bocw:EnrollmentStatus_approved a skos:Concept ;
+    skos:inScheme bocw:EnrollmentStatusScheme ;
+    bocw:code "approved" ;
+    skos:prefLabel "Approved"@en, "ఆమోదించబడింది"@te, "स्वीकृत"@hi .
+bocw:EnrollmentStatus_rejected a skos:Concept ;
+    skos:inScheme bocw:EnrollmentStatusScheme ;
+    bocw:code "rejected" ;
+    skos:prefLabel "Rejected"@en, "తిరస్కరించబడింది"@te, "अस्वीकृत"@hi .
+bocw:EnrollmentStatus_lapsed a skos:Concept ;
+    skos:inScheme bocw:EnrollmentStatusScheme ;
+    bocw:code "lapsed" ;
+    skos:prefLabel "Lapsed"@en, "గడువు ముగిసింది"@te, "समाप्त"@hi .
+
+bocw:EligibilityStateScheme a skos:ConceptScheme ;
+    skos:prefLabel "Eligibility state"@en, "అర్హత స్థితి"@te, "पात्रता स्थिति"@hi .
+bocw:EligibilityState_active a skos:Concept ;
+    skos:inScheme bocw:EligibilityStateScheme ;
+    bocw:code "active" ;
+    skos:prefLabel "Available now"@en, "ఇప్పుడు అందుబాటులో ఉంది"@te, "अभी उपलब्ध"@hi .
+bocw:EligibilityState_unlocks_on a skos:Concept ;
+    skos:inScheme bocw:EligibilityStateScheme ;
+    bocw:code "unlocks_on" ;
+    skos:prefLabel "Unlocks later"@en, "తర్వాత అందుబాటులోకి వస్తుంది"@te, "बाद में उपलब्ध होगा"@hi .
+bocw:EligibilityState_not_eligible a skos:Concept ;
+    skos:inScheme bocw:EligibilityStateScheme ;
+    bocw:code "not_eligible" ;
+    skos:prefLabel "Not eligible"@en, "అర్హత లేదు"@te, "पात्र नहीं"@hi .
+bocw:EligibilityState_claimed a skos:Concept ;
+    skos:inScheme bocw:EligibilityStateScheme ;
+    bocw:code "claimed" ;
+    skos:prefLabel "Already claimed"@en, "ఇప్పటికే పొందారు"@te, "पहले ही प्राप्त"@hi .
+
+# Reason codes of the eligibility engine: prefLabels copied from the voice phrase catalog (V75 tts_phrase reason.*), so text and audio agree.
+bocw:ReasonCodeScheme a skos:ConceptScheme ;
+    skos:prefLabel "Eligibility reason"@en, "అర్హత కారణం"@te, "पात्रता का कारण"@hi .
+bocw:ReasonCode_active a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "active" ;
+    skos:prefLabel "You are eligible."@en, "మీరు అర్హులు."@te, "आप पात्र हैं।"@hi ;
+    bocw:ttsPhrase "reason.active" .
+bocw:ReasonCode_active_unlocked a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "active_unlocked" ;
+    skos:prefLabel "The waiting period is over."@en, "వేచి ఉండే సమయం పూర్తయింది."@te, "प्रतीक्षा अवधि पूरी हो गई है।"@hi ;
+    bocw:ttsPhrase "reason.active_unlocked" .
+bocw:ReasonCode_unlock_wait a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "unlock_wait" ;
+    skos:prefLabel "It opens after the waiting period from your enrollment."@en, "మీ నమోదు తర్వాత వేచి ఉండే సమయం పూర్తయ్యాక ఇది తెరవబడుతుంది."@te, "यह आपके पंजीकरण के बाद प्रतीक्षा अवधि पूरी होने पर खुलेगा।"@hi ;
+    bocw:ttsPhrase "reason.unlock_wait" .
+bocw:ReasonCode_unlock_member a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "unlock_member" ;
+    skos:prefLabel "It opens after enough years of membership."@en, "తగినన్ని సంవత్సరాల సభ్యత్వం తర్వాత ఇది తెరవబడుతుంది."@te, "यह पर्याप्त वर्षों की सदस्यता के बाद खुलेगा।"@hi ;
+    bocw:ttsPhrase "reason.unlock_member" .
+bocw:ReasonCode_unlock_age a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "unlock_age" ;
+    skos:prefLabel "It opens when you reach the required age."@en, "మీరు అవసరమైన వయస్సుకు చేరుకున్నప్పుడు ఇది తెరవబడుతుంది."@te, "यह आवश्यक आयु पूरी होने पर खुलेगा।"@hi ;
+    bocw:ttsPhrase "reason.unlock_age" .
+bocw:ReasonCode_pending_approval a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "pending_approval" ;
+    skos:prefLabel "It opens after the board approves your registration."@en, "బోర్డు మీ నమోదును ఆమోదించిన తర్వాత ఇది తెరవబడుతుంది."@te, "बोर्ड द्वारा आपका पंजीकरण स्वीकृत होने के बाद यह खुलेगा।"@hi ;
+    bocw:ttsPhrase "reason.pending_approval" .
+bocw:ReasonCode_no_registration a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "no_registration" ;
+    skos:prefLabel "Please complete your registration first."@en, "దయచేసి ముందుగా మీ నమోదును పూర్తి చేయండి."@te, "कृपया पहले अपना पंजीकरण पूरा करें।"@hi ;
+    bocw:ttsPhrase "reason.no_registration" .
+bocw:ReasonCode_lapsed a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "lapsed" ;
+    skos:prefLabel "Your registration has lapsed. Please renew it."@en, "మీ నమోదు గడువు ముగిసింది. దయచేసి పునరుద్ధరించండి."@te, "आपका पंजीकरण समाप्त हो गया है। कृपया नवीनीकरण करें।"@hi ;
+    bocw:ttsPhrase "reason.lapsed" .
+bocw:ReasonCode_deceased a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "deceased" ;
+    skos:prefLabel "This benefit does not apply."@en, "ఈ ప్రయోజనం వర్తించదు."@te, "यह लाभ लागू नहीं होता।"@hi ;
+    bocw:ttsPhrase "reason.deceased" .
+bocw:ReasonCode_age_exceeded a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "age_exceeded" ;
+    skos:prefLabel "The age limit has been crossed."@en, "వయో పరిమితి దాటింది."@te, "आयु सीमा पार हो गई है।"@hi ;
+    bocw:ttsPhrase "reason.age_exceeded" .
+bocw:ReasonCode_age_unknown a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "age_unknown" ;
+    skos:prefLabel "Your age is not on record. Please add your date of birth."@en, "మీ వయస్సు నమోదులో లేదు. దయచేసి మీ పుట్టిన తేదీని జోడించండి."@te, "आपकी आयु दर्ज नहीं है। कृपया अपनी जन्म तिथि जोड़ें।"@hi ;
+    bocw:ttsPhrase "reason.age_unknown" .
+bocw:ReasonCode_no_nominee a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "no_nominee" ;
+    skos:prefLabel "Please add a nominee."@en, "దయచేసి నామినీని జోడించండి."@te, "कृपया एक नामांकित व्यक्ति जोड़ें।"@hi ;
+    bocw:ttsPhrase "reason.no_nominee" .
+bocw:ReasonCode_no_dependant a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "no_dependant" ;
+    skos:prefLabel "No family member on record meets the conditions."@en, "నమోదులో ఉన్న కుటుంబ సభ్యులెవరూ షరతులను పాటించడం లేదు."@te, "दर्ज परिवार का कोई सदस्य शर्तें पूरी नहीं करता।"@hi ;
+    bocw:ttsPhrase "reason.no_dependant" .
+bocw:ReasonCode_condition_not_met a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "condition_not_met" ;
+    skos:prefLabel "The conditions for this benefit are not met."@en, "ఈ ప్రయోజనానికి షరతులు నెరవేరలేదు."@te, "इस लाभ की शर्तें पूरी नहीं हैं।"@hi ;
+    bocw:ttsPhrase "reason.condition_not_met" .
+bocw:ReasonCode_no_rule a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "no_rule" ;
+    skos:prefLabel "This benefit is not available yet."@en, "ఈ ప్రయోజనం ఇంకా అందుబాటులో లేదు."@te, "यह लाभ अभी उपलब्ध नहीं है।"@hi ;
+    bocw:ttsPhrase "reason.no_rule" .
+bocw:ReasonCode_claimed a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "claimed" ;
+    skos:prefLabel "The claim limit has been reached."@en, "క్లెయిమ్ పరిమితి చేరుకుంది."@te, "दावे की सीमा पूरी हो गई है।"@hi ;
+    bocw:ttsPhrase "reason.claimed" .
+bocw:ReasonCode_rule_in_force a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "rule_in_force" ;
+    skos:prefLabel "A rule for this benefit is in force."@en, "ఈ ప్రయోజనానికి నియమం అమలులో ఉంది."@te, "इस लाभ का नियम लागू है।"@hi .
+bocw:ReasonCode_registration_approved a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "registration_approved" ;
+    skos:prefLabel "Your registration is approved."@en, "మీ నమోదు ఆమోదించబడింది."@te, "आपका पंजीकरण स्वीकृत है।"@hi .
+bocw:ReasonCode_registration_not_required a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "registration_not_required" ;
+    skos:prefLabel "No registration is needed for this step."@en, "ఈ దశకు నమోదు అవసరం లేదు."@te, "इस चरण के लिए पंजीकरण आवश्यक नहीं है।"@hi .
+bocw:ReasonCode_registration_valid a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "registration_valid" ;
+    skos:prefLabel "Your registration is valid."@en, "మీ నమోదు చెల్లుబాటులో ఉంది."@te, "आपका पंजीकरण मान्य है।"@hi .
+bocw:ReasonCode_subject_found a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "subject_found" ;
+    skos:prefLabel "The person this benefit is for is on record."@en, "ఈ ప్రయోజనం ఎవరి కోసమో వారు నమోదులో ఉన్నారు."@te, "जिसके लिए यह लाभ है वह दर्ज है।"@hi .
+bocw:ReasonCode_condition_met a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "condition_met" ;
+    skos:prefLabel "This condition is met."@en, "ఈ షరతు నెరవేరింది."@te, "यह शर्त पूरी है।"@hi .
+bocw:ReasonCode_age_within_limit a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "age_within_limit" ;
+    skos:prefLabel "The age is within the limit."@en, "వయస్సు పరిమితిలో ఉంది."@te, "आयु सीमा के भीतर है।"@hi .
+bocw:ReasonCode_waiting_complete a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "waiting_complete" ;
+    skos:prefLabel "The waiting period is complete."@en, "వేచి ఉండే సమయం పూర్తయింది."@te, "प्रतीक्षा अवधि पूरी हो गई है।"@hi .
+bocw:ReasonCode_membership_complete a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "membership_complete" ;
+    skos:prefLabel "The membership years are complete."@en, "సభ్యత్వ సంవత్సరాలు పూర్తయ్యాయి."@te, "सदस्यता के वर्ष पूरे हो गए हैं।"@hi .
+bocw:ReasonCode_withheld a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "withheld" ;
+    skos:prefLabel "This check uses sensitive data and is not shown."@en, "ఈ తనిఖీ సున్నితమైన సమాచారాన్ని ఉపయోగిస్తుంది, కాబట్టి చూపబడదు."@te, "यह जाँच संवेदनशील जानकारी पर आधारित है, इसलिए नहीं दिखाई जाती।"@hi .
+bocw:ReasonCode_claims_within_limit a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "claims_within_limit" ;
+    skos:prefLabel "The claim limit is not reached."@en, "క్లెయిమ్ పరిమితి చేరలేదు."@te, "दावे की सीमा पूरी नहीं हुई है।"@hi .
+
+# Steps of an eligibility explanation (GET .../schemes/{code}/explanation)
+bocw:ExplanationStepScheme a skos:ConceptScheme ;
+    skos:prefLabel "Eligibility check"@en, "అర్హత తనిఖీ"@te, "पात्रता जाँच"@hi .
+bocw:ExplanationStep_rule_in_force a skos:Concept ;
+    skos:inScheme bocw:ExplanationStepScheme ;
+    bocw:code "rule_in_force" ;
+    skos:prefLabel "Benefit rule in force"@en, "ప్రయోజన నియమం అమలులో ఉంది"@te, "लाभ का नियम लागू"@hi .
+bocw:ExplanationStep_registration a skos:Concept ;
+    skos:inScheme bocw:ExplanationStepScheme ;
+    bocw:code "registration" ;
+    skos:prefLabel "Board registration"@en, "బోర్డు నమోదు"@te, "बोर्ड पंजीकरण"@hi .
+bocw:ExplanationStep_registration_valid a skos:Concept ;
+    skos:inScheme bocw:ExplanationStepScheme ;
+    bocw:code "registration_valid" ;
+    skos:prefLabel "Registration not lapsed"@en, "నమోదు గడువు ముగియలేదు"@te, "पंजीकरण समाप्त नहीं"@hi .
+bocw:ExplanationStep_condition a skos:Concept ;
+    skos:inScheme bocw:ExplanationStepScheme ;
+    bocw:code "condition" ;
+    skos:prefLabel "Rule conditions"@en, "నియమ షరతులు"@te, "नियम की शर्तें"@hi .
+bocw:ExplanationStep_subject a skos:Concept ;
+    skos:inScheme bocw:ExplanationStepScheme ;
+    bocw:code "subject" ;
+    skos:prefLabel "Who the benefit is for"@en, "ప్రయోజనం ఎవరికి"@te, "लाभ किसके लिए"@hi .
+bocw:ExplanationStep_condition_gender a skos:Concept ;
+    skos:inScheme bocw:ExplanationStepScheme ;
+    bocw:code "condition_gender" ;
+    skos:prefLabel "Gender condition"@en, "లింగ షరతు"@te, "लिंग की शर्त"@hi .
+bocw:ExplanationStep_condition_relation a skos:Concept ;
+    skos:inScheme bocw:ExplanationStepScheme ;
+    bocw:code "condition_relation" ;
+    skos:prefLabel "Relation condition"@en, "సంబంధ షరతు"@te, "संबंध की शर्त"@hi .
+bocw:ExplanationStep_condition_is_student a skos:Concept ;
+    skos:inScheme bocw:ExplanationStepScheme ;
+    bocw:code "condition_is_student" ;
+    skos:prefLabel "Student condition"@en, "విద్యార్థి షరతు"@te, "छात्र की शर्त"@hi .
+bocw:ExplanationStep_condition_school_class a skos:Concept ;
+    skos:inScheme bocw:ExplanationStepScheme ;
+    bocw:code "condition_school_class" ;
+    skos:prefLabel "School class condition"@en, "తరగతి షరతు"@te, "कक्षा की शर्त"@hi .
+bocw:ExplanationStep_condition_disability a skos:Concept ;
+    skos:inScheme bocw:ExplanationStepScheme ;
+    bocw:code "condition_disability" ;
+    skos:prefLabel "Disability condition"@en, "వైకల్య షరతు"@te, "विकलांगता की शर्त"@hi .
+bocw:ExplanationStep_age_limit a skos:Concept ;
+    skos:inScheme bocw:ExplanationStepScheme ;
+    bocw:code "age_limit" ;
+    skos:prefLabel "Age limit"@en, "వయో పరిమితి"@te, "आयु सीमा"@hi .
+bocw:ExplanationStep_waiting_period a skos:Concept ;
+    skos:inScheme bocw:ExplanationStepScheme ;
+    bocw:code "waiting_period" ;
+    skos:prefLabel "Waiting period"@en, "వేచి ఉండే సమయం"@te, "प्रतीक्षा अवधि"@hi .
+bocw:ExplanationStep_membership_years a skos:Concept ;
+    skos:inScheme bocw:ExplanationStepScheme ;
+    bocw:code "membership_years" ;
+    skos:prefLabel "Years of membership"@en, "సభ్యత్వ సంవత్సరాలు"@te, "सदस्यता के वर्ष"@hi .
+bocw:ExplanationStep_claim_limit a skos:Concept ;
+    skos:inScheme bocw:ExplanationStepScheme ;
+    bocw:code "claim_limit" ;
+    skos:prefLabel "Claim limit"@en, "క్లెయిమ్ పరిమితి"@te, "दावे की सीमा"@hi .
+bocw:ExplanationStep_outcome a skos:Concept ;
+    skos:inScheme bocw:ExplanationStepScheme ;
+    bocw:code "outcome" ;
+    skos:prefLabel "Result"@en, "ఫలితం"@te, "परिणाम"@hi .
+
+# Keys of the de-identified graph view analytics.graph_edges_agg
+bocw:GraphKeyKindScheme a skos:ConceptScheme ;
+    skos:prefLabel "Graph aggregate key kind"@en, "గ్రాఫ్ కీ రకం"@te, "ग्राफ़ कुंजी प्रकार"@hi ;
+    bocw:boundTo "graph_edges_agg.src_kind", "graph_edges_agg.dst_kind" .
+bocw:GraphKeyKind_district a skos:Concept ;
+    skos:inScheme bocw:GraphKeyKindScheme ;
+    bocw:code "district" ;
+    skos:prefLabel "District"@en, "జిల్లా"@te, "ज़िला"@hi .
+bocw:GraphKeyKind_trade a skos:Concept ;
+    skos:inScheme bocw:GraphKeyKindScheme ;
+    bocw:code "trade" ;
+    skos:prefLabel "Trade"@en, "వృత్తి"@te, "व्यवसाय"@hi .
+bocw:GraphKeyKind_scheme a skos:Concept ;
+    skos:inScheme bocw:GraphKeyKindScheme ;
+    bocw:code "scheme" ;
+    skos:prefLabel "Scheme"@en, "పథకం"@te, "योजना"@hi .
+bocw:GraphKeyKind_tech_code a skos:Concept ;
+    skos:inScheme bocw:GraphKeyKindScheme ;
+    bocw:code "tech_code" ;
+    skos:prefLabel "Field tech code"@en, "ఫీల్డ్ టెక్ కోడ్"@te, "फील्ड तकनीशियन कोड"@hi .
+
+bocw:GraphPredicateScheme a skos:ConceptScheme ;
+    skos:prefLabel "Graph aggregate predicate"@en, "గ్రాఫ్ సంబంధం"@te, "ग्राफ़ संबंध"@hi ;
+    bocw:boundTo "graph_edges_agg.predicate" .
+bocw:GraphPredicate_has_workers_in a skos:Concept ;
+    skos:inScheme bocw:GraphPredicateScheme ;
+    bocw:code "has_workers_in" ;
+    skos:prefLabel "District has workers in trade"@en, "జిల్లాలో ఈ వృత్తి కార్మికులు"@te, "ज़िले में इस व्यवसाय के श्रमिक"@hi .
+bocw:GraphPredicate_eligible_in a skos:Concept ;
+    skos:inScheme bocw:GraphPredicateScheme ;
+    bocw:code "eligible_in" ;
+    skos:prefLabel "Scheme is available to workers in district"@en, "జిల్లాలో పథకం అందుబాటులో ఉన్న కార్మికులు"@te, "ज़िले में योजना के पात्र श्रमिक"@hi .
+bocw:GraphPredicate_claimed_in a skos:Concept ;
+    skos:inScheme bocw:GraphPredicateScheme ;
+    bocw:code "claimed_in" ;
+    skos:prefLabel "Scheme claimed in district"@en, "జిల్లాలో పథకం క్లెయిమ్‌లు"@te, "ज़िले में योजना के दावे"@hi .
+bocw:GraphPredicate_captured_in a skos:Concept ;
+    skos:inScheme bocw:GraphPredicateScheme ;
+    bocw:code "captured_in" ;
+    skos:prefLabel "Field tech captured workers in district"@en, "జిల్లాలో టెక్ సేకరణలు"@te, "ज़िले में तकनीशियन के संग्रह"@hi .
+

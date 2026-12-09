@@ -215,3 +215,16 @@ Consolidated list of everything that stands between this build and a real deploy
 - [ ] Intent matching is a keyword table; measure it on real (anonymised, consented) questions and replace it with a classifier if needed; add admin voice input (`asr_query` with admin scope) for `/v1/admin/ask` later
 - [ ] Rate limits are counted in Postgres per request; add alerts on tts / asr_query job depth and on `voice_rate_limited` rates; Bhashini cost monitoring
 - [ ] The endpoint guard stays lexical for TTS too: pin ml-worker egress at the network layer
+
+## Ontology and semantic graph (APPS_PLAN §6.6)
+- [ ] te/hi labels and synonyms in `docs/ontology/bocw.ttl` are PLACEHOLDER translations: native-speaker review (with the voice phrases), then bump the version IRI
+- [ ] Replace the example namespace `https://ontology.bocw.example/bocw#` with an NGO-owned, dereferenceable IRI; publish the TTL (and an HTML rendering) for partners
+- [ ] SHACL shapes mirroring the shared-model validation rules (optional in the plan): add them and validate graph exports in CI
+- [ ] DPDP review of the privacy classes (e.g. gender, trade, origin district as `pseudonymous`; disability as `pii`) and of the graph allow-list
+- [ ] The graph is rebuilt per worker with ~15 statements per change: batch the projection (one SQL per entity type) before the 1M-worker load; add an alert on projection lag (`graph.projection_cursor` vs the newest `change_log` row)
+- [ ] Changes that are not in `change_log` reach the graph only with the worker's next change: eligibility recomputes (eligibility edges), capture bundles linked later, scheme / site / tech / device / shift edits. Add change_log triggers (with sync ignoring the new entities) or a nightly full rebuild
+- [ ] Reference nodes (sites, devices, techs, shifts) are never deleted; a periodic sweep should drop those no edge points at and refresh renamed/retired ones
+- [ ] The neighbourhood walk can fan out from hub nodes (a region or scheme at depth 2); add per-kind expansion limits and rate limits per admin
+- [ ] Erasure deletes graph rows inside the erase transaction, but backups / replicas still hold them until rotated (same as the other tables)
+- [ ] The NL->SQL generator that grounds on `concepts[]` is still unbuilt; when it is, test it against synonym-heavy questions in te/hi and keep treating catalog text as data
+- [ ] Explanations evaluate the engine live per request (a few queries + decryption of dates of birth); cache per worker/version if the app polls it

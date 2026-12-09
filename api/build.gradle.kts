@@ -39,6 +39,7 @@ dependencies {
     implementation(libs.logstash.logback.encoder)
     implementation(libs.aws.sdk.s3)
     implementation(libs.jsqlparser) // analytics: AST validation of /v1/admin/ask SQL
+    implementation(libs.rdf4j.rio.turtle) // ontology: parses docs/ontology/bocw.ttl (OWL 2 + SKOS)
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.security:spring-security-test")
@@ -52,6 +53,8 @@ dependencies {
 // The api reads the OCR form template (script hints per field) from the same file the ml-worker uses: single source of truth.
 tasks.processResources {
     from(rootProject.layout.projectDirectory.dir("ml-worker/templates")) { into("capture/templates") }
+    // ... and the ontology from docs/ontology (OntologyLoader reads ontology/bocw.ttl)
+    from(rootProject.layout.projectDirectory.dir("docs/ontology")) { into("ontology"); include("*.ttl") }
 }
 
 // The seed and fixtures tools have their own main() in this module, so name the application class explicitly.

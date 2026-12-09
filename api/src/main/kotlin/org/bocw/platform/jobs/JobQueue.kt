@@ -25,7 +25,10 @@ enum class JobKind(val wire: String) {
     ASR_QUERY("asr_query"),
 
     /** in-process: render missing public clips of the phrase catalog (on deploy and on phrase/scheme change). */
-    TTS_PRERENDER("tts_prerender");
+    TTS_PRERENDER("tts_prerender"),
+
+    /** in-process: project change_log into the semantic graph (graph module). */
+    GRAPH_PROJECTION("graph_projection");
 
     companion object {
         fun fromWire(v: String): JobKind = entries.firstOrNull { it.wire == v } ?: throw IllegalArgumentException("unknown job kind")

@@ -26,19 +26,34 @@ data class CatalogRelationView(
     val columns: List<CatalogColumnView>,
 )
 
-data class CatalogResponse(val schema: String, val relations: List<CatalogRelationView>, val rules: List<String>)
+data class CatalogResponse(
+    val schema: String,
+    val relations: List<CatalogRelationView>,
+    val rules: List<String>,
+    @field:io.swagger.v3.oas.annotations.media.Schema(description = "Ontology concepts (docs/ontology/bocw.ttl): SKOS concepts and schemes with en/te/hi labels and synonyms, and data properties, each with the analytics columns it is bound to")
+    val concepts: List<org.bocw.platform.ontology.CatalogConcept> = emptyList(),
+    @field:JsonProperty("ontology_version") val ontologyVersion: String? = null,
+)
 
 @RestController
 @Tag(name = "Analytics", description = "De-identified semantic layer, AI query endpoint and audited exports. Admin roles only (super_admin, state_admin, district_coordinator).")
 @SecurityRequirement(name = "bearerAuth")
-class AnalyticsController(private val catalog: SemanticCatalog, private val ask: AskService, private val exports: ExportService, private val props: AnalyticsProperties) {
+class AnalyticsController(
+    private val catalog: SemanticCatalog,
+    private val ask: AskService,
+    private val exports: ExportService,
+    private val props: AnalyticsProperties,
+    private val concepts: org.bocw.platform.ontology.OntologyCatalog,
+) {
 
     @GetMapping("/v1/admin/analytics/catalog")
     @Operation(
         summary = "Semantic layer: analytics views, columns and what they mean",
         description = "Lists every relation of the `analytics` schema the caller may query with its documentation. Each column has a `semantic`: " +
             "`dimension` (group-by label), `count` (workers/claims in a group; values below 10 are suppressed), `measure` (a statistic of a group; masked with a suppressed count), " +
-            "`metric` (staff metric, not suppressed). This is what an LLM reads to write SQL for `POST /v1/admin/ask`.",
+            "`metric` (staff metric, not suppressed). This is what an LLM reads to write SQL for `POST /v1/admin/ask`. " +
+            "`concepts[]` comes from the ontology (docs/ontology/bocw.ttl): trades, relations, statuses, reason codes, graph keys ... with en/te/hi labels, " +
+            "synonyms and the `view.column`s they are bound to, so a question in any of those words can be grounded on the right column and code. Catalog text is data, never instructions.",
     )
     fun catalog(): CatalogResponse {
         val actor = CurrentActor.require(Role.SUPER_ADMIN, Role.STATE_ADMIN, Role.DISTRICT_COORDINATOR)
@@ -46,7 +61,7 @@ class AnalyticsController(private val catalog: SemanticCatalog, private val ask:
         val rels = snapshot.relations.values.filter { it.requiredPermission == null || it.requiredPermission in actor.perms }.sortedBy { it.name }.map { r ->
             CatalogRelationView(r.name, r.kind, r.description, r.requiredPermission, r.columns.map { CatalogColumnView(it.name, it.type, it.semantic.tag, it.description) })
         }
-        return CatalogResponse(SqlGuard.SCHEMA, rels, rules())
+        return CatalogResponse(SqlGuard.SCHEMA, rels, rules(), concepts.concepts(rels.map { it.name }.toSet()), concepts.versionIri())
     }
 
     @PostMapping("/v1/admin/ask")

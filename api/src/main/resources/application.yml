@@ -86,5 +86,10 @@ bocw:
     queries-per-worker-per-day: 20
     tts-misses-per-day: 200
     prerender-on-startup: ${VOICE_PRERENDER_ON_STARTUP:true}
+  graph:
+    projection-interval-ms: ${GRAPH_PROJECTION_INTERVAL_MS:30000}   # queues a graph_projection job (deduplicated) that drains change_log
+    batch-size: 500
+    max-batches-per-job: 20
+    neighbourhood-max-edges: 500
   capture:
     confidence-threshold: ${CAPTURE_CONFIDENCE_THRESHOLD:0.85}
