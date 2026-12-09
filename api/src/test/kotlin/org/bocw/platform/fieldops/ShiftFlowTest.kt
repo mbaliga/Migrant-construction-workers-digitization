@@ -312,12 +312,13 @@ class ShiftFlowTest : FieldopsTestBase() {
         val tok = techToken(fx.techId, fx.deviceId, fx.region)
         assertEquals(400, send("/v1/shifts/check-in", "{not json", tok).response.status)
         assertEquals("malformed_json", code(send("/v1/shifts/check-in", "{\"payload\":{},\"payload\":{}}", tok)))
-        val missing = send("/v1/shifts/check-in", "{\"payload\":{\"lat\":91},\"signature\":\"AAAA\"}", tok)
+        val missing = send("/v1/shifts/check-in", "{\"payload\":{\"lat\":91.7531864297},\"signature\":\"AAAA\"}", tok)
         assertEquals(422, missing.response.status)
         assertEquals("validation_failed", code(missing))
         val fields = json(missing)["errors"].map { it["field"].asText() }
         assertTrue("payload.lat" in fields && "payload.tech_id" in fields && "payload.nonce" in fields, fields.toString())
-        assertFalse(missing.response.contentAsString.contains("91"), "must not echo values")
+        // A long, distinctive sentinel: a bare "91" also matches random request ids.
+        assertFalse(missing.response.contentAsString.contains("7531864297"), "must not echo values")
         val p = payload(fx, at(fx)).also { it["surprise"] = 1 }
         assertEquals(422, checkIn(fx, p).response.status)
         val noZ = payload(fx, at(fx)).also { it["device_timestamp"] = "2026-01-05T10:00:00+05:30" }
