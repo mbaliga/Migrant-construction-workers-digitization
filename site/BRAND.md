@@ -1,7 +1,7 @@
 # How Ankita looks and speaks
 
-A proposal, until the NGO agrees to it. If the NGO has a logo of its own, it comes first and this follows it.
-The apps should use the same colours, type and pictures once this is agreed.
+The look was approved on 22 December 2026, with the people redrawn as block prints. If the NGO has a logo of its own, it comes first
+and this follows it. The apps should use the same colours, type and pictures.
 
 ## The mark
 
@@ -31,8 +31,12 @@ Digits are always 0 to 9, because that is how fees and phone numbers are printed
 
 ## Pictures
 
-- Flat colour, no outlines, no faces. Women and men, different skin tones, working clothes as they are worn.
-- One picture for one meaning, used the same way everywhere. The list is in `src/art.mjs`.
+- **People are block prints:** dark carved edges, short cut lines for shade, the light from one side. They have faces, working hands and
+  working clothes, they look at each other or at the work, and they are shown from the waist up so that the face can be read on a small phone.
+- **Things are flat colour,** with no outline, so that people always come first.
+- Women and men, young and old, different skin tones. A bindi, a towel on the shoulder, a braid, bangles: as people wear them at work.
+- Nobody is shown begging, helpless or cheering. Injury and age are drawn plainly, with the same care as everyone else.
+- One picture for one meaning, used the same way everywhere. Things are in `src/art.mjs`, people in `art/people.mjs`.
 - Every step, paper and choice has a picture, so that someone who cannot read can still find the way.
 - Steps climb: each one stands on a marigold tread, and on a wide screen each tread is higher than the last.
 - No photographs of workers unless the NGO took them and the people in them agreed.

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { site } from './src/pages.mjs';
-import { mark, icon, scene, speaker, stopper } from './src/art.mjs';
+import { mark, icon, scene, speaker, stopper, pictures } from './src/art.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (p) => readFileSync(join(here, p), 'utf8');
@@ -32,6 +32,9 @@ for (const f of readdirSync(join(here, 'src/assets/fonts')).filter((x) => x.ends
   const data = readFileSync(join(here, 'src/assets/fonts', f)); fonts[f] = { data, path: `/assets/${f.slice(0, -6)}-${hash(data)}.woff2` };
   css = css.replaceAll(`"/fonts/${f}"`, `"${fonts[f].path}"`); out(fonts[f].path, data);
 }
+// People are files of their own. Pages name them /pictures/<name>.svg, and they are served under a name that changes with the drawing.
+const drawn = Object.fromEntries(Object.entries(pictures).map(([n, [w, h, d]]) => { const f = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">${d}</svg>`, path = `/assets/${n}-${hash(f)}.svg`; out(path, f); return [n, path]; }));
+const place = (html) => html.replace(/\/pictures\/([a-z]+)\.svg/g, (m, n) => drawn[n]);
 const cssPath = `/assets/site-${hash(css)}.css`, jsPath = `/assets/site-${hash(js)}.js`;
 
 // Recordings, for languages that phones cannot speak: src/audio/<language>/<page>.mp3
@@ -57,7 +60,8 @@ const foot = (l) => { const t = text[l]; return `<footer><div class="wrap">
 <ul>${[['about', 'm_about'], ['privacy', 'm_privacy'], ['help', 'm_help'], ['sign-in', 'm_signin']].map(([p, k]) => `<li><a href="/${l}/${p}">${esc(t[k])}</a></li>`).join('')}</ul>
 </div></footer>`; };
 
-const doc = ({ l, title, about, path, page, noindex, jump, body, font, sound = '' }) => `<!doctype html>
+const doc = (o) => place(page_(o));
+const page_ = ({ l, title, about, path, page, noindex, jump, body, font, sound = '' }) => `<!doctype html>
 <html ${attrs(l)}${sound}${jump === undefined ? '' : ` data-jump="${jump}"`}>
 <head>
 <meta charset="utf-8">
@@ -114,7 +118,8 @@ out('_headers', `/*
 `);
 
 // One-file preview: every page in every language behind #names, for a private review link.
-const local = (h) => h.replace(/href="\/([a-z]{2,3})\/([a-z-]*)"/g, (m, l, p) => `href="#${l}-${p || 'home'}"`).replace(/ id="[^"]*"/g, '').replace(/href="#main"/g, 'href="#"');
+const local = (h) => h.replace(/<img class="([^"]*)" src="\/pictures\/([a-z]+)\.svg"[^>]*>/g, (m, cls, n) => `<svg class="${cls}" viewBox="0 0 ${pictures[n][0]} ${pictures[n][1]}" aria-hidden="true"><use href="#picture-${n}"/></svg>`)
+  .replace(/href="\/([a-z]{2,3})\/([a-z-]*)"/g, (m, l, p) => `href="#${l}-${p || 'home'}"`).replace(/ id="[^"]*"/g, '').replace(/href="#main"/g, 'href="#"');
 const inline = Object.entries(fonts).reduce((s, [, f]) => s.replaceAll(`"${f.path}"`, `"data:font/woff2;base64,${f.data.toString('base64')}"`), css);
 const preview = `<!DOCTYPE html>
 <html lang="en">
@@ -128,6 +133,7 @@ const preview = `<!DOCTYPE html>
 <script>${js}</script>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${Object.entries(pictures).map(([n, p]) => `<g id="picture-${n}">${p[2]}</g>`).join('')}</defs></svg>
 <div data-lang="start" lang="en" data-voices="en-in en"><div data-page="start">${local(picker())}</div></div>
 ${codes.map((l) => `<div data-lang="${l}" ${attrs(l)} hidden>
 ${local(head(l, ''))}

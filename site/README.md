@@ -15,7 +15,8 @@ Node 20 or newer, no packages to install. The look is written down in [BRAND.md]
 | `src/text/NOTES.md` | Rules for translators, and what each welfare word means |
 | `src/languages.json` | The languages, their voices, and whether a native speaker has checked them |
 | `src/pages.mjs` | Which line and which picture goes where |
-| `src/art.mjs` | The mark, the pictures and the building-site drawing |
+| `src/art.mjs` | The mark, the pictures of things and the building-site drawing |
+| `art/` | The people. `cd site/art && npm install && npm run build` redraws them into `src/people.json`; the site build itself needs no packages. |
 | `src/site.css`, `src/site.js` | The look; remembering the language, and the Listen button |
 | `site.config.json` | NGO name, contacts, complaint officer, privacy approval and which sign-in doors are open. Empty values show an honest "soon" line, and the build lists them. |
 | `wrangler.jsonc` | Cloudflare Workers static assets |
@@ -54,6 +55,18 @@ the button appears by itself. A recording is used ahead of the phone's voice in 
 
 Set `open: true` and a `url` for that door in `site.config.json`, then build. Until then the page says "Not open yet".
 Never add a form here that collects a phone number, Aadhaar or any other detail: sign-in belongs to the apps and the API.
+
+## Putting it live
+
+Nothing here deploys by itself. The domain's nameservers have to point to Cloudflare first. Then, in the Cloudflare dashboard:
+
+1. Workers & Pages, Create application, GitHub, and pick this repository.
+2. Project name `ankita-support`, production branch as agreed, root directory `site`.
+3. Build command `node build.mjs`, deploy command `npx wrangler deploy`.
+
+The deploy attaches ankita.support and www.ankita.support by itself, from `wrangler.jsonc`. After that, every push to the production
+branch updates the site. In the domain's settings, turn on Always Use HTTPS, and turn off Email Address Obfuscation so that
+Cloudflare adds no script of its own to the pages.
 
 ## Still to do
 

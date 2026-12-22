@@ -71,7 +71,7 @@ header { position: relative }
 .hero { background: var(--marigold); position: relative; overflow: hidden }
 .hero .words { padding: 34px 0 6px } .hero .lede { font-weight: 500 }
 .ready { font-weight: 700; margin-top: .9em; padding-inline-start: 16px; border-inline-start: 6px solid var(--deep) }
-.scene { display: block; width: 100%; aspect-ratio: 720 / 442 }
+.scene { display: block; width: 100%; height: auto }
 .top { background: var(--mist) } .top .wrap { display: flex; flex-direction: column; gap: 14px; padding-top: 26px; padding-bottom: 30px } .top .pic { width: 104px; height: 104px }
 .top.gold, .gold { background: var(--marigold) } .top.brick { background: var(--brick); color: #fff } .top:is(.brick, .gold) > .wrap > .pic { background: #fff; border-radius: 50%; padding: 14px; width: 116px; height: 116px }
 .call { display: inline-flex; align-items: center; gap: 14px; margin-top: 20px; background: #fff; color: var(--brick); font-weight: 700; font-size: 1.75rem; line-height: 1.3; padding: 12px 26px 12px 18px; border-radius: 8px; text-decoration: none; min-height: 84px }
@@ -146,7 +146,7 @@ footer { background: var(--deep); color: #fff; padding: 38px 0 110px } footer .b
   body, [data-lang] { font-size: 1.25rem } [lang="ur"] { font-size: 1.1875rem } section { padding: 68px 0 }
   .menu { display: flex; font-size: 1.125rem } .bar { gap: 28px } .brand { font-size: 2.125rem } .bar { min-height: 92px }
   .names { padding-inline: max(20px, calc(50% - 560px)) }
-  .hero { --w: min(56vw, 760px); display: grid; align-items: center; min-height: 540px } .hero > .wrap { width: 100%; position: relative; z-index: 1 } .hero .words { max-width: 460px; padding: 56px 0 96px } .hero .stage { position: absolute; bottom: 0; width: var(--w); inset-inline-end: max(0px, 50vw - 640px) }
+  .hero { --w: min(56vw, 760px); display: grid; align-items: center; min-height: 540px } .hero > .wrap { width: 100%; position: relative; z-index: 1 } .hero .words { max-width: min(460px, 40vw); padding: 56px 0 96px } .hero .stage { position: absolute; bottom: 0; width: var(--w); inset-inline-end: max(0px, 50vw - 640px) }
   .hero::after { content: ""; position: absolute; inset-inline: 0; bottom: 0; height: calc(var(--w) * .0556); background: var(--deep); z-index: 0 } .hero .stage { z-index: 1 }
   .need { grid-template-columns: repeat(5, 1fr); gap: 16px } .need a { min-height: 214px; font-size: 1.25rem } .need .pic, .need .n-accident .pic { width: 104px; height: 104px } .need .n-accident { grid-column: auto; flex-direction: column; justify-content: center; text-align: center; padding: 18px 10px 16px; gap: 12px } .need:has(> :nth-child(4):last-child) { grid-template-columns: repeat(4, 1fr) }
   .grid.six { grid-template-columns: repeat(6, 1fr) } .rows.three { grid-template-columns: repeat(3, 1fr); gap: 40px } .rows.pair { grid-template-columns: repeat(2, 1fr); gap: 40px 56px } .rows.pair .pic { width: 104px; height: 104px }
