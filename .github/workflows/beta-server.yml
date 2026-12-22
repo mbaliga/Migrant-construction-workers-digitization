@@ -1,4 +1,4 @@
-# Builds the beta server exactly as deploy/bootstrap.sh runs it, checks it from the outside, then publishes the images it tested.
+# Builds the beta server exactly as deploy/bootstrap.sh runs it, checks it from the outside.
 name: Beta server
 on:
   push:
@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: beta-server-${{ github.ref }}
@@ -20,8 +19,6 @@ jobs:
     env:
       API_DOMAIN: api.ankita.test
       TLS_LINE: tls internal
-      ANKITA_BUILD: "1"
-      ANKITA_TAG: ${{ github.sha }}
       SEED_WORKERS: "400"
     steps:
       - uses: actions/checkout@v4
@@ -43,15 +40,3 @@ jobs:
       - name: Logs
         if: failure()
         run: docker compose --env-file "$ANKITA_STATE/beta.env" -f deploy/compose.yml logs --tail 150 || true
-      - name: Publish the tested images
-        if: github.event_name == 'push'
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for i in ankita-api ankita-ml-worker; do docker push --quiet "ghcr.io/mbaliga/$i:$ANKITA_TAG"; done
-          docker logout ghcr.io
-          for i in ankita-api ankita-ml-worker; do
-            docker manifest inspect "ghcr.io/mbaliga/$i:$ANKITA_TAG" >/dev/null 2>&1 && echo "$i: public, servers can pull it" \
-              || echo "::notice::$i is private on GitHub Packages, so a new server builds it itself (slower, works the same)"
-          done

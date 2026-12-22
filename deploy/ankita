@@ -18,8 +18,7 @@ die() { printf 'ankita: %s\n' "$*" >&2; exit 1; }
 
 dc() {
   [ -f "$ENV_FILE" ] || die "not set up yet: run 'ankita up'"
-  ANKITA_TAG="${ANKITA_TAG:-$(git -C "$HERE" rev-parse HEAD 2>/dev/null || echo local)}" \
-    docker compose --env-file "$ENV_FILE" -f "$HERE/compose.yml" "$@"
+  docker compose --env-file "$ENV_FILE" -f "$HERE/compose.yml" "$@"
 }
 psql_q() { dc exec -T postgres psql -U bocw -d bocw -tAc "$1"; }
 get() { sed -n "s/^$1=//p" "$ENV_FILE"; }
@@ -68,12 +67,8 @@ make_env() {
 }
 
 images() {
-  if [ "${ANKITA_BUILD:-0}" != 1 ] && dc pull --quiet api ml-worker 2>/dev/null; then
-    say "Using the ready-made images."
-  else
-    say "Building the server on this machine. This is the slow step, and it only runs when the code changes."
-    dc build api ml-worker
-  fi
+  say "Building the server on this machine. Slow the first time and when the code changed, quick otherwise."
+  dc build api ml-worker
 }
 
 seeded() {

@@ -6,7 +6,6 @@ cd "$(dirname "$0")/.."
 A=deploy/ankita
 ENV_FILE="${ANKITA_STATE:?}/beta.env"
 get() { sed -n "s/^$1=//p" "$ENV_FILE"; }
-export ANKITA_TAG="${ANKITA_TAG:-$(git rev-parse HEAD)}"
 dc() { docker compose --env-file "$ENV_FILE" -f deploy/compose.yml "$@"; }
 URL="https://$(get API_DOMAIN)"
 T="$(mktemp -d)"

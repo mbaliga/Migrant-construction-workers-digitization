@@ -72,7 +72,7 @@ services:
     restart: "no"
 
   api:
-    image: ghcr.io/mbaliga/ankita-api:${ANKITA_TAG:-local}
+    image: ankita-api:local
     build: { context: .., dockerfile: api/Dockerfile }
     restart: unless-stopped
     depends_on:
@@ -107,7 +107,7 @@ services:
     logging: *logs
 
   ml-worker:
-    image: ghcr.io/mbaliga/ankita-ml-worker:${ANKITA_TAG:-local}
+    image: ankita-ml-worker:local
     build: { context: ../ml-worker }
     restart: unless-stopped
     depends_on: [api]
