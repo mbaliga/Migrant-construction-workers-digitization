@@ -85,7 +85,7 @@ ok "upload verified: $(jq -c '[.files[]? | .status] // .' "$TMP/body" 2>/dev/nul
 
 step "ml-worker: process the OCR job and read the extracted fields"
 curl -sS -m 30 -X POST "$ML_WORKER_URL/v1/process-once" -H "X-Service-Token: $ML_SERVICE_TOKEN" -o "$TMP/pw.out" -w '   process-once: HTTP %{http_code} ' || echo "   (ml-worker not reachable at $ML_WORKER_URL; relying on its poller)"
-cat "$TMP/pw.out" 2>/dev/null; echo
+cat "$TMP/pw.out" 2>/dev/null || true; echo   # no file when the ml-worker is not reachable from here: its poller does the work
 for i in $(seq 1 30); do
   http GET "$API_URL/v1/bundles/$BID" -H "authorization: Bearer $TTOKEN"
   OCR=$(jq '[.fields[]? | select(.source == "ocr")] | length' "$TMP/body" 2>/dev/null || echo 0)
