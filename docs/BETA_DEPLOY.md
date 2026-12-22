@@ -1,0 +1,103 @@
+# Beta server and beta apps
+
+One small server in India runs everything: `https://api.ankita.support`, **sample data only**. This page covers setting it up, the beta apps,
+Google Play internal testing, and what has to be true before a real worker's details go in.
+
+## 1. Server
+
+What it needs: Ubuntu 24.04, 4 GB memory, 2 virtual CPUs, about 20 GB of disk, x86 (the Postgres/PostGIS image has no Arm build), ports 80 and
+443 open. In CI the whole stack is measured on every change ("Memory in use" step of the *Beta server* workflow).
+
+On AWS Lightsail (the account holder does steps 1 to 5):
+
+1. **Create instance**, region **Mumbai**, **Linux/Unix**, **OS Only**, **Ubuntu 24.04**.
+2. **Add launch script** and paste:
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/mbaliga/Migrant-construction-workers-digitization/claude/ankita-beta-deploy/deploy/bootstrap.sh | ANKITA_REF=claude/ankita-beta-deploy bash
+   ```
+   Once this branch is merged, use `HEAD` in place of the branch name in the address and drop `ANKITA_REF=...`.
+3. Pick the 4 GB plan and create it.
+4. **Networking** tab: attach a static IP, then add a firewall rule: Custom, TCP, port 443. Port 80 must be open too.
+5. **Connect using SSH** in the browser. `sudo tail -f /var/log/cloud-init-output.log` shows the setup finishing with "ankita beta server ready".
+   Then run `sudo ankita secrets` and `sudo ankita testers`, and save both in a password manager. Never paste the first one anywhere else.
+6. In Cloudflare DNS add an **A** record, name `api`, value the static IP, **DNS only** (grey cloud). The certificate then appears by itself.
+
+Any other provider works the same way: the script only needs a fresh Ubuntu 24.04 machine and root.
+
+| Command (with `sudo`) | What it does |
+|---|---|
+| `ankita status`, `ankita logs api` | what is running, recent logs |
+| `ankita testers` | how testers sign in |
+| `ankita secrets` | every generated secret |
+| `ankita backup`, `ankita restore FILE` | also runs nightly at 02:30 IST, keeps 7 |
+| `ankita update` | backs up, fetches the current code, restarts |
+| `ankita reseed --yes` | wipes what testers typed and reloads the sample people |
+
+Backups stay on the same server, so also turn on the provider's automatic snapshots. A backup is useless without the two `BOCW_` keys from
+`ankita secrets`.
+
+What is exposed: only Caddy listens on the internet, and it passes on `/v1/*`, `/actuator/health` and signed file links. `/internal/*` (ml-worker
+jobs), `/docs`, the rest of `/actuator`, Postgres and the file store are not reachable. The `beta` profile refuses to start with any secret published
+in this repository, exactly like `prod`; unlike `prod` it allows the mock SMS sender, one shared tester code and the office password login.
+
+MinIO is not used: the project is archived and its Docker Hub images were removed (so `docker compose up` in the repository root, which still names
+them, no longer works on a clean machine). The beta uses [Versity S3 Gateway](https://github.com/versity/versitygw) on local disk.
+
+## 2. How testers sign in
+
+No SMS is sent. `sudo ankita testers` prints the values for this server.
+
+- **Worker app:** a sample phone number, 6000000000 to 6000000019, then the shared 6-digit tester code (or the sample PIN).
+- **Field app, office staff:** the sample office address and its password.
+- **Field app, field techs:** office staff adds the tech, chooses *In person*, and reads out the one-time code. The tech picks *Join* on their phone.
+
+Both apps show "Beta: sample data only" above every screen.
+
+## 3. Beta apps
+
+The *Android beta* workflow builds both apps against `https://api.ankita.support` on every change to `apps/`:
+
+- `ankita-beta-apks`: install directly on a phone, no Play account needed. App ids end in `.beta`, so they sit beside the Play versions. They are
+  signed with a throwaway key, so uninstall the old one before installing a newer one.
+- `ankita-play-bundles`: for Google Play. Unsigned until the upload key below exists.
+
+## 4. Google Play internal testing
+
+These need the account holder; none of them can be automated.
+
+1. **Choose the developer account first.** The first upload ties `support.ankita.worker` and `support.ankita.field` to that account. An organisation
+   account in the NGO's name is the long-term home ([PLAY_RELEASE.md](PLAY_RELEASE.md) §1). Starting in another account means transferring the apps later.
+2. **Make the upload key** on your own computer, or in Termux (`pkg install openjdk-17`), and keep the file and password in a password manager:
+   ```sh
+   keytool -genkeypair -v -keystore upload.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000
+   base64 -w0 upload.jks
+   ```
+3. **Add four repository secrets** (GitHub → Settings → Secrets and variables → Actions): `ANDROID_KEYSTORE_BASE64` (the long line printed above),
+   `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` (`upload`), `ANDROID_KEY_PASSWORD`.
+4. Re-run *Android beta*. Download `ankita-play-bundles`: it now holds `ankita-worker-play.aab` and `ankita-field-play.aab`.
+5. In Play Console, **Create app** twice: "Ankita" and "Ankita Field", App, Free. Creating an app includes declarations that are yours to accept.
+6. In each app: **Test and release → Testing → Internal testing → Create new release**, accept Play App Signing, upload that app's bundle, then
+   **Next** and **Save and publish**.
+7. **Testers** tab: create an email list (up to 100 people per app), save, copy the opt-in link and send it to them.
+
+Internal testing can start before the store listing is finished. Every wider track needs the privacy page live, the data safety form and the
+rest of [PLAY_RELEASE.md](PLAY_RELEASE.md). Internal-track builds carry the beta sign-in; the release workflow never puts it on another track.
+
+## 5. Before any real worker's details go in
+
+The beta must not hold them. This is a decision for the NGO, and each line below is missing today ([TODO-PRODUCTION.md](TODO-PRODUCTION.md) has the detail).
+
+| Gap today | What closes it |
+|---|---|
+| **Consent and law:** no DPDP review, consent wording not approved, no named grievance officer | The NGO's sign-off on privacy policy, consent texts, retention and breach steps |
+| **Anyone with the tester code can sign in** as any sample worker | A DLT-registered SMS provider, and the `prod` profile (it refuses the tester code) |
+| **Office sign-in is a shared password** with no second factor | The NGO's own identity provider with two-step sign-in |
+| **Aadhaar** checks are simulated and there is no Aadhaar vault | The licensed AUA/KUA partner connected, and UIDAI's storage rules met. Until then collect no Aadhaar numbers |
+| **Scheme amounts and rules are placeholders**, so the app can tell a worker something false about money | Each scheme checked against the board's current notification |
+| **Form reading, speech and translation are canned samples** | Real engines, measured on real Form XXVII scans |
+| **Encryption keys sit on the same server as the data** | A cloud key service with separate access |
+| **Backups are on the same machine**, no point-in-time recovery | Managed Postgres and off-server backups in India, with a tested restore |
+| **No outside security test**, no monitoring or alerts, few rate limits | A penetration test, its findings fixed, and alerts someone receives |
+| **Telugu and Hindi text is machine-written** | Review by native speakers, consent text first |
+
+Real data starts on a new, empty production server. The beta database is never promoted.

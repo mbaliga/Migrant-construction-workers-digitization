@@ -91,8 +91,7 @@ seed() { # extra arguments go to the generator
 }
 
 wait_api() {
-  local i
-  for i in $(seq 1 90); do
+  for _ in $(seq 1 90); do
     [ "$(docker inspect -f '{{.State.Health.Status}}' "$(dc ps -q api)" 2>/dev/null)" = healthy ] && return
     sleep 3
   done
