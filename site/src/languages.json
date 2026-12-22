@@ -1,0 +1,10 @@
+{
+"te": { "name": "తెలుగు", "brand": "అంకిత", "font": "telu", "voices": ["te"], "reviewed": false },
+"hi": { "name": "हिन्दी", "brand": "अंकिता", "font": "deva", "voices": ["hi"], "reviewed": false },
+"ur": { "name": "اردو", "brand": "انکیتا", "font": "arab", "rtl": true, "voices": ["ur", "hi"], "reviewed": false },
+"or": { "name": "ଓଡ଼ିଆ", "brand": "ଅଙ୍କିତା", "font": "orya", "voices": ["or"], "reviewed": false },
+"bho": { "name": "भोजपुरी", "brand": "अंकिता", "font": "deva", "voices": ["bho", "hi"], "reviewed": false },
+"kn": { "name": "ಕನ್ನಡ", "brand": "ಅಂಕಿತಾ", "font": "knda", "voices": ["kn"], "reviewed": false },
+"ta": { "name": "தமிழ்", "brand": "அங்கிதா", "font": "taml", "voices": ["ta"], "reviewed": false },
+"en": { "name": "English", "brand": "Ankita", "font": "latin", "voices": ["en-in", "en"], "reviewed": true }
+}

@@ -1,33 +1,57 @@
+// Two jobs: remember the language, and read the page aloud. The site works without either.
 (function () {
-  var root = document.documentElement, dark = window.matchMedia && matchMedia('(prefers-color-scheme: dark)');
-  root.classList.remove('nojs');
-  function saved() { try { return localStorage.getItem('theme'); } catch (e) { return null; } }
-  function now() { return root.getAttribute('data-theme') || (dark && dark.matches ? 'dark' : 'light'); }
-  if (saved()) root.setAttribute('data-theme', saved());
-  document.addEventListener('DOMContentLoaded', function () {
-    var b = document.querySelector('.theme');
-    function show() { var d = now() === 'dark'; b.setAttribute('aria-pressed', d); b.querySelector('span').textContent = d ? 'Dark' : 'Light'; }
-    if (b) {
-      show();
-      b.addEventListener('click', function () { var t = now() === 'dark' ? 'light' : 'dark'; root.setAttribute('data-theme', t); try { localStorage.setItem('theme', t); } catch (e) {} show(); });
-      if (dark && dark.addEventListener) dark.addEventListener('change', show);
-    }
-    // three doors, one wall: draw the leaning shared walls when they stand side by side
-    [].forEach.call(document.querySelectorAll('.doors'), function (box) {
-    var doors = [].slice.call(box.querySelectorAll('.door')), svg, lean = [[6, -5], [-5, 6]], q = [[22, 26, 14, 18], [16, 12, 18, 14], [13, 18, 26, 21]];
-    function draw() {
-      var side = doors.length > 1 && doors[1].offsetTop === doors[0].offsetTop && doors[1].offsetLeft > 0;
-      box.classList.toggle('cells', side); if (svg) svg.style.display = side ? '' : 'none'; if (!side) return;
-      if (!svg) { svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('aria-hidden', 'true'); box.insertBefore(svg, box.firstChild); svg.style.display = ''; }
-      var W = box.clientWidth, H = box.clientHeight, d = '';
-      doors.forEach(function (el, i) {
-        var l = lean[i - 1] || [0, 0], r = lean[i] || [0, 0], x = el.offsetLeft, y = x + el.offsetWidth, c = q[i];
-        var tl = x + l[0], bl = x + l[1], tr = y + r[0], br = y + r[1];
-        d += 'M' + (tl + c[0]) + ' 0L' + (tr - c[2]) + ' 0Q' + tr + ' 0 ' + tr + ' ' + c[2] + 'L' + br + ' ' + (H - c[3]) + 'Q' + br + ' ' + H + ' ' + (br - c[3]) + ' ' + H + 'L' + (bl + c[1]) + ' ' + H + 'Q' + bl + ' ' + H + ' ' + bl + ' ' + (H - c[1]) + 'L' + tl + ' ' + c[0] + 'Q' + tl + ' 0 ' + (tl + c[0]) + ' 0Z';
-      });
-      svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H); svg.innerHTML = '<path d="' + d + '"/>';
-    }
-    draw(); if (window.ResizeObserver) new ResizeObserver(draw).observe(box);
+  var root = document.documentElement;
+  function kept() { try { return localStorage.getItem('lang'); } catch (e) { return null; } }
+  // The bare address asks for a language once. /privacy and /join are linked from the Play Store and from SMS, so they jump too.
+  var jump = root.getAttribute('data-jump'), was = kept();
+  if (jump !== null && /^[a-z]{2,3}$/.test(was || '') && location.hash !== '#pick') { location.replace('/' + was + '/' + jump + location.search); return; }
+
+  function ready() {
+    document.addEventListener('click', function (e) {
+      var a = e.target.closest && e.target.closest('.names a'); if (a) try { localStorage.setItem('lang', a.getAttribute('lang')); } catch (x) {}
+      [].forEach.call(document.querySelectorAll('details.lang[open]'), function (d) { if (!d.contains(e.target)) d.open = false; });
     });
-  });
+    var button = document.querySelector('.listen'); if (button) reader(button);
+  }
+
+  function reader(button) {
+    var speech = window.speechSynthesis, on = false, line = null, sound = null, run = 0;
+    function voice(want) {
+      var all = speech ? speech.getVoices() : [];
+      for (var w = 0; w < want.length; w++) for (var i = 0; i < all.length; i++) if ((all[i].lang || '').toLowerCase().replace('_', '-').indexOf(want[w]) === 0) return all[i];
+      return null;
+    }
+    // In the preview several languages share one page, so look things up each time.
+    function box() { return document.querySelector('[data-lang]:not([hidden])') || root; }
+    function lines() {
+      return [].filter.call(box().querySelectorAll('[data-say]'), function (e) { return !e.closest('[hidden]'); }).map(function (e) {
+        var want = (e.getAttribute('data-voices') || box().getAttribute('data-voices') || 'en').split(' '), v = voice(want), text = e.getAttribute('data-say') || e.textContent;
+        if (v && e.getAttribute('data-hi') && v.lang.toLowerCase().indexOf('hi') === 0) text = e.getAttribute('data-hi');
+        return { el: e, voice: v, text: text };
+      }).filter(function (l) { return l.voice; });
+    }
+    function file() { return box().getAttribute('data-audio'); }
+    function show() {
+      button.hidden = !(file() || lines().length);
+      button.setAttribute('aria-pressed', on); button.querySelector('span').textContent = on ? (box().getAttribute('data-stop') || 'Stop') : (box().getAttribute('data-listen') || 'Listen');
+    }
+    function mark(e) { if (line) line.classList.remove('now'); line = e; if (e) { e.classList.add('now'); var r = e.getBoundingClientRect(); if (r.top < 60 || r.bottom > innerHeight - 110) e.scrollIntoView({ block: 'center' }); } }
+    function stop() { run++; on = false; mark(null); if (speech) speech.cancel(); if (sound) { sound.pause(); sound = null; } show(); }
+    function start() {
+      on = true; show(); var mine = ++run;
+      if (file()) { sound = new Audio(file()); sound.onended = stop; sound.onerror = stop; sound.play(); return; }
+      var list = lines(), n = 0; speech.cancel();
+      (function next() {
+        if (mine !== run) return; if (n >= list.length) return stop();
+        var l = list[n++], u = new SpeechSynthesisUtterance(l.text); u.voice = l.voice; u.lang = l.voice.lang.replace('_', '-'); u.rate = .9; reader.keep = u;
+        u.onstart = function () { if (mine === run) mark(l.el); }; u.onend = function () { setTimeout(next, 250); }; u.onerror = function (e) { if (e.error !== 'canceled' && e.error !== 'interrupted') setTimeout(next, 50); };
+        speech.speak(u);
+      })();
+    }
+    button.addEventListener('click', function () { if (on) stop(); else start(); });
+    addEventListener('pagehide', stop); addEventListener('ankita:page', stop);
+    if (speech && speech.addEventListener) speech.addEventListener('voiceschanged', function () { if (!on) show(); });
+    show();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready); else ready();
 })();
