@@ -1,14 +1,15 @@
 package org.bocw.platform.claims
 
 import com.fasterxml.jackson.databind.JsonNode
-import java.time.LocalDate
 import java.util.UUID
+import org.bocw.platform.INDIA
 import org.bocw.platform.common.AuthenticatedPrincipal
 import org.bocw.platform.common.Role
 import org.bocw.platform.eligibility.EligibilityRecomputeService
 import org.bocw.platform.enrollment.EnrollmentTestBase
 import org.bocw.platform.identity.AdminDemo
 import org.bocw.platform.jobs.JobRunner
+import org.bocw.platform.todayInIndia
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -38,7 +39,7 @@ class ClaimTest : EnrollmentTestBase() {
     }
 
     /** Eligibility as it will be a year from now: the waiting scheme is active. */
-    private fun unlockedAfterAYear(w: W) { recompute.recompute(w.id, LocalDate.now().plusDays(400)) }
+    private fun unlockedAfterAYear(w: W) { recompute.recompute(w.id, todayInIndia().plusDays(400)) }
 
     private fun create(token: String, w: W, extra: Map<String, Any?> = emptyMap()) =
         post("/v1/claims", token, mapOf("worker_id" to w.id.toString(), "scheme_id" to schemeWaiting.toString(), "claimant_type" to "worker") + extra)
@@ -133,7 +134,7 @@ class ClaimTest : EnrollmentTestBase() {
         status(admin, id, "paid", 1).expect(422).body().let { assertEquals("invalid_transition", it["code"].asText()) }
         status(admin, id, "under_review", 1).expect(422)
         val filed = status(t.token, id, "filed", 1).expect(200).body()
-        assertEquals("filed", filed["status"].asText()); assertEquals(2, filed["version"].asInt()); assertEquals(LocalDate.now().toString().take(7), filed["filed_on"].asText().take(7))
+        assertEquals("filed", filed["status"].asText()); assertEquals(2, filed["version"].asInt()); assertEquals(todayInIndia().toString().take(7), filed["filed_on"].asText().take(7))
         // a tech cannot take the board-side edges
         status(t.token, id, "under_review", 2).expect(403).body().let { assertEquals("transition_not_permitted", it["code"].asText()) }
         assertEquals("under_review", status(admin, id, "under_review", 2).expect(200).body()["status"].asText())
@@ -238,7 +239,7 @@ class ClaimTest : EnrollmentTestBase() {
         ids.take(3).forEachIndexed { i, id -> status(t.token, id, "filed", 1).expect(200) }
         status(admin, ids[0], "under_review", 2).expect(200)
         val ago = listOf(45, 31, 10)
-        ids.take(3).forEachIndexed { i, id -> owner.update("UPDATE claim SET filed_on = ? WHERE id = ?::uuid", java.sql.Date.valueOf(LocalDate.now().minusDays(ago[i].toLong())), id) }
+        ids.take(3).forEachIndexed { i, id -> owner.update("UPDATE claim SET filed_on = ? WHERE id = ?::uuid", java.sql.Date.valueOf(todayInIndia().minusDays(ago[i].toLong())), id) }
         // an old follow-up on the 31 day claim
         post("/v1/claims/${ids[1]}/followups", t.token, mapOf("outcome" to "no_answer")).expect(201)
 
@@ -249,6 +250,10 @@ class ClaimTest : EnrollmentTestBase() {
         assertEquals(45, mine[0]["days_open"].asInt()); assertTrue(mine[0]["days_since_followup"] == null || mine[0]["days_since_followup"].isNull)
         assertEquals(0, mine[1]["days_since_followup"].asInt())
         assertEquals(setOf(ids[0], ids[1], ids[2]), get("/v1/claims/stale", admin, "days" to "5", "limit" to "200").body()["items"].map { it["claim"]["id"].asText() }.filter { it in ids }.toSet())
+        // without a filing date the status change counts, by its date in India: 00:30 there, 29 days ago, is still the day before in UTC
+        owner.update("UPDATE claim SET filed_on = NULL, status_changed_at = ? WHERE id = ?::uuid", java.sql.Timestamp.from(todayInIndia().minusDays(29).atTime(0, 30).atZone(INDIA).toInstant()), ids[2])
+        assertTrue(get("/v1/claims/stale", admin, "days" to "30", "limit" to "200").body()["items"].none { it["claim"]["id"].asText() == ids[2] })
+        assertTrue(get("/v1/claims/stale", admin, "days" to "29", "limit" to "200").body()["items"].any { it["claim"]["id"].asText() == ids[2] })
         // another region's admin sees none, a tech and a worker are refused
         assertTrue(get("/v1/claims/stale", wglToken(), "days" to "30", "limit" to "200").expect(200).body()["items"].none { it["claim"]["id"].asText() in ids })
         get("/v1/claims/stale", t.token).expect(403)

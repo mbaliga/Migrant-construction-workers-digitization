@@ -2,6 +2,7 @@ package org.bocw.platform.analytics
 
 import com.fasterxml.jackson.databind.JsonNode
 import org.bocw.platform.common.Role
+import org.bocw.platform.todayInIndia
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -40,7 +41,7 @@ class DashboardTest : AnalyticsTestBase() {
 
     @Test
     fun `field-team and renewals dashboards answer and unknown names are 404`() {
-        val d = newDistrict(); seedEnrollments(d, 11, validUntil = java.time.LocalDate.now().plusDays(40))
+        val d = newDistrict(); seedEnrollments(d, 11, validUntil = todayInIndia().plusDays(40))
         val ft = get("/v1/admin/dashboard/field-team", coordinator(d)).expect(200).body()
         assertEquals(listOf("techs_last_7_days", "team_by_day"), ft["tiles"].map { it["id"].asText() })
         val r = get("/v1/admin/dashboard/renewals", coordinator(d), "reason" to "weekly renewal review").expect(200).body()
