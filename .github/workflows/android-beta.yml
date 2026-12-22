@@ -1,0 +1,76 @@
+# Beta builds of both apps against https://api.ankita.support (docs/BETA_DEPLOY.md): APKs testers can install directly, and release bundles
+# for Play internal testing. Bundles are signed only when the upload-key secrets exist; nothing is sent to Google Play from here.
+name: Android beta
+on:
+  push:
+    paths: ["apps/**", "shared-model/**", ".github/workflows/android-beta.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-beta-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Upload key, if it is set up
+        id: key
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KSP: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KA: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KP: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          SA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          for n in KS:ANDROID_KEYSTORE_BASE64 KSP:ANDROID_KEYSTORE_PASSWORD KA:ANDROID_KEY_ALIAS KP:ANDROID_KEY_PASSWORD SA:PLAY_SERVICE_ACCOUNT_JSON; do
+            v="${n%%:*}"; [ -n "${!v}" ] && echo "${n#*:}: set" || echo "${n#*:}: missing"
+          done
+          if [ -n "$KS" ] && [ -n "$KSP" ] && [ -n "$KA" ] && [ -n "$KP" ]; then
+            umask 077; printf '%s' "$KS" | base64 --decode > "$RUNNER_TEMP/upload.jks"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Upload key not set up yet, so the Play bundles are unsigned and Play will not take them (docs/BETA_DEPLOY.md)"
+          fi
+      - name: Build
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        # versionCode below 1000: android-release.yml starts at 1000, so its builds always count as newer
+        run: |
+          ./gradlew -p apps -Papps.android=true --console=plain -Pbeta=true -PversionCode="$GITHUB_RUN_NUMBER" -PversionName="0.1.$GITHUB_RUN_NUMBER" \
+            :api-client:test assembleBeta bundleRelease
+      - name: Check what was built
+        env:
+          SIGNED: ${{ steps.key.outputs.signed }}
+        run: |
+          bt="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"; mkdir -p out
+          for app in worker field; do
+            apk="apps/$app/build/outputs/apk/beta/$app-beta.apk"; aab="apps/$app/build/outputs/bundle/release/$app-release.aab"
+            "$bt/apksigner" verify "$apk"
+            "$bt/aapt2" dump badging "$apk" | sed -n '1p'
+            if unzip -p "$apk" 'classes*.dex' | grep -aq '10\.0\.2\.2'; then echo "::error::$app beta points at a developer address"; exit 1; fi
+            unzip -p "$apk" 'classes*.dex' | grep -aq 'https://api\.ankita\.support' || { echo "::error::$app beta does not point at the beta server"; exit 1; }
+            cp "$apk" "out/ankita-$app-beta.apk"
+            if [ "$SIGNED" = true ]; then jarsigner -verify "$aab" >/dev/null; cp "$aab" "out/ankita-$app-play.aab"; else cp "$aab" "out/ankita-$app-play-UNSIGNED.aab"; fi
+          done
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with: { name: ankita-beta-apks, path: out/*.apk, retention-days: 30 }
+      - uses: actions/upload-artifact@v4
+        with: { name: ankita-play-bundles, path: out/*.aab, retention-days: 30 }
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.jks"

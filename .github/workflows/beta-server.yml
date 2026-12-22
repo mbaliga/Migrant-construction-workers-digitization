@@ -1,0 +1,57 @@
+# Builds the beta server exactly as deploy/bootstrap.sh runs it, checks it from the outside, then publishes the images it tested.
+name: Beta server
+on:
+  push:
+    paths: ["api/**", "ml-worker/**", "shared-model/**", "docs/ontology/**", "deploy/**", "scripts/**", "gradle/**", "*.gradle.kts", ".github/workflows/beta-server.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: beta-server-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      API_DOMAIN: api.ankita.test
+      TLS_LINE: tls internal
+      ANKITA_BUILD: "1"
+      ANKITA_TAG: ${{ github.sha }}
+      SEED_WORKERS: "400"
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck deploy/ankita deploy/bootstrap.sh deploy/test.sh
+      - name: Prepare
+        run: |
+          echo "127.0.0.1 $API_DOMAIN" | sudo tee -a /etc/hosts
+          mkdir -p "$RUNNER_TEMP/ankita" "$RUNNER_TEMP/seed" && chmod 777 "$RUNNER_TEMP/seed"
+          echo "ANKITA_STATE=$RUNNER_TEMP/ankita" >> "$GITHUB_ENV"
+          echo "SEED_OUT_DIR=$RUNNER_TEMP/seed" >> "$GITHUB_ENV"
+          pip install --quiet cryptography
+      - name: Start it the way the server does
+        run: deploy/ankita up
+      - name: Check it from the outside
+        run: deploy/test.sh
+      - name: Memory in use (target machine has 4 GB)
+        if: always()
+        run: docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}'
+      - name: Logs
+        if: failure()
+        run: docker compose --env-file "$ANKITA_STATE/beta.env" -f deploy/compose.yml logs --tail 150 || true
+      - name: Publish the tested images
+        if: github.event_name == 'push'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for i in ankita-api ankita-ml-worker; do docker push --quiet "ghcr.io/mbaliga/$i:$ANKITA_TAG"; done
+          docker logout ghcr.io
+          for i in ankita-api ankita-ml-worker; do
+            docker manifest inspect "ghcr.io/mbaliga/$i:$ANKITA_TAG" >/dev/null 2>&1 && echo "$i: public, servers can pull it" \
+              || echo "::notice::$i is private on GitHub Packages, so a new server builds it itself (slower, works the same)"
+          done

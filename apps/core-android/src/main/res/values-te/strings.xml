@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- TODO(translation): MACHINE PLACEHOLDER Telugu strings. Human review by a native speaker is required before release (docs/TODO-PRODUCTION.md). -->
 <resources>
+    <string name="core_beta_notice">బీటా: నమూనా సమాచారం మాత్రమే. ఎవరి నిజమైన వివరాలూ నమోదు చేయవద్దు.</string>
     <string name="core_listen">వినండి</string>
     <string name="core_stop">ఆపండి</string>
     <string name="core_back">వెనుకకు</string>

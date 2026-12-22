@@ -19,6 +19,9 @@ val signingProps = Properties().apply {
 }
 val hasSigning = listOf("storeFile", "storePassword", "keyAlias", "keyPassword").all { !signingProps.getProperty(it).isNullOrBlank() }
 
+// -Pbeta=true makes a RELEASE bundle for the beta server (Play internal testing): notice bar, office sign-in with a password.
+val betaRelease = providers.gradleProperty("beta").orNull == "true"
+
 android {
     namespace = "support.ankita.field"
     compileSdk = 36
@@ -54,13 +57,24 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:8080\"")
+            buildConfigField("boolean", "BETA", "false")
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             buildConfigField("String", "API_BASE_URL", "\"https://api.ankita.support\"")
+            buildConfigField("boolean", "BETA", betaRelease.toString())
             if (hasSigning) signingConfig = signingConfigs.getByName("release")
+        }
+        // Installable without Play: same code as release, its own app id, signed with a throwaway debug key (docs/BETA_DEPLOY.md).
+        create("beta") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".beta"
+            versionNameSuffix = "-beta"
+            matchingFallbacks += "release"
+            buildConfigField("boolean", "BETA", "true")
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

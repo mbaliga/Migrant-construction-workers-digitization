@@ -8,12 +8,12 @@ import java.time.Clock
 import java.time.Duration
 import org.bocw.platform.audit.AuditService
 import org.bocw.platform.common.AppProperties
+import org.bocw.platform.common.DeployProfiles
 import org.bocw.platform.common.SecurityContributor
 import org.bocw.platform.fieldops.identity.DeviceSignatureVerifier
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.env.Environment
-import org.springframework.core.env.Profiles
 import org.springframework.http.HttpHeaders
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.authority.SimpleGrantedAuthority
@@ -27,7 +27,7 @@ class IdentityConfig {
 
     @Bean
     fun jwtKeys(props: AppProperties, env: Environment): JwtKeys =
-        JwtKeys.load(props.jwt.privateKeyPem, allowEphemeral = !env.acceptsProfiles(Profiles.of("prod")))
+        JwtKeys.load(props.jwt.privateKeyPem, allowEphemeral = !DeployProfiles.isPublic(env))
 
     @Bean
     fun jwtService(keys: JwtKeys, props: AppProperties, clock: Clock): JwtService =

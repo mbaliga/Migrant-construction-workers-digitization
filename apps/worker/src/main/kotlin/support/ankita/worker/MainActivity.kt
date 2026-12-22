@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import support.ankita.core.Settings
 import support.ankita.core.ui.AnkitaTheme
+import support.ankita.core.ui.BetaFrame
 import support.ankita.core.ui.LocaleWrap
 
 class MainActivity : ComponentActivity() {
@@ -20,7 +21,7 @@ class MainActivity : ComponentActivity() {
         val app = application as WorkerApp
         setContent {
             AnkitaTheme {
-                WorkerRoot(app = app, onLanguageChanged = { recreate() })
+                BetaFrame(BuildConfig.BETA) { WorkerRoot(app = app, onLanguageChanged = { recreate() }) }
             }
         }
     }

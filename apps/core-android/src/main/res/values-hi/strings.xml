@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- TODO(translation): MACHINE PLACEHOLDER Hindi strings. Human review by a native speaker is required before release (docs/TODO-PRODUCTION.md). -->
 <resources>
+    <string name="core_beta_notice">बीटा: केवल नमूना जानकारी। किसी की असली जानकारी न डालें।</string>
     <string name="core_listen">सुनें</string>
     <string name="core_stop">रोकें</string>
     <string name="core_back">वापस</string>

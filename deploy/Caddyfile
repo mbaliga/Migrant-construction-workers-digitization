@@ -1,0 +1,47 @@
+# The only public door. Certificates are automatic once the domain points at this server.
+{
+	servers {
+		timeouts {
+			read_body 60s
+			read_header 10s
+		}
+	}
+}
+
+{$API_DOMAIN} {
+	{$TLS_LINE}
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+	}
+
+	# Uploads and audio clips use short-lived signed links; the store itself checks each signature.
+	@signed {
+		method GET HEAD PUT
+		path /bocw-capture/*
+		query X-Amz-Signature=*
+	}
+	handle @signed {
+		request_body {
+			max_size 30MB
+		}
+		reverse_proxy s3:7070
+	}
+
+	@api path /v1/* /actuator/health
+	handle @api {
+		request_body {
+			max_size 5MB
+		}
+		# Caddy replaces any X-Forwarded-For a client sends with the real address.
+		reverse_proxy api:8080
+	}
+
+	# Everything else stays private: /internal (ml-worker jobs), /docs, /v3/api-docs, the rest of /actuator, the store's root.
+	handle {
+		respond "Not found" 404
+	}
+}

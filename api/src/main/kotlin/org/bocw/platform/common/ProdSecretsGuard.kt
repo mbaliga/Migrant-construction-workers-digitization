@@ -2,18 +2,20 @@ package org.bocw.platform.common
 
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.env.Environment
-import org.springframework.core.env.Profiles
 import org.springframework.context.annotation.Bean
 
 /**
- * Under profile `prod`, database and object-store credentials must be supplied and must not be the well-known dev values.
+ * Under the public profiles (`prod`, `beta`), database and object-store credentials must be supplied and must not be the well-known dev values.
+ * The test-only sign-ins (admin password login, shared tester code) are refused under `prod`, and under `beta` they need their own values:
+ * the ones in application-dev.yml are published in the repository.
  * Never logs the values.
  */
 @Configuration
 class ProdSecretsGuard {
     @Bean
     fun prodSecretsCheck(env: Environment, props: AppProperties): Any {
-        if (env.acceptsProfiles(Profiles.of("prod"))) {
+        testSignInCheck(env, props.identity)
+        if (DeployProfiles.isPublic(env)) {
             val dbPassword = env.getProperty("spring.datasource.password").orEmpty()
             val flywayPassword = env.getProperty("spring.flyway.password").orEmpty()
             val storage = props.storage
@@ -24,8 +26,24 @@ class ProdSecretsGuard {
                 if (storage.accessKey.isNullOrBlank() || storage.accessKey in weak) add("S3_ACCESS_KEY")
                 if (storage.secretKey.isNullOrBlank() || storage.secretKey in weak) add("S3_SECRET_KEY")
             }
-            check(bad.isEmpty()) { "Refusing to start under profile prod: unset or dev-default credentials: ${bad.joinToString()}" }
+            check(bad.isEmpty()) { "Refusing to start under profile prod or beta: unset or dev-default credentials: ${bad.joinToString()}" }
         }
         return Any()
+    }
+
+    private fun testSignInCheck(env: Environment, id: AppProperties.Identity) {
+        if (id.testerOtp.isNotEmpty()) {
+            check(DeployProfiles.isBeta(env)) { "bocw.identity.tester-otp is allowed only under profile beta (without prod)" }
+            check(id.testerOtp.matches(Regex("[0-9]{6}"))) { "BETA_TESTER_OTP must be exactly 6 digits" }
+        }
+        if (id.devAdminLogin.enabled && DeployProfiles.isPublic(env)) {
+            check(DeployProfiles.isBeta(env)) { "The admin password login must not be enabled under profile prod" }
+            val weak = id.devAdminLogin.admins.filter { it.password.length < MIN_BETA_PASSWORD || it.password.startsWith("dev-") }
+            check(weak.isEmpty()) { "Refusing to start under profile beta: unset, short or dev-default admin password for ${weak.joinToString { it.email }}" }
+        }
+    }
+
+    private companion object {
+        const val MIN_BETA_PASSWORD = 16
     }
 }

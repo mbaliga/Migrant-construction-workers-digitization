@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.fragment.app.FragmentActivity
 import support.ankita.core.Settings
 import support.ankita.core.ui.AnkitaTheme
+import support.ankita.core.ui.BetaFrame
 import support.ankita.core.ui.LocaleWrap
 
 /** FragmentActivity (not plain ComponentActivity) because BiometricPrompt needs one. */
@@ -27,7 +28,7 @@ class MainActivity : FragmentActivity() {
         val app = application as FieldApp
         setContent {
             AnkitaTheme {
-                FieldRoot(app = app, invite = inviteEmployeeCode, onLanguageChanged = { recreate() })
+                BetaFrame(BuildConfig.BETA) { FieldRoot(app = app, invite = inviteEmployeeCode, onLanguageChanged = { recreate() }) }
             }
         }
     }

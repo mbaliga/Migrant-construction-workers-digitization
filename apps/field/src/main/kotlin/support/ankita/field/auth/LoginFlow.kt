@@ -142,7 +142,7 @@ private fun JoinScreen(prefill: String?, onBack: () -> Unit, onJoined: () -> Uni
     }
 }
 
-/** A0: OIDC (Authorization Code + PKCE) for admins; username/password only in debug builds against the dev profile. */
+/** A0: OIDC (Authorization Code + PKCE) for admins; username/password only in debug and beta builds (the server allows it under its dev and beta profiles only). */
 @Composable
 private fun StaffSignIn(onBack: () -> Unit, onSignedIn: () -> Unit) {
     val app = LocalFieldApp.current
@@ -195,12 +195,12 @@ private fun StaffSignIn(onBack: () -> Unit, onSignedIn: () -> Unit) {
                     }
                 }
             })
-        } else {
+        } else if (!BuildConfig.BETA) {
             Text(stringResource(R.string.f_oidc_missing), style = MaterialTheme.typography.bodyLarge)
         }
-        if (BuildConfig.DEBUG) {
+        if (BuildConfig.DEBUG || BuildConfig.BETA) {
             HorizontalDivider()
-            Text(stringResource(R.string.f_dev_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(if (BuildConfig.BETA) R.string.f_beta_title else R.string.f_dev_title), style = MaterialTheme.typography.titleMedium)
             CapsuleField(user, { user = it }, stringResource(R.string.f_username))
             CapsuleField(password, { password = it }, stringResource(R.string.f_password), secret = true)
             QuietButton(stringResource(R.string.f_staff_sign_in), icon = Icons.Filled.Settings, enabled = !busy && user.isNotBlank(), onClick = {

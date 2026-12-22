@@ -1,0 +1,133 @@
+# Beta server for ankita.support: SYNTHETIC data only (docs/BETA_DEPLOY.md). Run it through ./ankita, which generates the secrets.
+# Only Caddy publishes ports. Postgres, the object store and the ml-worker sit on a network with no route to or from the internet.
+name: ankita
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?run ./ankita up}
+      TLS_LINE: ${TLS_LINE:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge]
+    mem_limit: 256m
+    logging: &logs { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+
+  postgres:
+    image: postgis/postgis:16-3.4
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: bocw
+      POSTGRES_USER: bocw
+      POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD:?}
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    networks: [backend]
+    shm_size: 128m
+    mem_limit: 1g
+    healthcheck:
+      # over TCP: during first-time setup the image runs a temporary server on the socket only
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U bocw -d bocw"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+    logging: *logs
+
+  # S3 API on a local disk. MinIO is not used here: its project is archived and its Docker Hub images are gone.
+  s3:
+    image: versity/versitygw:v1.12.0
+    restart: unless-stopped
+    command: ["--port", ":7070", "--region", "ap-south-1", "--health", "/health", "posix", "/data"]
+    environment:
+      ROOT_ACCESS_KEY: ${S3_ACCESS_KEY:?}
+      ROOT_SECRET_KEY: ${S3_SECRET_KEY:?}
+    volumes: ["s3data:/data"]
+    networks: [backend, edge]
+    mem_limit: 256m
+    logging: *logs
+
+  # Creates the private bucket (409 = it already exists).
+  s3-init:
+    image: curlimages/curl:8.24.0
+    depends_on: [s3]
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for i in $$(seq 1 30); do
+          code=$$(curl -s -o /dev/null -w '%{http_code}' -X PUT --aws-sigv4 aws:amz:ap-south-1:s3 --user "$$S3_ACCESS_KEY:$$S3_SECRET_KEY" http://s3:7070/bocw-capture)
+          case "$$code" in 200|409) echo "bucket ready ($$code)"; exit 0;; esac
+          sleep 2
+        done
+        echo "bucket not created (last answer $$code)"; exit 1
+    networks: [backend]
+    restart: "no"
+
+  api:
+    image: ghcr.io/mbaliga/ankita-api:${ANKITA_TAG:-local}
+    build: { context: .., dockerfile: api/Dockerfile }
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      s3-init: { condition: service_completed_successfully }
+    environment:
+      SPRING_PROFILES_ACTIVE: beta
+      DB_URL: jdbc:postgresql://postgres:5432/bocw
+      DB_OWNER_USER: bocw
+      DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD:?}
+      DB_APP_USER: bocw_app
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?}
+      DB_POOL_SIZE: "15"
+      S3_ENDPOINT: http://s3:7070
+      S3_PUBLIC_ENDPOINT: https://${API_DOMAIN:?}
+      S3_REGION: ap-south-1
+      S3_BUCKET: bocw-capture
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?}
+      BOCW_JWT_PRIVATE_KEY_PEM: ${BOCW_JWT_PRIVATE_KEY_PEM:?}
+      BOCW_MASTER_KEY: ${BOCW_MASTER_KEY:?}
+      BOCW_BLIND_INDEX_KEY: ${BOCW_BLIND_INDEX_KEY:?}
+      ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:?}
+      BETA_TESTER_OTP: ${BETA_TESTER_OTP:?}
+      SEED_DEMO_PIN: ${SEED_DEMO_PIN:?}
+      BETA_ADMIN_SUPER_PASSWORD: ${BETA_ADMIN_SUPER_PASSWORD:?}
+      BETA_ADMIN_STATE_PASSWORD: ${BETA_ADMIN_STATE_PASSWORD:?}
+      BETA_ADMIN_HYD_PASSWORD: ${BETA_ADMIN_HYD_PASSWORD:?}
+      BETA_ADMIN_WGL_PASSWORD: ${BETA_ADMIN_WGL_PASSWORD:?}
+    networks: [backend, edge]
+    mem_limit: 1400m
+    logging: *logs
+
+  ml-worker:
+    image: ghcr.io/mbaliga/ankita-ml-worker:${ANKITA_TAG:-local}
+    build: { context: ../ml-worker }
+    restart: unless-stopped
+    depends_on: [api]
+    environment:
+      API_BASE_URL: http://api:8080
+      ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:?}
+      # mock engines: form reading, speech and translation return canned sample results
+      OCR_ENGINE: mock
+      ASR_ENGINE: mock
+      TRANSLATOR: mock
+      FACT_EXTRACTOR: mock
+      TTS_ENGINE: mock
+    networks: [backend]
+    mem_limit: 384m
+    logging: *logs
+
+networks:
+  edge: {}
+  backend: { internal: true }
+
+volumes:
+  caddy_data:
+  caddy_config:
+  pgdata:
+  s3data:
