@@ -60,12 +60,14 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
+        # S3 wants the region repeated in the body for every region but us-east-1
+        body='<CreateBucketConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><LocationConstraint>ap-south-1</LocationConstraint></CreateBucketConfiguration>'
         for i in $$(seq 1 30); do
-          code=$$(curl -s -o /dev/null -w '%{http_code}' -X PUT --aws-sigv4 aws:amz:ap-south-1:s3 --user "$$S3_ACCESS_KEY:$$S3_SECRET_KEY" http://s3:7070/bocw-capture)
+          code=$$(curl -s -o /tmp/answer -w '%{http_code}' -X PUT --aws-sigv4 aws:amz:ap-south-1:s3 --user "$$S3_ACCESS_KEY:$$S3_SECRET_KEY" -H 'Content-Type: application/xml' --data-binary "$$body" http://s3:7070/bocw-capture)
           case "$$code" in 200|409) echo "bucket ready ($$code)"; exit 0;; esac
           sleep 2
         done
-        echo "bucket not created (last answer $$code)"; exit 1
+        echo "bucket not created (last answer $$code)"; cat /tmp/answer; exit 1
     networks: [backend]
     restart: "no"
 
