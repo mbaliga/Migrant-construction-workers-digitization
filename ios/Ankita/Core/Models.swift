@@ -118,6 +118,25 @@ struct Enrollment: Codable, Identifiable, Hashable {
     var status: String
 }
 
+/// The worker's line in the NGO's own list: which camps they came to and what became of the labour card (docs/RECORDS.md).
+struct WorkerRecord: Codable, Equatable {
+    var name: String
+    var registrationNo: String?
+    var receiptNo: String?
+    var cardStatus: String
+    /// yes, no or unknown. Unknown means that nobody wrote it down, so the app says nothing then.
+    var cardReceived: String
+    var validUntil: String?
+    var camps: [Camp]
+}
+
+struct Camp: Codable, Hashable {
+    var date: String?
+    var district: String?
+    var mandal: String?
+    var site: String?
+}
+
 struct Consent: Codable, Identifiable, Hashable {
     var id: String
     var purpose: String
@@ -153,6 +172,7 @@ struct Problem: Codable {
     var status: Int?
     var code: String?
     var currentVersion: Int?
+    var choiceTicket: String?
 }
 
 struct Nothing: Codable {}

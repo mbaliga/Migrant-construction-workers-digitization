@@ -3,7 +3,7 @@ import SwiftUI
 /// The worker's card and everything on it.
 struct CardScreen: View {
     @EnvironmentObject var app: AppModel
-    @State private var load = Load<(worker: Fetched<WorkerDetail>, card: Enrollment?)>.waiting
+    @State private var load = Load<(worker: Fetched<WorkerDetail>, card: Enrollment?, record: WorkerRecord?)>.waiting
     @State private var tries = 0
     @State private var isLeaving = false
     @StateObject private var work = Work()
@@ -13,7 +13,8 @@ struct CardScreen: View {
             Screen(title: { $0("tab_card") }, picture: "register", read: lines) {
                 Loaded(load: load, retry: { load = .waiting; tries += 1 }) { found in
                     SavedNotice(isSaved: found.worker.isSaved)
-                    face(found.worker.value, found.card)
+                    face(facts(found.worker.value, found.card, found.record, app.words))
+                    if let record = found.record, !record.camps.isEmpty { camps(record.camps) }
                 }
                 Tiles {
                     Tile(picture: "nominee", title: app.words("nominee")) { app.open(.nominee) }.accessibilityIdentifier("nominee")
@@ -33,17 +34,36 @@ struct CardScreen: View {
         .task(id: tries) {
             do {
                 let worker = try await app.api.worker()
-                load = .ready((worker, try? await app.api.card().value))
+                // The record is newer than some servers, and the card is worth showing without it
+                load = .ready((worker, try? await app.api.card().value, try? await app.api.record().value))
             } catch is CancellationError {} catch { load = .failed(error) }
         }
     }
 
-    private func face(_ worker: WorkerDetail, _ card: Enrollment?) -> some View {
+    private func camps(_ all: [Camp]) -> some View {
+        Card {
+            HStack(spacing: 12) {
+                Picture(name: "place", size: 48)
+                Text(app.words("camps_h")).style(.sub)
+            }
+            ForEach(Array(all.enumerated()), id: \.offset) { _, camp in
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(camp.place).style(.body, bold: true)
+                    Text(camp.date.map { app.words.day($0) } ?? app.words("camp_date_no")).style(.small)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .foregroundStyle(Color.ink)
+        .accessibilityIdentifier("camps")
+    }
+
+    private func face(_ lines: [String]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 14) {
                 Picture(name: "worker", size: 86).background(Color.white, in: RoundedRectangle(cornerRadius: 6)).clipShape(RoundedRectangle(cornerRadius: 6))
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(facts(worker, card, app.words).enumerated()), id: \.offset) { i, line in
+                    ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
                         Text(line).style(i == 0 ? .sub : .small).foregroundStyle(.white)
                     }
                 }
@@ -58,14 +78,21 @@ struct CardScreen: View {
         .accessibilityIdentifier("card")
     }
 
-    private func facts(_ worker: WorkerDetail, _ card: Enrollment?, _ w: Words) -> [String] {
-        [worker.fullName, card?.registrationNo.map { w("reg_no", $0) }, card?.validUntil.map { w("valid", w.day($0)) }, worker.aadhaarLast4.map { w("aadhaar", $0) },
-         card?.registrationNo == nil ? w("r_pending_approval") : nil].compactMap { $0 }
+    private func facts(_ worker: WorkerDetail, _ card: Enrollment?, _ record: WorkerRecord?, _ w: Words) -> [String] {
+        let number = card?.registrationNo ?? record?.registrationNo
+        let until = card?.validUntil ?? record?.validUntil
+        var all = [worker.fullName]
+        if let number { all.append(w("reg_no", number)) } else if let receipt = record?.receiptNo { all.append(w("receipt_no") + " " + receipt) }
+        if let until { all.append(w("valid", w.day(until))) }
+        all += CardState.lines(record, hasDate: until != nil).map { w($0) }
+        if record == nil && number == nil { all.append(w("r_pending_approval")) }
+        if let last = worker.aadhaarLast4 { all.append(w("aadhaar", last)) }
+        return all
     }
 
     private func lines(_ w: Words) -> [String] {
         guard let found = load.value else { return [] }
-        return facts(found.worker.value, found.card, w).filter { !$0.contains("XXXX") } // never say an Aadhaar number aloud, not even the end of it
+        return facts(found.worker.value, found.card, found.record, w).filter { !$0.contains("XXXX") } // never say an Aadhaar number aloud, not even the end of it
     }
 }
 

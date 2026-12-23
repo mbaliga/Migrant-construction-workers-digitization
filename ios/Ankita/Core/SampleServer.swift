@@ -6,6 +6,11 @@ actor SampleServer: Transport {
     static let phone = "6000000000"
     static let code = "123456"
     static let pin = "2580"
+    /// The same made-up family phone as on the beta server: three workers use it, and the last digits of the card tell two of them apart here.
+    static let sharedPhone = "6000009001"
+    static let sharedDigits = ["1201", "1202"]
+    static let cardNumber = "SAMPLE/HYD/0000"
+    static let staffCode = "K7M2Q-9XH4P"
     static let base = URL(string: "https://sample.invalid")!
 
     private struct State {
@@ -17,6 +22,7 @@ actor SampleServer: Transport {
         var cards: [Enrollment]
         var consents: [Consent]
         var claims: [Claim]
+        var record: WorkerRecord
     }
 
     private let now: @Sendable () -> Date
@@ -62,10 +68,31 @@ actor SampleServer: Transport {
     /// 6000000000 to 6000000019 are sample people, as on the beta server. The last digit picks who.
     private func isSample(_ phone: String) -> Bool { phone.hasPrefix("+9160000000") && (Int(phone.suffix(2)) ?? 99) < 20 }
 
+    /// Capitals, spaces and dashes do not matter in a card number or a staff code.
+    private func plain(_ text: String) -> String { text.uppercased().filter { $0.isLetter || $0.isNumber } }
+
+    private func choose() -> (Int, Data) { ok(Problem(status: 409, code: "worker_choice_needed", choiceTicket: "sample-ticket"), 409) }
+
     private func answer(_ method: String, _ path: String, _ r: URLRequest) -> (Int, Data) {
         let phone = field(r, "phone")
         switch (method, path) {
         case ("POST", "auth/worker/otp/request"): return ok(Nothing(), 202)
+        case ("POST", "auth/worker/otp/choose"):
+            let digits = field(r, "last_digits")
+            guard let i = Self.sharedDigits.firstIndex(where: { digits.hasSuffix($0) }) else { return no(401, "wrong_digits") }
+            state = Self.person(6 + i, now(), card: "SAMPLE/HYD/" + Self.sharedDigits[i])
+            return ok(tokensNow())
+        case ("POST", "auth/worker/code/login"):
+            guard plain(field(r, "code")) == plain(Self.staffCode) else { return no(401, "invalid_code") }
+            state = Self.person(8, now())
+            return ok(tokensNow())
+        case ("POST", "auth/worker/pin/login") where phone.isEmpty:
+            let card = plain(field(r, "registration_no"))
+            guard card.hasPrefix("SAMPLEHYD000"), let n = Int(card.suffix(1)), card.count == 13, field(r, "pin") == pin else { return no(401, "invalid_credentials") }
+            state = Self.person(n, now())
+            return ok(tokensNow())
+        case ("POST", "auth/worker/otp/verify") where phone.hasSuffix(Self.sharedPhone), ("POST", "auth/worker/pin/reset") where phone.hasSuffix(Self.sharedPhone):
+            return field(r, "code") == Self.code ? choose() : no(401, "invalid_otp")
         case ("POST", "auth/worker/otp/verify"):
             guard isSample(phone), field(r, "code") == Self.code else { return no(401, "invalid_credentials") }
             state = Self.person(Int(phone.suffix(1)) ?? 0, now())
@@ -95,6 +122,7 @@ actor SampleServer: Transport {
             return (204, Data())
         case ("GET", "auth/me"): return ok(Me(sub: state.worker.id, role: "worker"))
         case ("GET", "me/schemes"): return ok(schemesNow())
+        case ("GET", "me/record"): return ok(state.record)
         case ("GET", record): return ok(state.worker)
         case ("PATCH", record):
             guard matches(r, state.worker.version) else { return no(409, "version_conflict") }
@@ -157,7 +185,7 @@ actor SampleServer: Transport {
 
     // MARK: the sample people
 
-    private static func person(_ n: Int, _ now: Date) -> State {
+    private static func person(_ n: Int, _ now: Date, card: String? = nil) -> State {
         func day(_ d: Int) -> String { Day.today(plus: d, now: now) }
         let woman = n % 2 == 0
         let given = woman ? ["Lakshmi", "Sunita", "Radha", "Anjali", "Meena"][n / 2] : ["Ramesh", "Suresh", "Imran", "Bijay", "Murugan"][n / 2]
@@ -170,6 +198,7 @@ actor SampleServer: Transport {
         }
         let wait = new ? "pending_approval" : "unlock_wait"
         func state(_ normal: String) -> String { new ? "not_eligible" : due && normal == "active" ? "renewal_due" : normal }
+        let number = new ? nil : card ?? "SAMPLE/HYD/000\(n)", until = new ? nil : day(due ? 20 : 310)
         return State(
             worker: WorkerDetail(id: "0190a1b2-0000-7000-8000-00000000000\(n)", status: "active", version: 1, masked: false, fullName: given + " Sample", aadhaarLast4: "000\(n)",
                                  presentAddress: "Labour camp 2, Sample Site, Hyderabad", bankAccount: "00000000000\(n)", bankName: "Sample Bank", ifsc: "SBIN0000000", preferredLanguage: "en"),
@@ -188,12 +217,16 @@ actor SampleServer: Transport {
                 Dependant(id: "d2", fullName: "Asha Sample", relation: "daughter", ageAtCapture: 12, isStudent: true),
                 Dependant(id: "d3", fullName: "Kiran Sample", relation: "son", ageAtCapture: 7, isStudent: true),
             ],
-            cards: [Enrollment(id: "e1", registrationNo: new ? nil : "SAMPLE/HYD/000\(n)", validUntil: new ? nil : day(due ? 20 : 310), renewalDueOn: new ? nil : day(due ? -10 : 280),
+            cards: [Enrollment(id: "e1", registrationNo: number, validUntil: until, renewalDueOn: new ? nil : day(due ? -10 : 280),
                                status: new ? "submitted" : "approved")],
             consents: [Consent(id: "c1", purpose: "enrollment", givenAt: day(-55)), Consent(id: "c2", purpose: "benefit_tracking", givenAt: day(-55))],
             claims: new ? [] : [
                 Claim(id: "k1", schemeCode: "EDU_SCHOLARSHIP", filedOn: day(-21), status: "under_review", boardRefNo: "SAMPLE-104"),
                 Claim(id: "k2", schemeCode: woman ? "MATERNITY" : "EDU_SCHOLARSHIP", filedOn: day(-210), status: "paid", boardRefNo: "SAMPLE-061"),
-            ])
+            ],
+            // Handed over, not handed over, and nobody wrote it down: the three things the NGO's list can say
+            record: WorkerRecord(name: given + " Sample", registrationNo: number, receiptNo: new ? "SAMPLE-R-000\(n)" : nil, cardStatus: new ? "waiting" : "approved",
+                                 cardReceived: new ? "no" : ["yes", "no", "unknown"][n % 3], validUntil: until,
+                                 camps: [Camp(date: day(-55), district: "Hyderabad", mandal: "Sample Mandal", site: "Sample Site"), Camp(district: "Vikarabad", mandal: "Sample Town")]))
     }
 }

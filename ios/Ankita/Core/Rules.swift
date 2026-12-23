@@ -116,6 +116,28 @@ enum Relation: String, CaseIterable, Identifiable {
     static func line(_ code: String) -> String { (Relation(rawValue: code) ?? .other).line }
 }
 
+/// What the NGO's own list says about the card. It often has no end date, so it never says that a card is good.
+enum CardState {
+    static func lines(_ record: WorkerRecord?, hasDate: Bool) -> [String] {
+        guard let record else { return [] }
+        switch record.cardStatus {
+        case "approved":
+            let got = ["yes": "got_yes", "no": "got_no"][record.cardReceived] // "unknown" is not a no
+            return (hasDate ? [] : ["given"]) + (got.map { [$0] } ?? [])
+        case "waiting": return ["checked"]
+        case "renewal": return ["renewing"]
+        case "not_approved", "rejected": return ["refused"]
+        case "not_applied": return ["card_none"]
+        default: return []
+        }
+    }
+}
+
+extension Camp {
+    /// "Sample Site, Sample Mandal, Hyderabad", with whatever of it is known.
+    var place: String { [site, mandal, district].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ") }
+}
+
 /// What a scheme's state means for the worker, in the order the first screen shows them.
 enum SchemeState: Int, CaseIterable {
     case renewalDue, claimInProgress, active, unlocksOn, claimed, notEligible, unknown

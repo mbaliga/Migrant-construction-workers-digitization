@@ -40,8 +40,32 @@ final class APITests: XCTestCase {
             XCTAssertTrue(schemes.allSatisfy { $0.checkedAmount == nil }, "no sample may show an amount")
             let worker = try await api.worker().value
             XCTAssertTrue(worker.fullName.hasSuffix("Sample"))
-            _ = try await (api.card(), api.family(), api.nominees(), api.claims(), api.consents())
+            _ = try await (api.card(), api.family(), api.nominees(), api.claims(), api.consents(), api.record())
         }
+    }
+
+    func testSharedPhoneAsksWhichCard() async throws {
+        let api = client(SampleServer(delay: .zero)), phone = "+91" + SampleServer.sharedPhone
+        var ticket = ""
+        do { _ = try await api.signIn(phone: phone, code: SampleServer.code); XCTFail("must ask") } catch APIError.whichWorker(let t) { ticket = t }
+        await refused(401) { _ = try await api.signIn(ticket: ticket, lastDigits: "9999") }
+        XCTAssertEqual(APIError.line(APIError.refused(status: 401, code: "wrong_digits")), "e_last")
+        let isWorker = try await api.signIn(ticket: ticket, lastDigits: "1202")
+        XCTAssertTrue(isWorker)
+        let number = try await api.record().value.registrationNo
+        XCTAssertEqual(number, "SAMPLE/HYD/1202")
+        do { try await api.resetPin(phone: phone, code: SampleServer.code, pin: "7391"); XCTFail("must ask") } catch APIError.whichWorker {}
+    }
+
+    func testWithoutAPhone() async throws {
+        let api = client(SampleServer(delay: .zero))
+        await refused(401) { _ = try await api.signIn(staffCode: "AAAAA-AAAAA") }
+        let byCode = try await api.signIn(staffCode: "k7m2q 9xh4p")
+        XCTAssertTrue(byCode)
+        try await api.setPin("7391")
+        let byCard = try await api.signIn(card: "sample/hyd/0004", pin: "7391")
+        XCTAssertTrue(byCard)
+        do { _ = try await api.signIn(card: "SAMPLE/HYD/0004", pin: "0000"); XCTFail("wrong PIN") } catch { XCTAssertEqual(APIError.line(error), "e_reg") }
     }
 
     func testExpiredTokenIsRenewedOnceForAllScreens() async throws {
@@ -134,6 +158,20 @@ final class APITests: XCTestCase {
         XCTAssertEqual(wire.last?.url?.query, "limit=50&worker_id=w-1")
         XCTAssertNil(wire.last?.httpBody)
 
+        wire.reply = #"{"worker_id":"w-1","masked":false,"name":"A","registration_no":"R1","card_status":"approved","card_received":"unknown","is_renewal":false,"camps":[{"date":"2025-08-01","district":"D","mandal":"M","site":"S"},{"district":"D"}],"updated_at":"2026-12-23T00:00:00Z"}"#
+        let record = try await api.record().value
+        XCTAssertEqual(wire.last?.url?.path, "/v1/me/record")
+        XCTAssertEqual(record.camps.map(\.place), ["S, M, D", "D"])
+
+        wire.reply = #"{"status":409,"code":"worker_choice_needed","choice_ticket":"t-9","expires_in":300}"#
+        wire.status = 409
+        do { _ = try await api.signIn(phone: "+916000009001", code: "123456"); XCTFail("must ask") } catch { XCTAssertEqual(error as? APIError, .whichWorker(ticket: "t-9")) }
+        wire.status = 401
+        wire.reply = #"{"status":401,"code":"wrong_digits"}"#
+        do { _ = try await api.signIn(ticket: "t-9", lastDigits: "1234"); XCTFail("wrong") } catch {}
+        XCTAssertEqual(String(data: wire.last!.httpBody!, encoding: .utf8), #"{"choice_ticket":"t-9","last_digits":"1234"}"#)
+        wire.status = 200
+
         wire.reply = "" // 202 and 204 have no body
         try await api.requestCode(phone: "+916000000000")
         XCTAssertNil(wire.last?.value(forHTTPHeaderField: "Authorization"))
@@ -159,8 +197,9 @@ final class APITests: XCTestCase {
 private final class Recorder: Transport, @unchecked Sendable {
     var last: URLRequest?
     var reply = ""
+    var status = 200
     func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
         last = r
-        return (Data(reply.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        return (Data(reply.utf8), HTTPURLResponse(url: r.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
 }

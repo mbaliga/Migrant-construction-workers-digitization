@@ -12,6 +12,8 @@ Installs Apple's TestFlight app, accepts the invitation, opens Ankita, picks a l
 
 Sample numbers are 6000000000 to 6000000019, the code is 123456 and the PIN is 2580. Numbers that end in 1, 5 or 9 have a card that must be renewed.
 Numbers that end in 3 or 7 have a new card that the board has not approved. The rest have a card in order. Any other number is refused.
+The number 6000009001 is a made-up phone that a whole family uses: after the code, the card ends in 1201 or 1202. For a worker without a phone, press
+"I have a code from Ankita's staff", type K7M2Q-9XH4P, and after that sign in with card number SAMPLE/HYD/0000 and the PIN.
 
 ## TestFlight, in order
 

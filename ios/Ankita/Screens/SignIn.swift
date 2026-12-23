@@ -46,7 +46,7 @@ struct LanguageScreen: View {
 
 struct SignInFlow: View {
     @EnvironmentObject var app: AppModel
-    enum Step: Hashable { case code(phone: String), setPin, usePin, newPin }
+    enum Step: Hashable { case code(phone: String), which(ticket: String, newPin: String?), setPin, usePin, useCard, staffCode, newPin }
     @State private var steps: [Step] = []
 
     var body: some View {
@@ -58,7 +58,10 @@ struct SignInFlow: View {
                         switch step {
                         case .code(let phone): CodeScreen(phone: phone, steps: $steps)
                         case .setPin: SetPinScreen()
-                        case .usePin: UsePinScreen(steps: $steps)
+                        case .which(let ticket, let newPin): WhichCardScreen(ticket: ticket, newPin: newPin, steps: $steps)
+                        case .usePin: UsePinScreen(byCard: false, steps: $steps)
+                        case .useCard: UsePinScreen(byCard: true, steps: $steps)
+                        case .staffCode: StaffCodeScreen(steps: $steps)
                         case .newPin: NewPinScreen(steps: $steps)
                         }
                     }
@@ -115,7 +118,7 @@ struct PhoneScreen: View {
     @State private var phone = ""
 
     var body: some View {
-        Screen(title: { $0("phone_h") }, picture: "sms", ground: .marigold, read: { [$0("phone_p"), $0("send_code"), $0("use_pin")] }) {
+        Screen(title: { $0("phone_h") }, picture: "sms", ground: .marigold, read: { [$0("phone_p"), $0("send_code"), $0("use_pin"), $0("staff_use")] }) {
             if app.wasSignedOut { Notice(text: app.words("e_session")) }
             Field(title: app.words("phone_h"), text: $phone, keyboard: .phonePad, content: .telephoneNumber, id: "phone")
             Text(app.words("phone_p")).style(.body).foregroundStyle(Color.ink)
@@ -123,6 +126,7 @@ struct PhoneScreen: View {
             BigButton(title: app.words("send_code"), symbol: "message.fill", isBusy: work.isBusy, action: send).accessibilityIdentifier("send")
             SampleButton(line: "sample_btn") { phone = SampleServer.phone }
             BigButton(title: app.words("use_pin"), symbol: "lock.fill", kind: .quiet) { steps.append(.usePin) }.accessibilityIdentifier("use-pin")
+            BigButton(title: app.words("staff_use"), symbol: "person.text.rectangle", kind: .quiet) { steps.append(.staffCode) }.accessibilityIdentifier("staff-code")
             BigButton(title: app.words("language"), symbol: "globe", kind: .quiet) { app.speaker.stop(); app.isChoosingLanguage = true }.accessibilityIdentifier("change-language")
         }
     }
@@ -157,8 +161,63 @@ struct CodeScreen: View {
 
     private func check() {
         work.run {
-            guard try await app.api.signIn(phone: phone, code: code) else { return work.problem = "wrong_app" }
-            steps = [.setPin]
+            do {
+                guard try await app.api.signIn(phone: phone, code: code) else { return work.problem = "wrong_app" }
+                steps = [.setPin]
+            } catch APIError.whichWorker(let ticket) { steps = [.which(ticket: ticket, newPin: nil)] } // the code is used up, so back leads to the start
+        }
+    }
+}
+
+/// Several workers use this number. The app says only that, never who or how many, and asks for the end of the worker's own card number.
+struct WhichCardScreen: View {
+    @EnvironmentObject var app: AppModel
+    let ticket: String
+    let newPin: String?
+    @Binding var steps: [SignInFlow.Step]
+    @StateObject private var work = Work()
+    @State private var last = ""
+
+    var body: some View {
+        Screen(title: { $0("many_h") }, picture: "card", ground: .marigold, back: { steps = [] }, read: { [$0("many_p")] }) {
+            Text(app.words("many_p")).style(.body).foregroundStyle(Color.ink)
+            Field(title: app.words("last"), text: $last, keyboard: .numbersAndPunctuation, id: "last")
+            WrongLine(key: work.problem)
+            BigButton(title: app.words("next"), symbol: "checkmark", isBusy: work.isBusy, action: choose).disabled(last.count < 4).accessibilityIdentifier("next")
+            SampleButton(line: "sample_code") { last = SampleServer.sharedDigits[0] }
+        }
+    }
+
+    private func choose() {
+        work.run {
+            guard try await app.api.signIn(ticket: ticket, lastDigits: last) else { return work.problem = "wrong_app" }
+            guard let newPin else { return steps = [.setPin] }
+            try await app.api.setPin(newPin)
+            app.signedIn()
+        }
+    }
+}
+
+/// For a worker without a phone: a code that Ankita's staff gives them, good once.
+struct StaffCodeScreen: View {
+    @EnvironmentObject var app: AppModel
+    @Binding var steps: [SignInFlow.Step]
+    @StateObject private var work = Work()
+    @State private var code = ""
+
+    var body: some View {
+        Screen(title: { $0("staff_h") }, picture: "field", ground: .marigold, back: { steps.removeLast() }, read: { [$0("staff_p")] }) {
+            Text(app.words("staff_p")).style(.body).foregroundStyle(Color.ink)
+            Field(title: app.words("staff_h"), text: Binding(get: { code }, set: { code = $0.uppercased() }), keyboard: .asciiCapable, id: "code")
+            WrongLine(key: work.problem)
+            BigButton(title: app.words("next"), symbol: "checkmark", isBusy: work.isBusy) {
+                work.run {
+                    guard try await app.api.signIn(staffCode: code) else { return work.problem = "wrong_app" }
+                    steps = [.setPin]
+                }
+            }
+            .disabled(code.count < 6).accessibilityIdentifier("next")
+            SampleButton(line: "sample_code") { code = SampleServer.staffCode }
         }
     }
 }
@@ -225,29 +284,43 @@ struct SetPinScreen: View {
     }
 }
 
+/// A PIN with the phone number, or with the number on the labour card for workers who share a phone or have none.
 struct UsePinScreen: View {
     @EnvironmentObject var app: AppModel
+    let byCard: Bool
     @Binding var steps: [SignInFlow.Step]
     @StateObject private var work = Work()
     @State private var phone = ""
+    @State private var card = ""
     @State private var pin = ""
 
     var body: some View {
-        Screen(title: { $0("pinin_h") }, picture: "secret", ground: .marigold, back: { steps.removeLast() }, read: { [$0("phone_h"), $0("pin"), $0("forgot")] }) {
-            Field(title: app.words("phone_h"), text: $phone, keyboard: .phonePad, content: .telephoneNumber, id: "phone")
+        Screen(title: { $0("pinin_h") }, picture: byCard ? "card" : "secret", ground: .marigold, back: { steps.removeLast() }, read: { [$0(byCard ? "reg_p" : "phone_h"), $0("pin"), $0(byCard ? "staff_use" : "forgot")] }) {
+            if byCard {
+                Field(title: app.words("reg_p"), text: Binding(get: { card }, set: { card = $0.uppercased() }), keyboard: .asciiCapable, id: "card-number")
+            } else {
+                Field(title: app.words("phone_h"), text: $phone, keyboard: .phonePad, content: .telephoneNumber, id: "phone")
+            }
             Text(app.words("pin")).style(.body, bold: true).foregroundStyle(Color.ink)
             Digits(text: $pin, count: 4, label: app.words("pin"), isSecret: true, id: "pin")
             WrongLine(key: work.problem)
             BigButton(title: app.words("m_signin"), symbol: "lock.open.fill", isBusy: work.isBusy) {
-                guard let number = Rules.phone(phone) else { return work.problem = "bad_phone" }
+                let number = byCard ? card.trimmingCharacters(in: .whitespaces) : Rules.phone(phone) ?? ""
+                if number.isEmpty { return work.problem = byCard ? "e_reg" : "bad_phone" }
                 work.run {
-                    guard try await app.api.signIn(phone: number, pin: pin) else { return work.problem = "wrong_app" }
+                    guard try await byCard ? app.api.signIn(card: number, pin: pin) : app.api.signIn(phone: number, pin: pin) else { return work.problem = "wrong_app" }
                     app.signedIn()
                 }
             }
             .disabled(pin.count < 4)
-            SampleButton(line: "sample_btn") { phone = SampleServer.phone; pin = SampleServer.pin }
-            BigButton(title: app.words("forgot"), kind: .quiet) { steps.append(.newPin) }
+            .accessibilityIdentifier("sign-in")
+            SampleButton(line: "sample_btn") { phone = SampleServer.phone; card = SampleServer.cardNumber; pin = SampleServer.pin }
+            if byCard {
+                BigButton(title: app.words("staff_use"), kind: .quiet) { steps.append(.staffCode) } // also the way back in when the PIN is forgotten
+            } else {
+                BigButton(title: app.words("reg_use"), symbol: "creditcard.fill", kind: .quiet) { steps.append(.useCard) }.accessibilityIdentifier("use-card")
+                BigButton(title: app.words("forgot"), kind: .quiet) { steps.append(.newPin) }
+            }
         }
     }
 }
@@ -281,7 +354,12 @@ struct NewPinScreen: View {
                     BigButton(title: app.words("save"), symbol: "lock.fill", isBusy: work.isBusy) {
                         guard let number = Rules.phone(phone) else { return }
                         guard Rules.pinIsGood(pin) else { return work.problem = "pin_simple" }
-                        work.run { try await app.api.resetPin(phone: number, code: code, pin: pin); isDone = true }
+                        work.run {
+                            do {
+                                try await app.api.resetPin(phone: number, code: code, pin: pin)
+                                isDone = true
+                            } catch APIError.whichWorker(let ticket) { steps = [.which(ticket: ticket, newPin: pin)] }
+                        }
                     }
                     .disabled(code.count < 6 || pin.count < 4)
                     SampleButton(line: "sample_code") { code = SampleServer.code }

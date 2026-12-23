@@ -64,6 +64,18 @@ final class RulesTests: XCTestCase {
         XCTAssertNil(c.checkedAmount)
     }
 
+    func testCardNeverSaysMoreThanTheListKnows() {
+        func lines(_ status: String, _ got: String, _ hasDate: Bool = false) -> [String] {
+            CardState.lines(WorkerRecord(name: "A", cardStatus: status, cardReceived: got, camps: []), hasDate: hasDate)
+        }
+        XCTAssertEqual(lines("approved", "yes"), ["given", "got_yes"])
+        XCTAssertEqual(lines("approved", "no", true), ["got_no"])
+        XCTAssertEqual(lines("approved", "unknown"), ["given"], "nobody wrote it down: that is not a no")
+        XCTAssertEqual(lines("waiting", "no"), ["checked"])
+        XCTAssertEqual(lines("something_new", "yes"), [])
+        XCTAssertEqual(CardState.lines(nil, hasDate: false), [])
+    }
+
     func testSpokenQuestions() {
         XCTAssertEqual(Question.about("when does my scholarship start"), .school)
         XCTAssertEqual(Question.about("मेरी अर्जी का क्या हुआ"), .claim)

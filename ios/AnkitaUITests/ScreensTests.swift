@@ -94,6 +94,26 @@ final class ScreensTests: XCTestCase {
         tap("back"); tap("use-pin"); see("pin"); shot("24 use pin")
     }
 
+    func testSharedPhone() {
+        tap("language-en")
+        tap("phone").typeText("6000009001")
+        tap("send"); see("code"); tap("sample"); tap("next")
+        see("last"); shot("25 which card")
+        tap("last").typeText("9999")
+        tap("next"); see("wrong"); tap("sample"); tap("next")
+        see("pin"); tap("later"); see("scheme-FUNERAL_EXPENSES")
+        tap("tab-card"); see("card"); shot("26 card and camps")
+        app.swipeUp(); sleep(1); shot("27 camps")
+    }
+
+    func testWithoutAPhone() {
+        tap("language-hi"); tap("staff-code"); see("code"); tap("sample"); shot("28 staff code"); tap("next")
+        see("pin"); tap("later"); see("scheme-FUNERAL_EXPENSES")
+        tap("tab-card"); tap("sign-out"); tap("yes")
+        tap("use-pin"); tap("use-card"); see("card-number"); tap("sample"); shot("29 card number and PIN"); tap("sign-in")
+        see("scheme-FUNERAL_EXPENSES")
+    }
+
     private func walk(_ l: String) {
         signIn(l)
         shot("\(l) 1 benefits")

@@ -28,15 +28,22 @@ enum APIError: Error, Equatable {
     case signedOut
     /// The server said no. `code` is its stable reason.
     case refused(status: Int, code: String?)
+    /// The code was right, and more than one worker uses this number. The ticket goes back with the last digits of the worker's own card.
+    case whichWorker(ticket: String)
 
     /// The line in Text/*.json that tells the worker. Nothing they typed is ever repeated.
     static func line(_ error: Error) -> String {
         switch error as? APIError {
         case .offline: "e_offline"
         case .signedOut: "e_session"
+        case .whichWorker: "many_p"
         case let .refused(status, code):
             switch (status, code) {
+            case (_, "invalid_card_or_pin"): "e_reg"
             case (_, "weak_pin"): "pin_simple"
+            case (_, "wrong_digits"): "e_last"
+            case (_, "more_digits_needed"): "e_whole"
+            case (_, "invalid_code"): "e_staff"
             case (401, _): "e_code"
             case (403, _): "e_forbidden"
             case (404, _): "e_missing"
@@ -81,6 +88,9 @@ actor AnkitaAPI {
     private struct Phone: Codable { var phone: String; var purpose: String? }
     private struct PhoneCode: Codable { var phone: String; var code: String }
     private struct PhonePin: Codable { var phone: String; var pin: String }
+    private struct CardPin: Codable { var registrationNo: String; var pin: String }
+    private struct Choice: Codable { var choiceTicket: String; var lastDigits: String }
+    private struct StaffCode: Codable { var code: String }
     private struct Pin: Codable { var pin: String }
     private struct PinReset: Codable { var phone: String; var code: String; var newPin: String }
     private struct Refresh: Codable { var refreshToken: String }
@@ -96,6 +106,23 @@ actor AnkitaAPI {
 
     func signIn(phone: String, pin: String) async throws -> Bool {
         try await finish(call("POST", "auth/worker/pin/login", json(PhonePin(phone: phone, pin: pin)), signedIn: false))
+    }
+
+    /// With the number on the labour card, for workers who share a phone or have none.
+    func signIn(card: String, pin: String) async throws -> Bool {
+        do {
+            return try await finish(call("POST", "auth/worker/pin/login", json(CardPin(registrationNo: card, pin: pin)), signedIn: false))
+        } catch APIError.refused(401, _) { throw APIError.refused(status: 401, code: "invalid_card_or_pin") }
+    }
+
+    /// After `whichWorker`: the last four or more digits of the card or receipt say which of them this is.
+    func signIn(ticket: String, lastDigits: String) async throws -> Bool {
+        try await finish(call("POST", "auth/worker/otp/choose", json(Choice(choiceTicket: ticket, lastDigits: lastDigits)), signedIn: false))
+    }
+
+    /// A one-time code that Ankita's staff gave to a worker without a phone.
+    func signIn(staffCode: String) async throws -> Bool {
+        try await finish(call("POST", "auth/worker/code/login", json(StaffCode(code: staffCode)), signedIn: false))
     }
 
     func setPin(_ pin: String) async throws {
@@ -146,6 +173,7 @@ actor AnkitaAPI {
 
     func schemes() async throws -> Fetched<[SchemeChip]> { try await saved("schemes." + language.rawValue, "me/schemes") }
     func worker() async throws -> Fetched<WorkerDetail> { try await saved("worker", "workers/\(me())") }
+    func record() async throws -> Fetched<WorkerRecord> { try await saved("record", "me/record") }
     func nominees() async throws -> Fetched<Nominees> { try await saved("nominees", "workers/\(me())/nominees") }
     func family() async throws -> Fetched<[Dependant]> { try await saved("family", "workers/\(me())/dependants") }
 
@@ -243,7 +271,9 @@ actor AnkitaAPI {
 
     private func check(_ http: HTTPURLResponse, _ data: Data) throws {
         guard !(200..<300).contains(http.statusCode) else { return }
-        throw APIError.refused(status: http.statusCode, code: (try? Wire.decoder.decode(Problem.self, from: data))?.code)
+        let problem = try? Wire.decoder.decode(Problem.self, from: data)
+        if problem?.code == "worker_choice_needed", let ticket = problem?.choiceTicket { throw APIError.whichWorker(ticket: ticket) }
+        throw APIError.refused(status: http.statusCode, code: problem?.code)
     }
 
     /// Sends with the current token. On 401 it renews the token once and tries again; if that is refused, the worker has to sign in again.
