@@ -24,7 +24,8 @@ export function site(lang, t, c, hi, n) {
   const needs = [['register', 'need_register', 'register'], ['renew', 'need_renew', 'renew'], ['benefits', 'need_benefits', 'benefits'], ['help', 'need_help', 'help'], ['accident', 'need_accident', 'accident']];
   const tiles = (skip) => `<nav class="need" aria-label="${esc(t.need_h)}">${needs.filter((n) => n[2] !== skip).map(([p, k, page]) => `<a class="n-${page}" href="${to(page)}">${pic(p)}${say('span', k)}</a>`).join('')}</nav>`;
   const again = (skip) => sect(`${h2('need_h')}${tiles(skip)}`, 'again');
-  const cheats = sect(`${h2('cheat_h')}<ul class="grid three">${[['secret', 'cheat1'], ['receipt', 'cheat2'], ['cheat', 'cheat3']].map(([p, k]) => `<li>${pic(p)}${say('span', k)}</li>`).join('')}</ul>`, 'cheats');
+  // The alert: three sections of full colour, one warning in each. The colours and the slant are in site.css.
+  const cheats = `<section class="alert"><div class="wrap">${h2('cheat_h')}</div><ul>${[['secret', 'cheat1'], ['receipt', 'cheat2'], ['cheat', 'cheat3']].map(([p, k]) => `<li>${pic(`${p}alertclear`)}${say('span', k)}</li>`).join('')}</ul></section>`;
   const cardSteps = steps([['form', 's1', 's1p'], ['agree', 's2', 's2p'], ['board', 's3', 's3p'], ['card', 's4', 's4p']]);
   const fee = (list) => `<div class="fees">${list.map(([n, k]) => `<p>${say('span', k)}<strong data-say="${n}"><bdi>₹${n}</bdi></strong></p>`).join('')}</div>`;
   const opened = (d) => c.doors[d].open && c.doors[d].url;
