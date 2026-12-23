@@ -81,12 +81,15 @@ class DashboardTest : AnalyticsTestBase() {
     }
 
     @Test
-    fun `origins lists home states and hides small groups`() {
+    fun `workers lists home states, hides small groups and totals the funnel`() {
         val d = newDistrict()
         val ws = seedEnrollments(d, 16)
         ws.take(12).forEach { owner.update("UPDATE worker SET is_migrant = true, origin_state = 'Odisha' WHERE id = ?", it) }
         ws.drop(12).forEach { owner.update("UPDATE worker SET is_migrant = true, origin_state = 'Bihar' WHERE id = ?", it) }
-        val rows = tile(get("/v1/admin/dashboard/origins", coordinator(d)).expect(200).body(), "origin_states")["rows"].associate { it[0].asText() to it[1].asText() }
+        val body = get("/v1/admin/dashboard/workers", coordinator(d)).expect(200).body()
+        assertEquals(listOf("origin_states", "funnel_total", "claims_stuck_total"), body["tiles"].map { it["id"].asText() })
+        assertEquals("16", tile(body, "funnel_total")["rows"][0][0].asText())
+        val rows = tile(body, "origin_states")["rows"].associate { it[0].asText() to it[1].asText() }
         assertEquals(mapOf("Bihar" to "<10", "Odisha" to "12"), rows)
     }
 }

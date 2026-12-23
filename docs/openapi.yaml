@@ -4175,7 +4175,7 @@ paths:
       tags:
       - Analytics
       summary: "Canned admin dashboard: overview | field-team | renewals | activity\
-        \ | origins"
+        \ | workers"
       description: "Fixed queries over the de-identified analytics views, run through\
         \ the same guard, read-only role, region row-level security and small-cell\
         \ suppression as POST /v1/admin/ask: counts below 10 come back as \"<10\"\
@@ -4185,9 +4185,10 @@ paths:
         \ per-tech and per-day metrics of the last 7 days (employee codes, never names).\
         \ `renewals`: renewals due by bucket and district. `activity`: team totals\
         \ per day from `from` to `to` (both included, India dates, default the last\
-        \ 30 days, at most 800 days; days without work are left out). `origins`: workers\
-        \ by home state. Admin roles only. 404 `dashboard_not_found`. One `dashboard.read`\
-        \ audit row per call (optional `reason`)."
+        \ 30 days, at most 800 days; days without work are left out). `workers`: home\
+        \ states, the funnel and stuck claims for the caller's whole area. Admin roles\
+        \ only. 404 `dashboard_not_found`. One `dashboard.read` audit row per call\
+        \ (optional `reason`)."
       operationId: get_5
       parameters:
       - name: name
@@ -4200,7 +4201,7 @@ paths:
           - field-team
           - renewals
           - activity
-          - origins
+          - workers
       - name: reason
         in: query
         required: false

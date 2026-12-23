@@ -96,9 +96,14 @@ class DashboardService(
                 "SELECT day, sum(hours_on_site) AS hours_on_site, sum(claims_followed_up) AS claims_followed_up " +
                     "FROM tech_daily_metrics WHERE day >= DATE '$from' AND day <= DATE '$to' GROUP BY day ORDER BY day"),
         )
-        "origins" -> listOf(
+        // whole-area totals: summing the per-district tiles of `overview` would drop every district below the small-group limit
+        "workers" -> listOf(
             Tile("origin_states", "Home states of registered workers",
                 "SELECT origin_state, sum(workers) AS workers FROM origin_states GROUP BY origin_state ORDER BY origin_state"),
+            Tile("funnel_total", "Welfare funnel: met to paid, all districts",
+                "SELECT sum(met) AS met, sum(form_filled) AS form_filled, sum(submitted) AS submitted, sum(approved) AS approved, sum(claimed) AS claimed, sum(paid) AS paid FROM claims_funnel"),
+            Tile("claims_stuck_total", "Claims open for more than 30 days, by scheme",
+                "SELECT scheme_code, sum(stuck_claims) AS stuck_claims FROM claims_stuck_30d GROUP BY scheme_code ORDER BY scheme_code"),
         )
         else -> throw NotFoundException("Unknown dashboard", "dashboard_not_found")
     }
@@ -150,7 +155,7 @@ class DashboardService(
     }
 
     companion object {
-        val NAMES = listOf("overview", "field-team", "renewals", "activity", "origins")
+        val NAMES = listOf("overview", "field-team", "renewals", "activity", "workers")
         const val MAX_DAYS = 800L
         private val IST: ZoneId = ZoneId.of("Asia/Kolkata")
     }
@@ -162,16 +167,16 @@ class DashboardService(
 class DashboardController(private val dashboards: DashboardService) {
     @GetMapping("/v1/admin/dashboard/{name}")
     @Operation(
-        summary = "Canned admin dashboard: overview | field-team | renewals | activity | origins",
+        summary = "Canned admin dashboard: overview | field-team | renewals | activity | workers",
         description = "Fixed queries over the de-identified analytics views, run through the same guard, read-only role, region row-level security and small-cell " +
             "suppression as POST /v1/admin/ask: counts below 10 come back as \"<10\". `overview`: enrollments by district and status, funnel met -> paid, renewals " +
             "due 30/60/90, claims stuck over 30 days, and category totals (only with `view_social_category`; otherwise listed in `omitted_tiles`). `field-team`: " +
             "per-tech and per-day metrics of the last 7 days (employee codes, never names). `renewals`: renewals due by bucket and district. `activity`: team totals per day " +
-            "from `from` to `to` (both included, India dates, default the last 30 days, at most 800 days; days without work are left out). `origins`: workers by home state. Admin roles only. " +
+            "from `from` to `to` (both included, India dates, default the last 30 days, at most 800 days; days without work are left out). `workers`: home states, the funnel and stuck claims for the caller's whole area. Admin roles only. " +
             "404 `dashboard_not_found`. One `dashboard.read` audit row per call (optional `reason`).",
     )
     fun get(
-        @Parameter(schema = Schema(allowableValues = ["overview", "field-team", "renewals", "activity", "origins"])) @PathVariable name: String,
+        @Parameter(schema = Schema(allowableValues = ["overview", "field-team", "renewals", "activity", "workers"])) @PathVariable name: String,
         @RequestParam("reason", required = false) reason: String?,
         @Parameter(description = "First day, `activity` only") @RequestParam("from", required = false) from: LocalDate?,
         @Parameter(description = "Last day, `activity` only") @RequestParam("to", required = false) to: LocalDate?,
