@@ -1,0 +1,452 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+		EC48BBDB899DE84F86810821 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 244210E48437B6556980A702;
+			proxyType = 1;
+			remoteGlobalIDString = 6177658C9D233636E7A792DB;
+			remoteInfo = Ankita;
+		};
+		4878EF3C1E9BD686D5468EFB /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 6177658C9D233636E7A792DB;
+			targetProxy = EC48BBDB899DE84F86810821;
+		};
+		43AB2AA4356755F71901646D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 244210E48437B6556980A702;
+			proxyType = 1;
+			remoteGlobalIDString = 6177658C9D233636E7A792DB;
+			remoteInfo = Ankita;
+		};
+		506C2B725EAD8F3C34801D93 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 6177658C9D233636E7A792DB;
+			targetProxy = 43AB2AA4356755F71901646D;
+		};
+		D42A34869A01159C02488834 /* Ankita.app */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = Ankita.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		7F09EAFF4B14AA66298BC029 /* AnkitaTests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.cfbundle";
+			includeInIndex = 0;
+			path = AnkitaTests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		3631AA3E983F35D6121CB17F /* AnkitaUITests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.cfbundle";
+			includeInIndex = 0;
+			path = AnkitaUITests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		8C74E8B15C4BD163C9A2FC78 /* Base.xcconfig */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.xcconfig;
+			path = Base.xcconfig;
+			sourceTree = "<group>";
+		};
+		BE2CBC5BD82602BA165952ED /* Info.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Info.plist;
+			sourceTree = "<group>";
+		};
+		0D9513D6F4D7C36D8857F412 /* Ankita */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Ankita;
+			sourceTree = "<group>";
+		};
+		7ABC810BBDCEE842DA556A65 /* AnkitaTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = AnkitaTests;
+			sourceTree = "<group>";
+		};
+		E6C4F85D9E8AA06FE98DE1F2 /* AnkitaUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = AnkitaUITests;
+			sourceTree = "<group>";
+		};
+		B79606FB3AFEA5BD1609ED40 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				8C74E8B15C4BD163C9A2FC78,
+				BE2CBC5BD82602BA165952ED,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		0A3E27B8CA818264D75C8D81 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				D42A34869A01159C02488834,
+				7F09EAFF4B14AA66298BC029,
+				3631AA3E983F35D6121CB17F,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		0D6E4079E36703EBD37C0072 /* Main */ = {
+			isa = PBXGroup;
+			children = (
+				0D9513D6F4D7C36D8857F412,
+				7ABC810BBDCEE842DA556A65,
+				E6C4F85D9E8AA06FE98DE1F2,
+				B79606FB3AFEA5BD1609ED40,
+				0A3E27B8CA818264D75C8D81,
+			);
+			sourceTree = "<group>";
+		};
+		EA45AFE1638246807C727241 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FFEF2A36D3492D1BD6E3D2D0 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7CEBE669A49D72561612269A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6177658C9D233636E7A792DB /* Ankita */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E3B7C8BC0FD708FDB42B5026;
+			buildPhases = (
+				EA45AFE1638246807C727241,
+				FFEF2A36D3492D1BD6E3D2D0,
+				7CEBE669A49D72561612269A,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				0D9513D6F4D7C36D8857F412,
+			);
+			name = Ankita;
+			productName = Ankita;
+			productReference = D42A34869A01159C02488834;
+			productType = "com.apple.product-type.application";
+		};
+		DF04F9DD6D2179CED6B19E7E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5C299FA651B9DDDD45B21EE1 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0B7384F9AD546D10DF200C2B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AB25A823A6F9826182152856 /* AnkitaTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 69D807D8C232D93D6B7F5313;
+			buildPhases = (
+				DF04F9DD6D2179CED6B19E7E,
+				5C299FA651B9DDDD45B21EE1,
+				0B7384F9AD546D10DF200C2B,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				4878EF3C1E9BD686D5468EFB,
+			);
+			fileSystemSynchronizedGroups = (
+				7ABC810BBDCEE842DA556A65,
+			);
+			name = AnkitaTests;
+			productName = AnkitaTests;
+			productReference = 7F09EAFF4B14AA66298BC029;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		1E1FFBD1CCF02C0E9A2E720F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		28679CB91066C11B55F078F8 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B5B01F6C9841D6B8E4410EF5 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2712655987AB62608384FE0D /* AnkitaUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3AA37586DD44990AD26C3DB4;
+			buildPhases = (
+				1E1FFBD1CCF02C0E9A2E720F,
+				28679CB91066C11B55F078F8,
+				B5B01F6C9841D6B8E4410EF5,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				506C2B725EAD8F3C34801D93,
+			);
+			fileSystemSynchronizedGroups = (
+				E6C4F85D9E8AA06FE98DE1F2,
+			);
+			name = AnkitaUITests;
+			productName = AnkitaUITests;
+			productReference = 3631AA3E983F35D6121CB17F;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		244210E48437B6556980A702 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2600;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					6177658C9D233636E7A792DB = {
+						CreatedOnToolsVersion = 26.0;
+					};
+					AB25A823A6F9826182152856 = {
+						CreatedOnToolsVersion = 26.0;
+						TestTargetID = 6177658C9D233636E7A792DB;
+					};
+					2712655987AB62608384FE0D = {
+						CreatedOnToolsVersion = 26.0;
+						TestTargetID = 6177658C9D233636E7A792DB;
+					};
+				};
+			};
+			buildConfigurationList = 400AA7302DF21104BDA22B59;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+				hi,
+				te,
+				ur,
+				or,
+				kn,
+				ta,
+			);
+			mainGroup = 0D6E4079E36703EBD37C0072;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 0A3E27B8CA818264D75C8D81;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				6177658C9D233636E7A792DB,
+				AB25A823A6F9826182152856,
+				2712655987AB62608384FE0D,
+			);
+		};
+		2ADE1719375A666A764BB50D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 8C74E8B15C4BD163C9A2FC78;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		69D02AC7B3BD1E7260EE12CD /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 8C74E8B15C4BD163C9A2FC78;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		442805F3E9DDB8B45CD3F716 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ANKITA_APP_ID)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		5F4B8FEA2D87CA71A3C9B610 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ANKITA_APP_ID)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		EF9D2E09E0D7F7EA0E36C215 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ANKITA_APP_ID).tests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Ankita.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Ankita";
+			};
+			name = Debug;
+		};
+		4D032AE3DACDB87E366E1849 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ANKITA_APP_ID).tests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Ankita.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Ankita";
+			};
+			name = Release;
+		};
+		4300D34A6A9CFC76A880132F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ANKITA_APP_ID).uitests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Ankita;
+			};
+			name = Debug;
+		};
+		B096FB205304D3757B526D19 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ANKITA_APP_ID).uitests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Ankita;
+			};
+			name = Release;
+		};
+		400AA7302DF21104BDA22B59 /* Build configuration list for project */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2ADE1719375A666A764BB50D,
+				69D02AC7B3BD1E7260EE12CD,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E3B7C8BC0FD708FDB42B5026 /* Build configuration list for Ankita */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				442805F3E9DDB8B45CD3F716,
+				5F4B8FEA2D87CA71A3C9B610,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		69D807D8C232D93D6B7F5313 /* Build configuration list for AnkitaTests */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EF9D2E09E0D7F7EA0E36C215,
+				4D032AE3DACDB87E366E1849,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		3AA37586DD44990AD26C3DB4 /* Build configuration list for AnkitaUITests */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4300D34A6A9CFC76A880132F,
+				B096FB205304D3757B526D19,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+	};
+	rootObject = 244210E48437B6556980A702;
+}

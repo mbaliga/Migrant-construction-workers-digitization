@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "அங்கிதா";
+"NSMicrophoneUsageDescription" = "நீங்கள் பேசிக் கேள்வி கேட்பதற்காக.";
+"NSSpeechRecognitionUsageDescription" = "உங்கள் பேச்சை உங்கள் போன் எழுத்தாக மாற்றும். அந்த ரெக்கார்டிங் யாருக்கும் போகாது.";

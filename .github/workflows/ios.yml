@@ -1,0 +1,158 @@
+# The Ankita worker app for iPhone: rules and server calls checked, every screen opened on a simulated iPhone, and a release build made.
+# Nothing is sent to Apple from here except by the TestFlight job, and that runs only when somebody starts it by hand (docs/IOS_BETA.md).
+name: iPhone
+on:
+  push:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+    inputs:
+      testflight:
+        description: "Send this build to TestFlight"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+env:
+  PHONE: platform=iOS Simulator,name=iPhone 17
+
+jobs:
+  # On Intel Macs, because GitHub has too few of the newer ones: on 23 December 2026 jobs waited half an hour and were then given up.
+  # They are slow, so the walks through the app are shared between three of them; more would each wait for a Mac and for its first start.
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: "rules, English and signing in", only: "-only-testing:AnkitaTests -only-testing:AnkitaUITests/ScreensTests/testEveryScreen -only-testing:AnkitaUITests/ScreensTests/testWrongCode -only-testing:AnkitaUITests/ScreensTests/testSharedPhone -only-testing:AnkitaUITests/ScreensTests/testWithoutAPhone -only-testing:AnkitaUITests/ScreensTests/testRenewalDueWorker -only-testing:AnkitaUITests/ScreensTests/testLargeText" }
+          - { name: "card, help and deleting a record", only: "-only-testing:AnkitaUITests/ScreensTests/testCard -only-testing:AnkitaUITests/ScreensTests/testPermissionsAndHelp -only-testing:AnkitaUITests/ScreensTests/testDeleteMyRecord -only-testing:AnkitaUITests/ScreensTests/testStaffAskedToDelete" }
+          - { name: "seven more languages", only: "-only-testing:AnkitaUITests/ScreensTests/testTelugu -only-testing:AnkitaUITests/ScreensTests/testHindi -only-testing:AnkitaUITests/ScreensTests/testUrdu -only-testing:AnkitaUITests/ScreensTests/testOdia -only-testing:AnkitaUITests/ScreensTests/testBhojpuri -only-testing:AnkitaUITests/ScreensTests/testKannada -only-testing:AnkitaUITests/ScreensTests/testTamil" }
+    name: ${{ matrix.part.name }}
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Newest Xcode 26 # App Store Connect takes nothing older
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+      - name: A simulated iPhone 17, where the Mac has none
+        run: |
+          xcrun simctl list devices available | grep -q "iPhone 17 (" && exit 0
+          xcrun simctl list runtimes
+          xcodebuild -downloadPlatform iOS -architectureVariant universal | tail -3
+          xcrun simctl list runtimes; xcrun simctl list devices available | head -20
+          xcrun simctl list devices available | grep -q "iPhone 17 (" || xcrun simctl create "iPhone 17" "iPhone 17"
+      - name: Build
+        working-directory: ios
+        run: |
+          xcodebuild -version
+          set -o pipefail
+          xcodebuild build-for-testing -project Ankita.xcodeproj -scheme Ankita -destination "$PHONE" -derivedDataPath build/dd 2>&1 | tee build.log | grep -E "error:|warning: |\*\*" | sort -u | tail -60 || { tail -60 build.log; exit 1; }
+      - name: Start the simulated iPhone and open the app once # the first start takes minutes on these Macs, and would be blamed on the first test
+        timeout-minutes: 20
+        continue-on-error: true # only a warm-up: the walks wait by themselves until the phone answers
+        working-directory: ios
+        run: |
+          set +e
+          warm() {
+            xcrun simctl boot "iPhone 17"
+            xcrun simctl bootstatus "iPhone 17" -b | tail -1
+            xcodebuild test-without-building -project Ankita.xcodeproj -scheme Ankita -destination "$PHONE" -derivedDataPath build/dd -only-testing:AnkitaUITests/WarmUp 2>&1 | grep -E "Test Case|error"
+          }
+          warm & pid=$!
+          for i in $(seq 110); do kill -0 $pid 2>/dev/null || exit 0; sleep 10; done # it has hung once: then the phone is started afresh
+          pkill -9 simctl; pkill -9 xcodebuild; kill -9 $pid; xcrun simctl shutdown all || true
+      - name: Test
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -project Ankita.xcodeproj -scheme Ankita -destination "$PHONE" -derivedDataPath build/dd -resultBundlePath build/result.xcresult ${{ matrix.part.only }} -test-timeouts-enabled YES -default-test-execution-time-allowance 1800 -maximum-test-execution-time-allowance 1800 2>&1 \
+            | tee test.log | grep --line-buffered -E "VOICE|Test Case .*(started|passed|failed)|error:|Executed|\*\*" || { tail -80 test.log; exit 1; }
+      - name: What was slow or stuck
+        if: failure() || cancelled()
+        working-directory: ios
+        run: grep -E "Test (Case|Suite) |error:|Restarting|hang|XCTest" test.log | tail -60; tail -25 test.log
+      - name: Pictures of the screens
+        if: always()
+        working-directory: ios
+        run: |
+          xcrun xcresulttool export attachments --path build/result.xcresult --output-path build/shots
+          python3 -m venv build/py && build/py/bin/pip -q install pillow
+          build/py/bin/python tools/sheet.py build/shots build/sheets
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "iphone-screens-${{ strategy.job-index }}", path: ios/build/sheets, retention-days: 30 }
+
+  release:
+    name: release build for a real iPhone
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Newest Xcode 26 # App Store Connect takes nothing older
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+      - name: Archive, not signed
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild archive -project Ankita.xcodeproj -scheme Ankita -destination generic/platform=iOS -archivePath build/Ankita.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" 2>&1 | tee build.log | grep -E "error:|warning: |\*\*" | sort -u | tail -40 || { tail -60 build.log; exit 1; }
+      - name: Check what was built
+        working-directory: ios
+        run: |
+          app=build/Ankita.xcarchive/Products/Applications/Ankita.app; p="$app/Info.plist"
+          for k in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion MinimumOSVersion DTSDKName AnkitaServer AnkitaTrial; do echo "$k: $(plutil -extract $k raw "$p")"; done
+          [ "$(plutil -extract AnkitaTrial raw "$p")" = YES ] || { echo "::error::a beta build must carry the trial notice"; exit 1; }
+          for l in te hi ur or bho kn ta en; do test -f "$app/$l.json" || { echo "::error::no words for $l"; exit 1; }; done
+          test -f "$app/PrivacyInfo.xcprivacy"; test "$(ls "$app"/*.ttf | wc -l)" -eq 13
+          du -sh "$app"; ls "$app" | head -60
+          (cd build && zip -qry Ankita.xcarchive.zip Ankita.xcarchive)
+      - uses: actions/upload-artifact@v4
+        with: { name: ankita-iphone-release-not-signed, path: ios/build/Ankita.xcarchive.zip, retention-days: 30 }
+
+  testflight:
+    name: TestFlight
+    if: github.event_name == 'workflow_dispatch' && inputs.testflight
+    needs: [test, release]
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Newest Xcode 26 # App Store Connect takes nothing older
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+      - uses: actions/download-artifact@v4
+        with: { name: ankita-iphone-release-not-signed, path: ios/build }
+      - name: Sign and send
+        working-directory: ios
+        env:
+          KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for n in KEY:APPLE_API_KEY_P8 KEY_ID:APPLE_API_KEY_ID ISSUER:APPLE_API_ISSUER_ID TEAM:APPLE_TEAM_ID; do
+            v="${n%%:*}"; [ -n "${!v}" ] || { echo "::error::The secret ${n#*:} is not set yet (docs/IOS_BETA.md)"; missing=1; }
+          done
+          [ -z "$missing" ] || exit 1
+          umask 077; printf '%s\n' "$KEY" > "$RUNNER_TEMP/AuthKey.p8"
+          (cd build && unzip -q Ankita.xcarchive.zip)
+          cat > build/export.plist <<P
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>method</key><string>app-store-connect</string>
+          <key>destination</key><string>upload</string>
+          <key>signingStyle</key><string>automatic</string>
+          <key>teamID</key><string>$TEAM</string>
+          <key>testFlightInternalTestingOnly</key><false/>
+          </dict></plist>
+          P
+          xcodebuild -exportArchive -archivePath build/Ankita.xcarchive -exportOptionsPlist build/export.plist -exportPath build/out -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"
