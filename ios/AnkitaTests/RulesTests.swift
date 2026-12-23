@@ -75,6 +75,7 @@ final class RulesTests: XCTestCase {
     }
 }
 
+@MainActor
 final class WordsTests: XCTestCase {
     func testEveryLanguageHasEveryLine() throws {
         let english = Words.load(.en)

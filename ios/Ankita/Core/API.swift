@@ -86,24 +86,24 @@ actor AnkitaAPI {
     private struct Refresh: Codable { var refreshToken: String }
 
     func requestCode(phone: String, forNewPin: Bool = false) async throws {
-        let _: Nothing = try await call("POST", "auth/worker/otp/request", Phone(phone: phone, purpose: forNewPin ? "pin_reset" : "login"), signedIn: false)
+        let _: Nothing = try await call("POST", "auth/worker/otp/request", json(Phone(phone: phone, purpose: forNewPin ? "pin_reset" : "login")), signedIn: false)
     }
 
     /// Returns false when the account is not a worker's. That person belongs in the staff app, so nothing is kept.
     func signIn(phone: String, code: String) async throws -> Bool {
-        try await finish(call("POST", "auth/worker/otp/verify", PhoneCode(phone: phone, code: code), signedIn: false))
+        try await finish(call("POST", "auth/worker/otp/verify", json(PhoneCode(phone: phone, code: code)), signedIn: false))
     }
 
     func signIn(phone: String, pin: String) async throws -> Bool {
-        try await finish(call("POST", "auth/worker/pin/login", PhonePin(phone: phone, pin: pin), signedIn: false))
+        try await finish(call("POST", "auth/worker/pin/login", json(PhonePin(phone: phone, pin: pin)), signedIn: false))
     }
 
     func setPin(_ pin: String) async throws {
-        let _: Nothing = try await call("POST", "auth/worker/pin/set", Pin(pin: pin))
+        let _: Nothing = try await call("POST", "auth/worker/pin/set", json(Pin(pin: pin)))
     }
 
     func resetPin(phone: String, code: String, pin: String) async throws {
-        let _: Nothing = try await call("POST", "auth/worker/pin/reset", PinReset(phone: phone, code: code, newPin: pin), signedIn: false)
+        let _: Nothing = try await call("POST", "auth/worker/pin/reset", json(PinReset(phone: phone, code: code, newPin: pin)), signedIn: false)
     }
 
     private func finish(_ tokens: AuthTokens) async throws -> Bool {
@@ -126,7 +126,7 @@ actor AnkitaAPI {
     /// Tells the server if it can, and removes everything from the phone either way.
     func signOut() async {
         if let refresh = store.session?.refreshToken {
-            let _: Nothing? = try? await call("POST", "auth/logout", Refresh(refreshToken: refresh))
+            let _: Nothing? = try? await call("POST", "auth/logout", json(Refresh(refreshToken: refresh)))
         }
         forget()
     }
@@ -156,11 +156,11 @@ actor AnkitaAPI {
     }
 
     func change(_ fields: WorkerChange, version: Int) async throws {
-        let _: WorkerSaved = try await call("PATCH", "workers/\(me())", fields, version: version)
+        let _: WorkerSaved = try await call("PATCH", "workers/\(me())", json(fields), version: version)
     }
 
     func replaceNominees(_ people: [NomineeInput], version: Int) async throws {
-        let _: Nominees = try await call("PUT", "workers/\(me())/nominees", NomineesInput(nominees: people), version: version)
+        let _: Nominees = try await call("PUT", "workers/\(me())/nominees", json(NomineesInput(nominees: people)), version: version)
     }
 
     func consents() async throws -> [Consent] { try await call("GET", "workers/\(me())/consents") }
@@ -168,11 +168,11 @@ actor AnkitaAPI {
     func sayYes(_ purpose: String) async throws {
         let body = ConsentInput(purpose: purpose, noticeVersion: "worker-app-v1", language: language.rawValue, method: "app_tap",
                                 givenAt: ISO8601DateFormatter().string(from: Date()))
-        let _: Consent = try await call("POST", "workers/\(me())/consents", body)
+        let _: Consent = try await call("POST", "workers/\(me())/consents", json(body))
     }
 
     func stop(_ consent: Consent) async throws {
-        let _: Nothing = try await call("POST", "workers/\(me())/consents/\(consent.id)/withdraw", Nothing())
+        let _: Nothing = try await call("POST", "workers/\(me())/consents/\(consent.id)/withdraw", json(Nothing()))
     }
 
     // MARK: claims
@@ -183,7 +183,7 @@ actor AnkitaAPI {
     }
 
     func startClaim(_ schemeCode: String) async throws -> Claim {
-        try await call("POST", "claims", ClaimInput(workerId: me(), schemeCode: schemeCode))
+        try await call("POST", "claims", json(ClaimInput(workerId: me(), schemeCode: schemeCode)))
     }
 
     // MARK: how a request goes out
@@ -209,11 +209,12 @@ actor AnkitaAPI {
         }
     }
 
-    private func call<Answer: Decodable>(_ method: String, _ path: String, _ body: (some Encodable)? = Nothing?.none, signedIn: Bool = true, version: Int? = nil) async throws -> Answer {
-        let data = try body.map { try Wire.encoder.encode($0) }
+    private func json(_ value: some Encodable) throws -> Data { try Wire.encoder.encode(value) }
+
+    private func call<Answer: Decodable>(_ method: String, _ path: String, _ body: Data? = nil, signedIn: Bool = true, version: Int? = nil) async throws -> Answer {
         let (answer, http) = try await signedIn
-            ? authorised { self.request(method, path, body: data, token: $0, version: version) }
-            : carry(request(method, path, body: data))
+            ? authorised { self.request(method, path, body: body, token: $0, version: version) }
+            : carry(request(method, path, body: body))
         try check(http, answer)
         if Answer.self == Nothing.self { return Nothing() as! Answer }
         return try Wire.decoder.decode(Answer.self, from: answer)
@@ -263,7 +264,7 @@ actor AnkitaAPI {
         if let running = refreshing { return try await running.value }
         guard let refresh = used.refreshToken else { return nil }
         let task = Task { () throws -> Session? in
-            let (data, http) = try await self.carry(self.request("POST", "auth/refresh", body: Wire.encoder.encode(Refresh(refreshToken: refresh))))
+            let (data, http) = try await self.carry(self.request("POST", "auth/refresh", body: self.json(Refresh(refreshToken: refresh))))
             if http.statusCode >= 500 { throw APIError.refused(status: http.statusCode, code: nil) } // the server is unwell: keep the sign-in
             guard http.statusCode == 200, let t = try? Wire.decoder.decode(AuthTokens.self, from: data) else { return nil }
             return Session(accessToken: t.accessToken, refreshToken: t.refreshToken, role: t.role)

@@ -172,7 +172,6 @@ struct Field: View {
             .keyboardType(keyboard)
             .textContentType(content)
             .autocorrectionDisabled()
-            .multilineTextAlignment(isNumber ? .leading : .leading)
             .environment(\.layoutDirection, isNumber ? .leftToRight : layout)
             .foregroundStyle(Color.ink)
             .padding(.horizontal, 16).padding(.vertical, 12)

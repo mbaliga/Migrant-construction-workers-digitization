@@ -33,7 +33,6 @@ struct LanguageScreen: View {
                 }
                 .padding(.horizontal, 20).padding(.bottom, 12)
             }
-            .scrollBounceBehavior(.basedOnSize)
             Image("scene").resizable().scaledToFit().accessibilityHidden(true)
                 .environment(\.layoutDirection, .leftToRight)
             Text(app.words("notgov")).style(.small).foregroundStyle(.white).multilineTextAlignment(.center)

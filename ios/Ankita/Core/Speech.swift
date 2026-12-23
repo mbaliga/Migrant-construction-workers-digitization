@@ -20,10 +20,15 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         for way in language.spokenAs {
             let fits = all.filter { $0.language.hasPrefix(way.voice) && ($0.language == way.voice || way.voice.contains("-") || $0.language.dropFirst(way.voice.count).first == "-") }
             // Leave out the joke voices, and prefer the clearest one the owner has downloaded
-            let real = fits.filter { !$0.voiceTraits.contains(.isNoveltyVoice) }
+            let real = fits.filter { !isJoke($0) }
             if let best = real.max(by: { $0.quality.rawValue < $1.quality.rawValue }) { return (best, way.words) }
         }
         return nil
+    }
+
+    private static func isJoke(_ v: AVSpeechSynthesisVoice) -> Bool {
+        if #available(iOS 17, *) { return v.voiceTraits.contains(.isNoveltyVoice) }
+        return v.identifier.contains("speech.synthesis.voice")
     }
 
     func toggle(_ screen: UUID, _ lines: [String], voice: AVSpeechSynthesisVoice) {

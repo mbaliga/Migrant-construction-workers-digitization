@@ -45,7 +45,7 @@ struct ClaimScreen: View {
             ForEach(Array(lines(app.words).enumerated()), id: \.offset) { i, line in
                 Text(line).style(i == 0 ? .heading : .body).foregroundStyle(i == 0 && claim.status == "rejected" ? Color.brick : .ink)
             }
-            Row(picture: "field", title: app.words("c_q_p")) {}
+            Row(picture: "field", title: app.words("c_q_p"))
             BigButton(title: app.words("m_help"), symbol: "phone.fill", kind: .quiet) { app.go(.help) }
         }
     }

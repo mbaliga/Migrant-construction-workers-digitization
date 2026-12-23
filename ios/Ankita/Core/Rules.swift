@@ -41,7 +41,7 @@ enum Rules {
 
     /// Four digits, not all the same and not a simple run.
     static func pinIsGood(_ pin: String) -> Bool {
-        pin.count == 4 && pin.allSatisfy(("0"..."9").contains) && Set(pin).count > 1 && !["1234", "4321", "0123", "9876"].contains(pin)
+        pin.count == 4 && pin.allSatisfy { ("0"..."9").contains($0) } && Set(pin).count > 1 && !["1234", "4321", "0123", "9876"].contains(pin)
     }
 
     static func ifsc(_ raw: String) -> String? {

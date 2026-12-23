@@ -88,6 +88,10 @@ struct Row<Detail: View>: View {
     }
 }
 
+extension Row where Detail == EmptyView {
+    init(picture: String, title: String) { self.init(picture: picture, title: title, action: nil, detail: { EmptyView() }) }
+}
+
 struct SchemeScreen: View {
     @EnvironmentObject var app: AppModel
     let code: String
@@ -102,9 +106,9 @@ struct SchemeScreen: View {
                     let state = SchemeState(found)
                     StateTag(state: state, text: state.text(found, app.words)).scaleEffect(1.12, anchor: .leading)
                     if let why = SchemeLook.reason(found, app.words) { Text(why).style(.sub, bold: false) }
-                    Row(picture: "pay", title: money(found, app.words)) {}
+                    Row(picture: "pay", title: money(found, app.words))
                     ForEach(found.nomineeDisplay ?? [], id: \.self) { n in
-                        Row(picture: "nominee", title: app.words("paid_to", n.name, Rules.shareText(n.sharePercent))) {}
+                        Row(picture: "nominee", title: app.words("paid_to", n.name, Rules.shareText(n.sharePercent)))
                     }
                     if state == .active { BigButton(title: app.words("claim_start"), symbol: "square.and.pencil") { app.open(.startClaim(code)) }.accessibilityIdentifier("start-claim") }
                     if state == .renewalDue { BigButton(title: app.words("renew_how_btn"), symbol: "calendar") { app.open(.renewal) } }
@@ -137,10 +141,10 @@ struct RenewalScreen: View {
         Screen(title: { $0("renew_h") }, picture: "renew", ground: .marigold, back: app.back, read: { w in [status(w), w("renew_how")] }) {
             Loaded(load: load, retry: { load = .waiting; tries += 1 }) { card in
                 SavedNotice(isSaved: card.isSaved)
-                Row(picture: "calendar", title: status(app.words)) {
+                Row(picture: "calendar", title: status(app.words), detail: {
                     if let day = card.value?.validUntil { Text(app.words("valid", app.words.day(day))).style(.body).foregroundStyle(Color.ink) }
-                }
-                Row(picture: "field", title: app.words("renew_how")) {}
+                })
+                Row(picture: "field", title: app.words("renew_how"))
                 BigButton(title: app.words("m_help"), symbol: "phone.fill") { app.go(.help) }
             }
         }
