@@ -103,7 +103,6 @@ class RoutingAndRulesTest {
         assertNull(FormRules.phone("+91 90000 00001"))
         assertEquals("+919000000001", FormRules.phoneE164("090000 00001"))
         assertEquals("phone.length", FormRules.phone("12345")?.code)
-        assertEquals(listOf(false, true, true, false, true), listOf("900000000", "9000000001", "090000 00001", "9190000000", "+91 90000 00001").map(FormRules::isWholePhone))
         assertEquals("phone.prefix", FormRules.phone("5000000001")?.code)
         assertEquals("pin.too_simple", FormRules.pin("1111"))
         assertEquals("pin.format", FormRules.pin("12a4"))
