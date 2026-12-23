@@ -6,7 +6,7 @@ running emulator, in every language the app has, puts the keyboard up and looks 
   - when a phone number, code or PIN is complete, the keyboard goes away and the button is in sight, without scrolling.
 
 The answers come from a small stand-in for the server in this file, so no server is needed and nothing real is typed in.
-Usage: keyboard-check.py DIR_WITH_DEBUG_APKS WIDTHxHEIGHT DENSITY FONT_SCALE
+Usage: keyboard-check.py DIR_WITH_DEBUG_APKS WIDTHxHEIGHT DENSITY FONT_SCALE field|en|te|hi   (the field app, or the worker app in that language)
 """
 import json, os, re, subprocess, sys, threading, time
 import xml.etree.ElementTree as ET
@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ADB = os.environ['ANDROID_HOME'] + '/platform-tools/adb'
 HERE = os.path.dirname(os.path.abspath(__file__))
-APKS, SIZE, DENSITY, FONT = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+APKS, SIZE, DENSITY, FONT, PART = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
 WIDTH, HEIGHT = map(int, SIZE.split('x'))
 MANY, WHOLE, STAFF_NEW, STAFF_KNOWN, PHONE = '111111', '123456', '9876543211', '9876543212', '9876543210'
 bad = []
@@ -110,8 +110,13 @@ def keyboard():
     if 'mInputShown=true' not in shell('dumpsys input_method | grep mInputShown'):
         return None
     said = shell('dumpsys', 'window', 'InputMethod')
-    tops = [int(y) for y in re.findall(r'mGivenContentInsets=\[\d+,(\d+)\]', said)]
-    return max(tops) if tops and 0 < max(tops) < HEIGHT else None
+    # the keyboard's window may begin below the status bar, and what it covers is counted from there
+    begins = [int(y) for y in re.findall(r'\b(?:mFrame|frame)=\[-?\d+,(\d+)\]\[\d+,\d+\]', said)]
+    inside = [int(y) for y in re.findall(r'mGivenContentInsets=\[\d+,(\d+)\]', said)]
+    if not begins or not inside:
+        raise SystemExit('FAIL: this Android does not say where its keyboard is:\n' + said[:3000])
+    top = begins[0] + max(inside)
+    return top if 0 < top < HEIGHT else None
 
 
 def wait_keyboard(up, seconds):
@@ -167,6 +172,11 @@ def whole(n, limit):
     return y2 <= limit and y2 - y1 >= 40 * DENSITY // 160
 
 
+def place(text):
+    n = find(text)
+    return 'not on the screen' if n is None else f'at {box(n)[1]} to {box(n)[3]} of {HEIGHT}, keyboard from {keyboard()}'
+
+
 def reach(text, limit):
     """'at once', 'after scrolling' or None."""
     for i in range(7):
@@ -204,7 +214,7 @@ def look(where, button, *entries):
         if last:
             shot(name + '-keyboard')
             up = reach(button, top)
-            said.append(f'keyboard from {100 * top // HEIGHT}% down, button {up or "HIDDEN"}')
+            said.append(f'keyboard from {100 * top // HEIGHT}% down, button {up or "HIDDEN, " + place(button)}')
             if up is None:
                 wrong.append('the keyboard hides the button and one cannot scroll to it')
         shell('input', 'text', value)
@@ -295,11 +305,11 @@ def main():
     time.sleep(3)
     print(f'{WIDTH * 160 // DENSITY} x {HEIGHT * 160 // DENSITY} dp, text at {FONT}, Android {shell("getprop ro.build.version.release").strip()}')
     adb('logcat', '-c')
-    for app in ('worker', 'field'):
-        print(adb('install', '-r', f'{APKS}/{app}-debug.apk').decode().strip())
-    field()
-    for lang, name in (('en', 'English'), ('te', 'తెలుగు'), ('hi', 'हिंदी')):
-        worker(lang, name)
+    print(adb('install', '-r', f'{APKS}/{"field" if PART == "field" else "worker"}-debug.apk').decode().strip())
+    if PART == 'field':
+        field()
+    else:
+        worker(PART, {'en': 'English', 'te': 'తెలుగు', 'hi': 'हिंदी'}[PART])
     crash = adb('logcat', '-d', '-b', 'crash').decode(errors='replace')
     if 'support.ankita' in crash:
         raise SystemExit(crash[:3000] + '\nFAIL: an app crashed')

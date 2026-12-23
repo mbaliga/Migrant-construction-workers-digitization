@@ -36,9 +36,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        android: [29, 34]
-        # width x height in pixels, dots per inch, size of the text: 320 x 569 dp with large text, 360 x 640 dp with the largest text
-        phone: ["480x854 240 1.3", "720x1280 320 2.0"]
+        part: [field, en, te, hi]
+        # Android, then width x height in pixels, dots per inch, size of the text: 320 x 569 dp with large text, 360 x 640 dp with the largest
+        phone: [{ android: 29, is: "480x854 240 1.3" }, { android: 34, is: "720x1280 320 2.0" }]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -48,14 +48,14 @@ jobs:
           export ANDROID_AVD_HOME="$HOME/avd"; mkdir -p "$ANDROID_AVD_HOME"
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"; image="system-images;android-${{ matrix.android }};google_apis;x86_64"
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"; image="system-images;android-${{ matrix.phone.android }};google_apis;x86_64"
           (yes || true) | "$sdk/sdkmanager" --install emulator platform-tools "$image" > /dev/null
           echo no | "$sdk/avdmanager" create avd -n t -k "$image" --device pixel_5 > /dev/null
           nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
           timeout 200 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' \
             || { tail -40 emulator.log; exit 1; }
       - name: Look for the button behind the keyboard
-        run: python3 -u apps/keyboard-check.py apks ${{ matrix.phone }}
+        run: python3 -u apps/keyboard-check.py apks ${{ matrix.phone.is }} ${{ matrix.part }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "keyboard-${{ matrix.android }}-${{ strategy.job-index }}", path: shots/*, retention-days: 14 }
+        with: { name: "keyboard-${{ matrix.phone.android }}-${{ matrix.part }}", path: shots/*, retention-days: 14 }
