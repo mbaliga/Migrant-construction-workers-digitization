@@ -47,7 +47,7 @@
     main.innerHTML = html; dispatchEvent(new Event('ankita:page'));
     var f = main.querySelector('[data-first]'); if (f && focus !== false) f.focus({ preventScroll: true }); scrollTo(0, 0);
   }
-  var head = function (p, k, extra, cls) { return '<section class="top ' + (cls || '') + '"><div class="wrap">' + PIC[p] + '<div>' + say('h1', k) + (extra || '') + '</div></div></section>'; };
+  var head = function (p, k, extra, cls) { return '<section class="top ' + (cls || '') + '"><div class="wrap">' + PIC[p + 'clear'] + '<div>' + say('h1', k) + (extra || '') + '</div></div></section>'; };
   var sect = function (body, cls) { return '<section' + (cls ? ' class="' + cls + '"' : '') + '><div class="wrap">' + body + '</div></section>'; };
   var field = function (k, attrs, before, note) {
     return '<label class="field"><span data-say>' + esc(T[k]) + '</span>' + (note ? '<small data-say>' + esc(T[note]) + '</small>' : '') + '<span class="box" dir="ltr">' + (before ? '<b aria-hidden="true">' + before + '</b>' : '') + '<input ' + attrs + ' required></span></label>';
@@ -159,7 +159,7 @@
         (rec.camps.length ? sect(say('h2', 'camps_h') + '<ul class="due">' + rec.camps.map(function (c) { return '<li><span>' + esc([c.site, c.mandal].filter(Boolean).join(', ') || c.district) + ' <small>' + esc(c.district) + '</small></span>' + (c.date ? '<bdi>' + day(c.date) + '</bdi>' : '<small data-say>' + esc(T.camp_date_no) + '</small>') + '</li>'; }).join('') + '</ul>') : '') +
         '<section class="mist"><div class="wrap">' + say('h2', 'ben_h') + Object.keys(groups).filter(function (g) { return groups[g].length; }).map(function (g) { return '<div class="group ' + g + '">' + say('h3', g, 'group-h') + '<ul class="rows pair">' + groups[g].join('') + '</ul></div>'; }).join('') + say('p', 'amount', 'strong') + '</div></section>' +
         '<section><div class="wrap two even"><form id="newpin" class="signin" novalidate>' + say('h2', 'pin_new_h') + say('p', 'pin_new_p') + pinField('pin_new') + '<p class="wrong" role="alert"></p><button class="btn" type="submit">' + esc(T.pin_save) + '</button></form>' + leave() + '</div></section>');
-      onSubmit('newpin', function (f) { return api('POST', '/v1/auth/worker/pin/set', { pin: value(f, 'pin') }).then(function () { f.outerHTML = '<div class="signin done">' + PIC.secret + say('h2', 'pin_done') + '</div>'; }); }, function (x) { return x.code === 'weak_pin' ? T.pin_weak : x.status === 400 || x.status === 422 ? T.pin_new : null; });
+      onSubmit('newpin', function (f) { return api('POST', '/v1/auth/worker/pin/set', { pin: value(f, 'pin') }).then(function () { f.outerHTML = '<div class="signin done">' + PIC.secretclear + say('h2', 'pin_done') + '</div>'; }); }, function (x) { return x.code === 'weak_pin' ? T.pin_weak : x.status === 400 || x.status === 422 ? T.pin_new : null; });
     });
   }
   var leave = function () { return '<div class="leave">' + say('p', 'shared') + '<button class="btn quiet" type="button" data-act="out">' + esc(T.out) + '</button></div>'; };
@@ -228,7 +228,7 @@
     return Promise.all([get('/v1/me/tech-summary'), get('/v1/workers?sort=renewal_due_on&renewal_due_before=' + by + '&limit=20')]).then(function (r) {
       var s = r[0], n = function (v, k) { return '<li><strong data-say><bdi>' + esc(v) + '</bdi></strong>' + say('span', k) + '</li>'; }, list = r[1].items.filter(function (w) { return w.renewal_due_on; });
       show(head('field', 'f_week', '<p class="lede"><bdi>' + esc(me.display_name) + '</bdi> · ' + (me.regions || []).map(function (x) { return esc(x.district || x.state); }).join(', ') + '</p>' + (s.on_shift_now ? say('p', 'f_on', 'strong') : '')) +
-        sect('<ul class="numbers">' + n(s.enrollments_this_week, 'f_forms') + n(s.workers_registered_this_week, 'f_workers') + n(Math.round(s.hours_on_site_this_week * 10) / 10, 'f_hours') + n(s.enrollments_total, 'f_total') + '</ul>' + '<p class="app-note">' + PIC.getapp + '<span data-say>' + esc(T.f_app) + '</span></p>') +
+        sect('<ul class="numbers">' + n(s.enrollments_this_week, 'f_forms') + n(s.workers_registered_this_week, 'f_workers') + n(Math.round(s.hours_on_site_this_week * 10) / 10, 'f_hours') + n(s.enrollments_total, 'f_total') + '</ul>' + '<p class="app-note">' + PIC.getappclear + '<span data-say>' + esc(T.f_app) + '</span></p>') +
         sect('<form id="find" class="signin" novalidate>' + say('h2', 'f_find_h') + field('f_find', 'name="q" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" class="wide"') + '<p class="wrong" role="alert"></p><button class="btn" type="submit">' + esc(T.f_find_b) + '</button></form><div id="found" aria-live="polite"></div>') +
         sect(say('h2', 'f_renew_h') + (list.length ? say('p', 'f_renew_p') + '<ul class="due">' + list.map(function (w) { return '<li><span>' + esc(w.display_name) + (w.present_district ? ' <small>' + esc(w.present_district) + '</small>' : '') + '</span><bdi>' + day(w.renewal_due_on) + '</bdi></li>'; }).join('') + '</ul>' : say('p', 'f_renew_none')), 'mist') + sect(leave()));
       onSubmit('find', function (f) {

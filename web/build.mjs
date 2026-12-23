@@ -4,9 +4,8 @@ import { mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync } from 'nod
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as art from '../site/src/art.mjs';
+import { mark, icon, scene, speaker, stopper, pictures, pic } from '../site/src/art.mjs';
 
-const { mark, icon, scene, speaker, stopper, pictures, ART = {} } = art;   // ART: drawings kept in the page, which the site may or may not have
 const here = dirname(fileURLToPath(import.meta.url)), top = join(here, '..');
 const read = (p) => readFileSync(join(top, p), 'utf8');
 const config = JSON.parse(read('web/web.config.json')), langs = JSON.parse(read('site/src/languages.json')), codes = Object.keys(langs);
@@ -38,9 +37,10 @@ const place = (html) => html.replace(/\/pictures\/([a-z]+)\.svg/g, (m, n) => peo
 const cssPath = put('web', 'css', css), sitePath = put('site', 'js', read('site/src/site.js')), appPath = put('app', 'js', read('web/src/app.js'));
 const office = [put('d3', 'js', read('web/src/vendor/d3.min.js')), put('office', 'js', read('web/src/office.js'))];
 
-// The pictures the pages use, by name: a file where the site draws one, otherwise drawn in place.
-const USED = ['register', 'renew', 'card', 'form', 'board', 'late', 'complaint', 'death', 'accident', 'funeral', 'training', 'secret', 'code', 'sms', 'desk', 'getapp', 'calendar', 'papers', 'place', 'receipt', 'worker', 'field', 'marriage', 'birth', 'pension', 'nominee', 'benefits', 'help'];
-const pics = place(JSON.stringify(Object.fromEntries(USED.map((n) => [n, ART[n] && !pictures[n] ? `<svg class="pic" viewBox="0 0 64 64" aria-hidden="true">${ART[n]}</svg>` : `<img class="pic" src="/pictures/${n}.svg" width="64" height="64" alt="">`]))));
+// The pictures the pages use, by name. With a coloured square in lists, and with no ground in page headers and notices, as on the site.
+const TILES = ['register', 'renew', 'card', 'form', 'board', 'late', 'complaint', 'death', 'accident', 'funeral', 'training', 'secret', 'desk', 'getapp', 'calendar', 'papers', 'place', 'receipt', 'worker', 'field', 'marriage', 'birth', 'pension', 'nominee', 'benefits', 'help'];
+const HEADERS = ['worker', 'card', 'code', 'secret', 'field', 'desk', 'getapp'];
+const pics = place(JSON.stringify(Object.fromEntries([...TILES, ...HEADERS.map((n) => `${n}clear`)].map((n) => [n, pic(n)]))));
 if (wrong.length) { console.error(wrong.join('\n')); process.exit(1); }
 const data = (id, json) => `<script type="application/json" id="${id}">${json.replace(/</g, '\\u003c')}</script>`;
 

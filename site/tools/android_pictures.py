@@ -14,9 +14,10 @@ from fontTools.svgLib.path import parse_path
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = ROOT / 'apps/core-android/src/main/res/drawable'
-NAMES = ['worker', 'field', 'birth', 'marriage', 'pension', 'benefits', 'death', 'accident', 'funeral', 'training',
-         'phonecall', 'sms', 'code', 'secret', 'desk', 'finger']
-INHERITED = ('fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'fill-opacity', 'stroke-opacity')
+NAMES = ['birth', 'marriage', 'pension', 'benefits', 'death', 'accident', 'funeral', 'training',
+         # with no ground, for the top of a page (site/BRAND.md)
+         'workerclear', 'fieldclear', 'smsclear', 'codeclear', 'secretclear', 'deskclear']
+INHERITED = ('fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'fill-opacity', 'stroke-opacity', 'opacity')
 
 def matrix(text):
     t = Identity
@@ -31,9 +32,11 @@ def matrix(text):
         else: raise ValueError(name)
     return t
 
-def colour(c, opacity):
-    c = c.lstrip('#')
-    return f'#{round(float(opacity) * 255):02X}' + (''.join(x * 2 for x in c) if len(c) == 3 else c).upper()
+def colour(c, opacity, group):
+    c = c.lstrip('#'); c = ''.join(x * 2 for x in c) if len(c) == 3 else c
+    # the pale shadow is one faded group of overlapping shapes, which Android cannot fade as one: it gets the colour it has on the white page
+    c = ''.join(f'{round(255 + (int(c[i:i + 2], 16) - 255) * float(group)):02X}' for i in (0, 2, 4))
+    return f'#{round(float(opacity) * 255):02X}{c}'
 
 def draw(node, t, style, out):
     a = dict(node.attrib); t = t.transform(matrix(a.pop('transform', '')))
@@ -42,16 +45,16 @@ def draw(node, t, style, out):
         if a: raise ValueError(f'cannot draw {a}')
         for child in node: draw(child, t, style, out)
         return
-    if node.tag != 'path': raise ValueError(node.tag)
+    if node.tag != 'path' or 'opacity' in node.attrib: raise ValueError(f'cannot draw {node.tag} {node.attrib}')
     d, dashes = a.pop('d'), a.pop('stroke-dasharray', None)
     if a: raise ValueError(f'cannot draw {a}')
     pen = SVGPathPen(None, ntos=lambda v: f'{v:.1f}'.removesuffix('.0').replace('-0.', '-.').removeprefix('0') or '0')
     parse_path(d, TransformPen(pen, t))
     at = [f'android:pathData="{pen.getCommands()}"']
-    if style.get('fill', '#000') != 'none': at.append(f'android:fillColor="{colour(style.get("fill", "#000"), style.get("fill-opacity", 1))}"')
+    if style.get('fill', '#000') != 'none': at.append(f'android:fillColor="{colour(style.get("fill", "#000"), style.get("fill-opacity", 1), style.get("opacity", 1))}"')
     if style.get('stroke', 'none') != 'none' and not dashes:
         width = float(style.get('stroke-width', 1)) * math.sqrt(abs(t[0] * t[3] - t[1] * t[2]))
-        at += [f'android:strokeColor="{colour(style["stroke"], style.get("stroke-opacity", 1))}"', f'android:strokeWidth="{width:.1f}"']
+        at += [f'android:strokeColor="{colour(style["stroke"], style.get("stroke-opacity", 1), style.get("opacity", 1))}"', f'android:strokeWidth="{width:.1f}"']
         at += [f'android:stroke{k}="{style[s]}"' for k, s in (('LineCap', 'stroke-linecap'), ('LineJoin', 'stroke-linejoin')) if s in style]
     if len(at) > 1: out.append(f'    <path {" ".join(at)} />')
 
@@ -59,9 +62,10 @@ def main():
     art = json.loads((ROOT / 'site/src/pictures.json').read_text(encoding='utf-8'))
     OUT.mkdir(parents=True, exist_ok=True)
     for name in NAMES:
-        out = []; draw(ET.fromstring(f'<svg>{art[name]}</svg>'), Identity, {}, out)
+        w, h, svg = art[name] if isinstance(art[name], list) else (256, 256, art[name])
+        out = []; draw(ET.fromstring(f'<svg>{svg}</svg>'), Identity, {}, out)
         (OUT / f'pic_{name}.xml').write_text('<?xml version="1.0" encoding="utf-8"?>\n<!-- Made by site/tools/android_pictures.py from site/src/pictures.json. Do not edit. -->\n'
-            '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n    android:width="64dp" android:height="64dp" android:viewportWidth="256" android:viewportHeight="256">\n'
+            f'<vector xmlns:android="http://schemas.android.com/apk/res/android"\n    android:width="{w / 4:g}dp" android:height="{h / 4:g}dp" android:viewportWidth="{w}" android:viewportHeight="{h}">\n'
             + '\n'.join(out) + '\n</vector>\n', encoding='utf-8')
 
 main()

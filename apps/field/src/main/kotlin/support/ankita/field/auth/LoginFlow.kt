@@ -67,7 +67,7 @@ private fun Welcome(app: FieldApp, onJoin: () -> Unit, onStaff: () -> Unit, onSi
     val identity = remember { app.identity?.takeIf { app.signer.exists() } }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    FScreen(stringResource(R.string.f_welcome), picture = support.ankita.core.R.drawable.pic_field) {
+    FScreen(stringResource(R.string.f_welcome), picture = support.ankita.core.R.drawable.pic_fieldclear) {
         Text(stringResource(R.string.f_welcome_sub), style = MaterialTheme.typography.bodyLarge)
         if (identity != null) {
             Text(stringResource(R.string.f_signed_in_as, identity.employeeCode), style = MaterialTheme.typography.titleMedium)
@@ -114,7 +114,7 @@ private fun JoinScreen(prefill: String?, onBack: () -> Unit, onJoined: () -> Uni
     var note by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val strongBoxNote = stringResource(R.string.f_join_strongbox)
-    FScreen(stringResource(R.string.f_join_title), onBack = onBack, picture = support.ankita.core.R.drawable.pic_code) {
+    FScreen(stringResource(R.string.f_join_title), onBack = onBack, picture = support.ankita.core.R.drawable.pic_codeclear) {
         Text(stringResource(R.string.f_join_hint), style = MaterialTheme.typography.bodyLarge)
         InputField(employee, { employee = it.trim().take(32) }, stringResource(R.string.f_employee_code))
         InputField(code, { code = it.trim().take(32) }, stringResource(R.string.f_invite_code), keyboard = KeyboardType.Ascii)
@@ -178,7 +178,7 @@ private fun StaffSignIn(onBack: () -> Unit, onSignedIn: () -> Unit) {
             }
         }
     }
-    FScreen(stringResource(R.string.f_staff_title), onBack = onBack, picture = support.ankita.core.R.drawable.pic_desk) {
+    FScreen(stringResource(R.string.f_staff_title), onBack = onBack, picture = support.ankita.core.R.drawable.pic_deskclear) {
         if (oidc.configured) {
             BigButton(stringResource(R.string.f_oidc_go), icon = Icons.Filled.AccountCircle, enabled = !busy, onClick = {
                 busy = true
