@@ -28,6 +28,8 @@ in each operation's description.
 
 ## Authentication flows
 
+Step by step for each client, with the signing details for iPhone and the web: [`SIGN_IN.md`](SIGN_IN.md).
+
 All tokens are ES256 JWTs (`Authorization: Bearer ...`, 15 min by default) with claims `sub`, `role`, `region_ids`, `perms`, `device_id`; refresh with
 `POST /v1/auth/refresh` (rotating refresh token), end a session with `POST /v1/auth/logout`, inspect with `GET /v1/auth/me`.
 
