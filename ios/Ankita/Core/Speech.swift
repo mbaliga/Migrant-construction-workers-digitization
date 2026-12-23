@@ -84,9 +84,9 @@ final class Ear: ObservableObject {
 
     func listen(_ language: Language) async -> Outcome {
         guard !isListening, let recogniser = Self.recogniser(for: language), recogniser.isAvailable else { return .nothing }
-        let speech = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) } }
+        let speech: Bool = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) } }
         guard speech else { return .notAllowed }
-        let mic = await withCheckedContinuation { c in AVAudioSession.sharedInstance().requestRecordPermission { c.resume(returning: $0) } }
+        let mic: Bool = await withCheckedContinuation { c in AVAudioSession.sharedInstance().requestRecordPermission { c.resume(returning: $0) } }
         guard mic else { return .notAllowed }
 
         isListening = true

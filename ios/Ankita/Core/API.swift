@@ -205,7 +205,8 @@ actor AnkitaAPI {
 
     private func carry(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
         do { return try await transport.send(r) } catch let e as URLError {
-            throw e.code == .cancelled ? CancellationError() : APIError.offline
+            if e.code == .cancelled { throw CancellationError() }
+            throw APIError.offline
         }
     }
 
