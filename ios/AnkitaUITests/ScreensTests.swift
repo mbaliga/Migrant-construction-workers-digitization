@@ -22,7 +22,9 @@ final class ScreensTests: XCTestCase {
 
     @discardableResult private func tap(_ id: String, line: UInt = #line) -> XCUIElement {
         let e = find(id)
-        XCTAssertTrue(e.waitForExistence(timeout: 12), "no \(id)", line: line)
+        // Tiles further down are made only when they come into view, so look further down after a while
+        for i in 0..<14 where !e.waitForExistence(timeout: 1) { if i > 2 { app.swipeUp(velocity: .slow) } }
+        XCTAssertTrue(e.exists, "no \(id)", line: line)
         var tries = 0
         while !e.isHittable && tries < 8 { app.swipeUp(velocity: .slow); tries += 1 }
         e.tap()

@@ -69,7 +69,7 @@ struct Bar: View {
             } else {
                 HStack(spacing: 8) {
                     Image("mark").resizable().frame(width: 38, height: 38)
-                    Text(app.language.brand).style(.heading).foregroundStyle(Color.peacock).lineLimit(1)
+                    Text(app.language.brand).style(.heading).foregroundStyle(Color.peacock).lineLimit(1).minimumScaleFactor(0.7)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(app.language.brand)
@@ -108,7 +108,7 @@ struct ListenButton: View {
             Button(action: action) {
                 HStack(spacing: 9) {
                     Image(systemName: on ? "stop.fill" : "speaker.wave.2.fill").font(.system(size: 21, weight: .bold))
-                    Text(on ? stop : title).style(.button).lineLimit(1)
+                    Text(on ? stop : title).style(.button).lineLimit(1).minimumScaleFactor(0.7)
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 16)
@@ -132,9 +132,9 @@ struct TabStrip: View {
                     VStack(spacing: 3) {
                         Rectangle().fill(on ? Color.marigold : .clear).frame(height: 6)
                         Picture(name: tab.picture, size: 38).opacity(on ? 1 : 0.8)
-                        Text(app.words(tab.line)).style(.small, bold: on).multilineTextAlignment(.center)
+                        Text(app.words(tab.line)).font(Font(lettering(tab, on))).multilineTextAlignment(.center)
                             .foregroundStyle(on ? Color.ink : .soft)
-                            .dynamicTypeSize(...DynamicTypeSize.large)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.horizontal, 2).padding(.bottom, 4)
                     .frame(maxWidth: .infinity)
@@ -149,6 +149,10 @@ struct TabStrip: View {
         }
         .background(Color.white.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { Rectangle().fill(Color.line).frame(height: 1) }
+    }
+
+    private func lettering(_ tab: Tab, _ on: Bool) -> UIFont {
+        Lettering.fitting(app.words(tab.line), UIScreen.main.bounds.width / 4 - 8, Lettering.font(.small, app.language, bold: on))
     }
 }
 

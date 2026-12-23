@@ -22,19 +22,15 @@ env:
   PHONE: platform=iOS Simulator,name=iPhone 17
 
 jobs:
+  # One job, because the free macOS machines are handed out one or two at a time.
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        part:
-          - { name: rules and English, only: "-only-testing:AnkitaTests -only-testing:AnkitaUITests/ScreensTests/testEveryScreen -only-testing:AnkitaUITests/ScreensTests/testRenewalDueWorker -only-testing:AnkitaUITests/ScreensTests/testWrongCode" }
-          - { name: Telugu Hindi Urdu Odia, only: "-only-testing:AnkitaUITests/ScreensTests/testTelugu -only-testing:AnkitaUITests/ScreensTests/testHindi -only-testing:AnkitaUITests/ScreensTests/testUrdu -only-testing:AnkitaUITests/ScreensTests/testOdia" }
-          - { name: Bhojpuri Kannada Tamil large text, only: "-only-testing:AnkitaUITests/ScreensTests/testBhojpuri -only-testing:AnkitaUITests/ScreensTests/testKannada -only-testing:AnkitaUITests/ScreensTests/testTamil -only-testing:AnkitaUITests/ScreensTests/testLargeText" }
-    name: ${{ matrix.part.name }}
-    runs-on: macos-26
-    timeout-minutes: 40
+    name: rules, server calls and every screen
+    runs-on: macos-15
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Newest Xcode 26 # App Store Connect takes nothing older
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
       - name: Build
         working-directory: ios
         run: |
@@ -45,7 +41,7 @@ jobs:
         working-directory: ios
         run: |
           set -o pipefail
-          xcodebuild test-without-building -project Ankita.xcodeproj -scheme Ankita -destination "$PHONE" -derivedDataPath build/dd -resultBundlePath build/result.xcresult ${{ matrix.part.only }} 2>&1 \
+          xcodebuild test-without-building -project Ankita.xcodeproj -scheme Ankita -destination "$PHONE" -derivedDataPath build/dd -resultBundlePath build/result.xcresult 2>&1 \
             | tee test.log | grep -E "VOICE|Test Case .*(passed|failed)|error:|Executed|\*\*" || { tail -80 test.log; exit 1; }
       - name: Pictures of the screens
         if: always()
@@ -56,14 +52,16 @@ jobs:
           build/py/bin/python tools/sheet.py build/shots build/sheets
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "iphone-screens-${{ strategy.job-index }}", path: ios/build/sheets, retention-days: 30 }
+        with: { name: "iphone-screens", path: ios/build/sheets, retention-days: 30 }
 
   release:
     name: release build for a real iPhone
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Newest Xcode 26 # App Store Connect takes nothing older
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
       - name: Archive, not signed
         working-directory: ios
         run: |
@@ -87,10 +85,12 @@ jobs:
     name: TestFlight
     if: github.event_name == 'workflow_dispatch' && inputs.testflight
     needs: [test, release]
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Newest Xcode 26 # App Store Connect takes nothing older
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
       - uses: actions/download-artifact@v4
         with: { name: ankita-iphone-release-not-signed, path: ios/build }
       - name: Sign and send

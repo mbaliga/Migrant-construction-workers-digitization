@@ -58,6 +58,12 @@ enum Lettering {
         return UIFontMetrics(forTextStyle: .body).scaledFont(for: UIFont(descriptor: d, size: size), maximumPointSize: size * 1.5)
     }
 
+    /// A size at which the longest word still fits the width, so that no word is broken in the middle.
+    static func fitting(_ words: String, _ width: CGFloat, _ font: UIFont) -> UIFont {
+        let widest = words.split(separator: " ").map { (String($0) as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        return widest > width ? font.withSize(font.pointSize * width / widest) : font
+    }
+
     static func gap(_ style: Style, _ l: Language) -> CGFloat {
         switch l {
         case .ur, .te, .kn: 0
