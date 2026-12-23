@@ -23,14 +23,15 @@ env:
 
 jobs:
   # On Intel Macs, because GitHub has too few of the newer ones: on 23 December 2026 jobs waited half an hour and were then given up.
-  # They are slow, so the walks through the app are shared between four of them.
+  # They are slow, so the walks through the app are shared between five of them.
   test:
     strategy:
       fail-fast: false
       matrix:
         part:
-          - { name: rules and English, only: "-only-testing:AnkitaTests -only-testing:AnkitaUITests/ScreensTests/testEveryScreen -only-testing:AnkitaUITests/ScreensTests/testCardAndHelp -only-testing:AnkitaUITests/ScreensTests/testWrongCode" }
+          - { name: rules and English, only: "-only-testing:AnkitaTests -only-testing:AnkitaUITests/ScreensTests/testEveryScreen -only-testing:AnkitaUITests/ScreensTests/testWrongCode" }
           - { name: ways to sign in, only: "-only-testing:AnkitaUITests/ScreensTests/testSharedPhone -only-testing:AnkitaUITests/ScreensTests/testWithoutAPhone -only-testing:AnkitaUITests/ScreensTests/testRenewalDueWorker -only-testing:AnkitaUITests/ScreensTests/testLargeText" }
+          - { name: card and help, only: "-only-testing:AnkitaUITests/ScreensTests/testCardAndHelp" }
           - { name: Telugu Hindi Urdu Odia, only: "-only-testing:AnkitaUITests/ScreensTests/testTelugu -only-testing:AnkitaUITests/ScreensTests/testHindi -only-testing:AnkitaUITests/ScreensTests/testUrdu -only-testing:AnkitaUITests/ScreensTests/testOdia" }
           - { name: Bhojpuri Kannada Tamil, only: "-only-testing:AnkitaUITests/ScreensTests/testBhojpuri -only-testing:AnkitaUITests/ScreensTests/testKannada -only-testing:AnkitaUITests/ScreensTests/testTamil" }
     name: ${{ matrix.part.name }}
@@ -53,6 +54,13 @@ jobs:
           xcodebuild -version
           set -o pipefail
           xcodebuild build-for-testing -project Ankita.xcodeproj -scheme Ankita -destination "$PHONE" -derivedDataPath build/dd 2>&1 | tee build.log | grep -E "error:|warning: |\*\*" | sort -u | tail -60 || { tail -60 build.log; exit 1; }
+      - name: Start the simulated iPhone and open the app once # the first start takes minutes on these Macs, and would be blamed on the first test
+        working-directory: ios
+        run: |
+          xcrun simctl boot "iPhone 17" || true
+          xcrun simctl bootstatus "iPhone 17" -b | tail -1
+          xcrun simctl install "iPhone 17" build/dd/Build/Products/Debug-iphonesimulator/Ankita.app
+          for i in 1 2; do xcrun simctl launch "iPhone 17" support.ankita.worker -fresh || true; sleep 45; xcrun simctl terminate "iPhone 17" support.ankita.worker || true; done
       - name: Test
         working-directory: ios
         run: |
@@ -76,7 +84,7 @@ jobs:
 
   release:
     name: release build for a real iPhone
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
