@@ -1,6 +1,6 @@
 # How Ankita looks and speaks
 
-The look was approved on 22 December 2026, with the people redrawn as block prints. If the NGO has a logo of its own, it comes first
+The look was approved on 22 December 2026, in block print. On 23 December the people were taken out and the pictures rebuilt around tools and things. If the NGO has a logo of its own, it comes first
 and this follows it. The apps should use the same colours, type and pictures.
 
 ## The mark
@@ -14,7 +14,7 @@ The name is always written in the letters of the page it is on: Ankita, అం�
 | Name | Value | Where |
 |---|---|---|
 | Peacock | `#0b5563` | The mark, buttons, links, the cheats band |
-| Deep | `#06343e` | The ground: top strip, footer, the earth people stand on |
+| Deep | `#06343e` | The ground: top strip, footer, the earth everything stands on |
 | Marigold | `#ffb71b` | The first screen, money, the treads of steps |
 | Brick | `#c4432a` | Accidents, warnings, the Listen button. Nothing else. |
 | Mist | `#e4f0ef` | Quiet bands and tiles |
@@ -31,12 +31,12 @@ Digits are always 0 to 9, because that is how fees and phone numbers are printed
 
 ## Pictures
 
-- **People are block prints:** dark carved edges, short cut lines for shade, the light from one side. They have faces, working hands and
-  working clothes, they look at each other or at the work, and they are shown from the waist up so that the face can be read on a small phone.
-- **Things are flat colour,** with no outline, so that people always come first.
-- Women and men, young and old, different skin tones. A bindi, a towel on the shoulder, a braid, bangles: as people wear them at work.
-- Nobody is shown begging, helpless or cheering. Injury and age are drawn plainly, with the same care as everyone else.
-- One picture for one meaning, used the same way everywhere. Things are in `src/art.mjs`, people in `art/people.mjs`.
+- **Pictures show tools and things, never people.** No faces, hands, arms or legs. A helmet, a turban, a pair of sandals or a shawl stands in for
+  the person: three pairs of sandals are a family, a cradle is a birth, a turban and a garland are a wedding.
+- **Everything is a block print:** a dark carved edge, short cut lines for shade on the left and below, the light from the right. Flat colour, no gradients.
+- Use things people here know from work and home: the pan and spade, the trowel, the checked towel, the lamp, the glass bangles.
+- Illness, injury and death are shown quietly: an empty bed, crutches, a lit lamp. Nobody is shown hurt, begging or helpless.
+- One picture for one meaning, used the same way everywhere. They are all in `art/pictures.mjs`.
 - Every step, paper and choice has a picture, so that someone who cannot read can still find the way.
 - Steps climb: each one stands on a marigold tread, and on a wide screen each tread is higher than the last.
 - No photographs of workers unless the NGO took them and the people in them agreed.

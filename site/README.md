@@ -15,8 +15,8 @@ Node 20 or newer, no packages to install. The look is written down in [BRAND.md]
 | `src/text/NOTES.md` | Rules for translators, and what each welfare word means |
 | `src/languages.json` | The languages, their voices, and whether a native speaker has checked them |
 | `src/pages.mjs` | Which line and which picture goes where |
-| `src/art.mjs` | The mark, the pictures of things and the building-site drawing |
-| `art/` | The people. `cd site/art && npm install && npm run build` redraws them into `src/people.json`; the site build itself needs no packages. |
+| `src/art.mjs` | The mark, and the building going up behind the big picture |
+| `art/` | Every picture. `cd site/art && npm install && npm run build` redraws them into `src/pictures.json`; the site build itself needs no packages. |
 | `src/numbers.json` | The public counts on the home page and `/<language>/numbers`, already rounded down |
 | `src/site.css`, `src/site.js` | The look; remembering the language, the Listen button, the count-up and the month chart |
 | `site.config.json` | NGO name, contacts, complaint officer, privacy approval and which sign-in doors are open. Empty values show an honest "soon" line, and the build lists them. |

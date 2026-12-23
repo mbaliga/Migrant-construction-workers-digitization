@@ -115,7 +115,7 @@ ${sect(`${h2('not_h')}${points(['not_1', 'not_2', 'not_3'])}`, 'mist')}
 ${again()}` },
 
     about: { title: 'about_h', about: 'about_p', body: `
-${top('family', 'about_h', 'about_p')}
+${top('field', 'about_h', 'about_p')}
 ${sect(`<div class="two even"><div>${h2('do_h')}${rows([['form', 'do1'], ['calendar', 'do2'], ['benefits', 'do3']])}</div><div>${h2('only_h')}${rows([['card', 'only1'], ['agree', 'only2'], ['pay', 'only3']])}</div></div>`)}
 ${sect(who, 'mist')}
 ${again()}` },
