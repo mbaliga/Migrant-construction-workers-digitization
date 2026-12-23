@@ -137,7 +137,9 @@ fun WorkerRoot(app: WorkerApp, onLanguageChanged: () -> Unit) {
                     LanguageScreen { lang ->
                         val changed = app.core.settings.language != lang
                         app.core.settings.language = lang
-                        if (changed) onLanguageChanged() else nav.navigate(Routes.PHONE) { popUpTo(Routes.LANG) { inclusive = true } }
+                        // leave this screen first: the redrawn app comes back to wherever it was, and one tap has to be enough
+                        if (nav.previousBackStackEntry == null) nav.navigate(Routes.PHONE) { popUpTo(Routes.LANG) { inclusive = true } } else nav.popBackStack()
+                        if (changed) onLanguageChanged()
                     }
                 }
                 composable(Routes.PHONE) {
