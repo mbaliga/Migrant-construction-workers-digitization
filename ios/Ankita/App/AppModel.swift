@@ -130,11 +130,12 @@ final class AppModel: ObservableObject {
 }
 
 /// Phone numbers. The NGO's own are empty until it gives them: the app then says "soon" instead of showing a number that nobody answers.
+/// The board's office numbers come first: they are on its contact page, the free one only in its FAQ, and nobody has rung any of them yet.
 /// The board's numbers and the helplines are the ones on ankita.support, taken from the board's site and the National Commission for Women's list.
 enum Contacts {
     static let phone: String? = nil
     static let whatsapp: String? = nil
     static let complaintOfficer: (name: String, phone: String)? = nil
     static let boardFree = ("1800 3070 8787", "180030708787")
-    static let boardOffice = ("040 2344 7738", "04023447738")
+    static let boardOffice = [("040 2344 7738", "04023447738"), ("040 2344 7739", "04023447739")]
 }

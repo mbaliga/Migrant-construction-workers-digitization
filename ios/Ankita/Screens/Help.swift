@@ -7,7 +7,7 @@ struct HelpScreen: View {
 
     var body: some View {
         Screen(title: { $0("m_help") }, picture: "help", read: { w in
-            [w.language.brand, Contacts.phone == nil ? w("help_us_wait") : w("call_us"), w("help_board"), w("help_board_p"), w("help_free"), w("help_112"), w("help_181"), w("help_1930"), w("sign_cheat")]
+            [w.language.brand, Contacts.phone == nil ? w("help_us_wait") : w("call_us"), w("help_board"), w("help_board_p"), w("help_office"), w("help_free"), w("help_112"), w("help_181"), w("help_1930"), w("sign_cheat")]
         }) {
             Card {
                 Text(app.language.brand).style(.sub)
@@ -24,8 +24,10 @@ struct HelpScreen: View {
                     Text(app.words("help_board")).style(.sub)
                 }
                 Text(app.words("help_board_p")).style(.body)
+                ForEach(Contacts.boardOffice, id: \.1) { shown, number in
+                    NumberButton(line: app.words("help_office"), shown: shown) { call(number) }
+                }
                 NumberButton(line: app.words("help_free"), shown: Contacts.boardFree.0) { call(Contacts.boardFree.1) }
-                NumberButton(line: nil, shown: Contacts.boardOffice.0) { call(Contacts.boardOffice.1) }
             }
             .foregroundStyle(Color.ink)
             ForEach([("accident", "help_112", "112"), ("woman", "help_181", "181"), ("cheat", "help_1930", "1930")], id: \.2) { picture, line, number in
