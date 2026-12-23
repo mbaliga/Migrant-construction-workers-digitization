@@ -30,6 +30,7 @@ Any other provider works the same way: the script only needs a fresh Ubuntu 24.0
 |---|---|
 | `ankita status`, `ankita logs api` | what is running, recent logs |
 | `ankita testers` | how testers sign in |
+| `ankita admin NAME MOBILE` | gives the first admin access |
 | `ankita secrets` | every generated secret |
 | `ankita backup`, `ankita restore FILE` | also runs nightly at 02:30 IST, keeps 7 |
 | `ankita update` | backs up, fetches the current code, restarts |
@@ -40,7 +41,7 @@ Backups stay on the same server, so also turn on the provider's automatic snapsh
 
 What is exposed: only Caddy listens on the internet. It serves the sign-in pages, and passes on `/v1/*`, `/actuator/health` and signed file links. `/internal/*` (ml-worker
 jobs), `/docs`, the rest of `/actuator`, Postgres and the file store are not reachable. The `beta` profile refuses to start with any secret published
-in this repository, exactly like `prod`; unlike `prod` it allows the mock SMS sender, one shared tester code and the office password login.
+in this repository, exactly like `prod`; unlike `prod` it allows the mock SMS sender, one shared tester code and the sample staff (published numbers, this server's own PIN).
 
 MinIO is not used: the project is archived and its Docker Hub images were removed (so `docker compose up` in the repository root, which still names
 them, no longer works on a clean machine). The beta uses [Versity S3 Gateway](https://github.com/versity/versitygw) on local disk.
@@ -51,9 +52,11 @@ No SMS is sent. `sudo ankita testers` prints the values for this server.
 
 - **On the web:** `https://app.ankita.support`, with any of the sign-ins below.
 - **Worker:** a sample phone number, 6000000000 to 6000000019, then the shared 6-digit tester code (or the sample PIN).
-- **Office staff:** the sample office address and its password, in the Field app or on the web.
-- **Field techs:** office staff gives a one-time code: *Give a code* on the web, or *In person* when adding someone in the Field app. The tech types it once
-  on their phone or in their browser. Each phone and each browser needs its own code.
+- **Staff:** the same way, with a sample staff number (6000009101 admin, 9102 state office, 9103 and 9104 district offices, 9111 field tech), the tester code and
+  then the staff PIN of this server. The admin adds people and roles on the web under *People and roles*. Somebody new makes their own PIN.
+- **A field tech without a number on the list:** office staff gives a one-time code: *Give a code* on the web, or *In person* when adding someone in the Field app.
+
+For the first admin of a server: `sudo ankita admin "Full name" MOBILE`.
 
 Both apps show "Beta: sample data only" above every screen.
 
@@ -67,8 +70,8 @@ The *Android beta* workflow builds both apps against `https://api.ankita.support
 
 The look, the pictures and the launcher icons follow [site/BRAND.md](../site/BRAND.md): Ankita is a white ladder on peacock, Ankita Field a peacock
 ladder on marigold. The worker app is in English, Telugu and Hindi; the Field app is in English.
-*Apps with server* uses both apps on an emulator against this whole server: a worker's code, the office password, and a field tech who joins with a
-one-time code and signs a check-in.
+*Apps with server* uses both apps on an emulator against this whole server: a worker's code, office staff with code and PIN, a field tech who joins with a
+one-time code and signs a check-in, and a record that a field tech, the worker and an admin delete together.
 
 ## 4. Google Play internal testing
 
@@ -101,7 +104,7 @@ The beta must not hold them. This is a decision for the NGO, and each line below
 |---|---|
 | **Consent and law:** no DPDP review, consent wording not approved, no named grievance officer | The NGO's sign-off on privacy policy, consent texts, retention and breach steps |
 | **Anyone with the tester code can sign in** as any sample worker | A DLT-registered SMS provider, and the `prod` profile (it refuses the tester code) |
-| **Office sign-in is a shared password** with no second factor | The NGO's own identity provider with two-step sign-in |
+| **The sample staff numbers share one PIN** and everybody's code is the same | Real SMS codes. Then every person has their own number, code and PIN; the sample staff exist only on test servers |
 | **Aadhaar** checks are simulated and there is no Aadhaar vault | The licensed AUA/KUA partner connected, and UIDAI's storage rules met. Until then collect no Aadhaar numbers |
 | **Scheme amounts and rules are placeholders**, so the app can tell a worker something false about money | Each scheme checked against the board's current notification |
 | **Form reading, speech and translation are canned samples** | Real engines, measured on real Form XXVII scans |

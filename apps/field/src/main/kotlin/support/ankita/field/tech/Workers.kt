@@ -127,7 +127,7 @@ private fun RecordSteps(id: String, onHidden: () -> Unit) {
         QuietButton(stringResource(R.string.f_hide), onClick = { open = if (open == "hide") null else "hide"; error = null })
         if (open == "hide") {
             Text(stringResource(R.string.f_hide_note), style = MaterialTheme.typography.bodyMedium)
-            InputField(reason, { reason = it.take(200) }, stringResource(R.string.f_reason))
+            InputField(reason, { reason = it.take(200) }, stringResource(R.string.f_step_reason))
             BigButton(stringResource(R.string.f_hide), enabled = !busy && reason.trim().length >= 3, onClick = {
                 go {
                     app.core.api.hideWorker(id, reason.trim())
@@ -142,7 +142,7 @@ private fun RecordSteps(id: String, onHidden: () -> Unit) {
         else QuietButton(stringResource(R.string.f_erase_ask), onClick = { open = if (open == "ask") null else "ask"; error = null })
         if (open == "ask") {
             Text(stringResource(R.string.f_erase_ask_note), style = MaterialTheme.typography.bodyMedium)
-            InputField(reason, { reason = it.take(200) }, stringResource(R.string.f_reason))
+            InputField(reason, { reason = it.take(200) }, stringResource(R.string.f_step_reason))
             BigButton(stringResource(R.string.f_erase_yes), enabled = !busy && reason.trim().length >= 3, onClick = { go { app.core.api.askErasure(id, reason.trim()); asked = true } })
         }
     }

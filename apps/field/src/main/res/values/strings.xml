@@ -161,7 +161,7 @@
     <string name="f_no_access">An admin has not given this number access to the field app.</string>
     <string name="f_hide">Hide this record</string>
     <string name="f_hide_note">Nothing is deleted. Your office can bring it back.</string>
-    <string name="f_reason">Why? Write a few words.</string>
+    <string name="f_step_reason">Why? Write a few words.</string>
     <string name="f_hidden">The record is hidden.</string>
     <string name="f_erase_ask">The worker wants it deleted for good</string>
     <string name="f_erase_ask_note">Only if the worker told you this. The worker and an admin have to say yes too.</string>

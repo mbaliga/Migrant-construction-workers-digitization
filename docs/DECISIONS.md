@@ -449,3 +449,15 @@ One line per decision, grouped by module. Newest decisions are appended to their
 - Region pickers (A7 invite, A10 add worker) read the new `GET /v1/me/regions` (admins only; every region for a super admin, whose profile `regions` is empty by design) and fall back to the last profile's regions without signal; ids are never typed
 - Release workflow: the field app's OIDC issuer/client id come from repository VARIABLES `OIDC_ISSUER` / `OIDC_CLIENT_ID` (compiled into the app, not secret); the job fails for `app=field` without an issuer and checks both against a URL/id character set because they end up in a Java string literal
 - ShiftFlowTest 'malformed bodies and validation' asserts the error body has no "91" while the body carries a random request_id UUID: it fails about 1 in 30 runs (seen once here, then passed); assert on the errors array only
+
+
+## One sign-in, roles an admin manages, and three checks before a deletion
+
+- A mobile number is the sign-in for everybody. Staff ask for the code with the worker's own call, so the API still never says whose a number is; only a right code gets a different answer. A PIN is the second half for staff because an SMS alone would open other people's records. The PIN belongs to the number (`staff_login`, keyed hash), not to a row in `field_tech` or `admin_user`, so one person with both has one PIN
+- The first PIN can be made only while an admin has opened the set-up (seven days). Without that, whoever holds a recycled number would become staff
+- Field phones keep their own key: the first sign-in with number and PIN enrols it, and `/v1/auth/tech/*` is used from then on. Signed check-ins and captures do not change
+- Roles are a base (what row security knows: which records) plus ticked permissions (what the services check). New permissions `work_cases`, `hide_worker`, `confirm_erase`, `manage_users`; the last one cannot be put in a role, so nobody can hand themselves more
+- Hiding keeps everything, releases the mobile, and ends the worker's sessions. Restoring recomputes the phone index; if somebody else has the number by then, it becomes a shared number
+- The three checks are in the service, in a CHECK on `erase_request`, and in a trigger on `data_key` that refuses to destroy a worker's keys without a finished request. The request is committed as done before the keys go, so a crash in between can be repeated
+- "Three people" is checked by mobile number, and a field tech who gave the worker a sign-in code in the last 30 days cannot be the one who confirms. An admin sees when the worker signed in with a staff code at all
+- A worker who cannot answer blocks the deletion. That is on purpose until the NGO decides who may speak for them; the record can be hidden. The same for a captured form without a worker
