@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -94,10 +95,13 @@ private val TABS = listOf(
 @Composable
 fun WorkerRoot(app: WorkerApp, onLanguageChanged: () -> Unit) {
     val nav = rememberNavController()
-    val start = when {
-        app.core.settings.language == null -> Routes.LANG
-        app.core.api.isSignedIn() && app.workerId != null -> Routes.HOME
-        else -> Routes.PHONE
+    // Decided once. Worked out again after signing in, it would turn into HOME, and the redrawn graph would skip the "make a PIN" screen.
+    val start = remember {
+        when {
+            app.core.settings.language == null -> Routes.LANG
+            app.core.api.isSignedIn() && app.workerId != null -> Routes.HOME
+            else -> Routes.PHONE
+        }
     }
     DisposableEffect(app) {
         app.core.sessionExpiredListener = {
