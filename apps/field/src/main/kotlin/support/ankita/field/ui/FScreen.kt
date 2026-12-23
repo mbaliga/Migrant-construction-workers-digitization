@@ -3,7 +3,9 @@ package support.ankita.field.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -25,7 +27,7 @@ val LocalReadOnly = staticCompositionLocalOf { false }
 fun FScreen(title: String, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}, picture: Int? = null, content: @Composable ColumnScope.() -> Unit) {
     Scaffold(topBar = { ScreenScaffoldTop(title, onBack, actions) }) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (picture != null) Picture(picture, size = 112.dp)

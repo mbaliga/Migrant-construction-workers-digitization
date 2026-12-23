@@ -31,10 +31,17 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -100,7 +107,7 @@ fun ListenButton(onListen: () -> Unit, speaking: Boolean, modifier: Modifier = M
     }
 }
 
-/** Text field with a large label. */
+/** Text field with a large label. [complete]: a number of known length has all its digits. */
 @Composable
 fun InputField(
     value: String,
@@ -112,7 +119,12 @@ fun InputField(
     error: String? = null,
     singleLine: Boolean = true,
     enabled: Boolean = true,
+    complete: Boolean = false,
 ) {
+    // Nothing more is to come: the keyboard goes away, so that it does not lie over the button that comes next.
+    val keys = LocalSoftwareKeyboardController.current
+    var typing by remember { mutableStateOf(false) }
+    LaunchedEffect(complete) { if (complete && typing) keys?.hide() }
     Column(modifier.fillMaxWidth()) {
         OutlinedTextField(
             value = value,
@@ -125,7 +137,7 @@ fun InputField(
             visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
             shape = Tokens.Corner,
             textStyle = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.fillMaxWidth().heightIn(min = Tokens.Touch),
+            modifier = Modifier.fillMaxWidth().heightIn(min = Tokens.Touch).onFocusChanged { typing = it.isFocused },
         )
         if (error != null) {
             Text("⚠ $error", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 16.dp, top = 4.dp))

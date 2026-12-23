@@ -67,6 +67,9 @@ object FormRules {
 
     fun phoneE164(raw: String): String? = Phone.normaliseE164(raw)
 
+    /** Nothing more is to come. Ten digits that begin with 91 may be the start of twelve. */
+    fun isWholePhone(raw: String): Boolean = phoneE164(raw)?.let { !it.startsWith("+9191") || raw.count(Char::isDigit) != 10 } ?: false
+
     fun ifsc(raw: String): ValidationIssue? = Ifsc.validate(raw).issues.firstOrNull { it.severity == Severity.ERROR }
 
     /** 4 digits, not all the same, not a simple run (1234/4321). The server applies its own rules too. */
