@@ -10,7 +10,7 @@ import { C } from './geo.mjs';
 const r = (v) => +v.toFixed(1);
 export const mix = (a, b, t) => { const h = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16)); const x = h(a), y = h(b); return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
 const flat = new Map();
-function poly(d) { // path -> polygon; curves become short straight pieces
+export function poly(d) { // path -> polygon; curves become short straight pieces
   if (flat.has(d)) return flat.get(d);
   const rings = []; let o; const add = (x, y) => o.push([Math.round(x * 20) / 20, Math.round(y * 20) / 20]);
   svgpath(d).abs().unshort().unarc().iterate((s, i, x, y) => {
