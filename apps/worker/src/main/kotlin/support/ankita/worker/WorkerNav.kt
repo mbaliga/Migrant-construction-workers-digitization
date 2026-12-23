@@ -1,5 +1,7 @@
 package support.ankita.worker
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
@@ -15,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -92,10 +95,13 @@ private val TABS = listOf(
 @Composable
 fun WorkerRoot(app: WorkerApp, onLanguageChanged: () -> Unit) {
     val nav = rememberNavController()
-    val start = when {
-        app.core.settings.language == null -> Routes.LANG
-        app.core.api.isSignedIn() && app.workerId != null -> Routes.HOME
-        else -> Routes.PHONE
+    // Decided once. Worked out again after signing in, it would turn into HOME, and the redrawn graph would skip the "make a PIN" screen.
+    val start = remember {
+        when {
+            app.core.settings.language == null -> Routes.LANG
+            app.core.api.isSignedIn() && app.workerId != null -> Routes.HOME
+            else -> Routes.PHONE
+        }
     }
     DisposableEffect(app) {
         app.core.sessionExpiredListener = {
@@ -108,6 +114,7 @@ fun WorkerRoot(app: WorkerApp, onLanguageChanged: () -> Unit) {
     val route = backStack?.destination?.route
     CompositionLocalProvider(LocalWorkerApp provides app) {
         Scaffold(
+            contentWindowInsets = WindowInsets(0),
             bottomBar = {
                 if (route in TABS.map { it.route }) {
                     NavigationBar {
@@ -129,12 +136,14 @@ fun WorkerRoot(app: WorkerApp, onLanguageChanged: () -> Unit) {
                 }
             },
         ) { padding ->
-            NavHost(nav, startDestination = start, modifier = Modifier.padding(padding)) {
+            NavHost(nav, startDestination = start, modifier = Modifier.padding(padding).consumeWindowInsets(padding)) {
                 composable(Routes.LANG) {
                     LanguageScreen { lang ->
                         val changed = app.core.settings.language != lang
                         app.core.settings.language = lang
-                        if (changed) onLanguageChanged() else nav.navigate(Routes.PHONE) { popUpTo(Routes.LANG) { inclusive = true } }
+                        // leave this screen first: the redrawn app comes back to wherever it was, and one tap has to be enough
+                        if (nav.previousBackStackEntry == null) nav.navigate(Routes.PHONE) { popUpTo(Routes.LANG) { inclusive = true } } else nav.popBackStack()
+                        if (changed) onLanguageChanged()
                     }
                 }
                 composable(Routes.PHONE) {

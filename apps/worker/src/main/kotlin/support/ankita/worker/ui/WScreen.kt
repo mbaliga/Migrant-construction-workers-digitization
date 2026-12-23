@@ -17,6 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
@@ -24,7 +25,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import support.ankita.core.speech.Speaker
 import support.ankita.core.ui.ListenButton
+import support.ankita.core.ui.Picture
 import support.ankita.core.ui.ScreenScaffoldTop
+import support.ankita.core.ui.Tokens
 import support.ankita.worker.R
 import support.ankita.worker.WorkerApp
 
@@ -80,17 +83,21 @@ fun rememberListen(): ListenController {
     return remember(app) { ListenController(app, scope) { Toast.makeText(context, msg, Toast.LENGTH_LONG).show() } }
 }
 
-/** Every worker screen: title, back, a big Listen button that reads [listenText], scrollable content. */
+/** Every worker screen: title, back, a big Listen button that reads [listenText], a drawing for those who cannot read, scrollable content. */
 @Composable
 fun WScreen(
     title: String,
     listenText: String,
     onBack: (() -> Unit)?,
     schemeCode: String? = null,
+    picture: Int? = null,
+    ground: Color = Color.White,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val listen = rememberListen()
     Scaffold(
+        containerColor = ground,
+        contentColor = Tokens.Ink,
         topBar = {
             ScreenScaffoldTop(title, onBack) {
                 ListenButton(onListen = { listen.toggle("$title. $listenText", schemeCode) }, speaking = listen.speaking)
@@ -100,7 +107,9 @@ fun WScreen(
         Column(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
-            content = content,
-        )
+        ) {
+            if (picture != null) Picture(picture, size = 112.dp)
+            content()
+        }
     }
 }

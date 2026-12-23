@@ -5,9 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,7 +28,7 @@ fun HelpScreen() {
     val gPhone = stringResource(R.string.cfg_grievance_phone)
     val gEmail = stringResource(R.string.cfg_grievance_email)
     WScreen(stringResource(R.string.w_help_title), stringResource(R.string.w_help_listen), onBack = null) {
-        BigButton(stringResource(R.string.w_help_call), { open(context, Intent(Intent.ACTION_DIAL, Uri.parse("tel:$ngoPhone"))) }, icon = Icons.Filled.Call, accent = true)
+        BigButton(stringResource(R.string.w_help_call), { open(context, Intent(Intent.ACTION_DIAL, Uri.parse("tel:$ngoPhone"))) }, icon = Icons.Filled.Call)
         BigButton(stringResource(R.string.w_help_whatsapp), { open(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$ngoWhatsapp"))) }, icon = Icons.AutoMirrored.Filled.Send)
         Text(stringResource(R.string.w_help_grievance), style = MaterialTheme.typography.titleMedium)
         Text(gName, style = MaterialTheme.typography.bodyLarge)

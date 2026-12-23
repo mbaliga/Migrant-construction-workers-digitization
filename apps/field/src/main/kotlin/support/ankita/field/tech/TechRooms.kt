@@ -1,19 +1,19 @@
 package support.ankita.field.tech
 
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Face
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import java.time.Instant
 import kotlinx.coroutines.launch
 import support.ankita.api.http.OfflineException
 import support.ankita.api.model.ShiftDto
@@ -46,7 +47,6 @@ import support.ankita.field.ui.LocalFieldApp
 import support.ankita.field.ui.LocalReadOnly
 import support.ankita.field.ui.Tab
 import support.ankita.field.ui.TabbedRooms
-import java.time.Instant
 
 /** Inner screens of the tech rooms; tabs keep their own top screen. */
 sealed interface TechScreen {
@@ -127,10 +127,10 @@ private fun TodayScreen(onShift: (ShiftEvent.Kind) -> Unit, onEnroll: () -> Unit
         if (app.pendingShiftEvent != null) StateChip(StateGlyph.HALF, stringResource(R.string.f_pending_event))
         if (!readOnly) {
             if (open == null) {
-                BigButton(stringResource(R.string.f_check_in), { onShift(ShiftEvent.Kind.CHECK_IN) }, icon = Icons.Filled.LocationOn, accent = true)
+                BigButton(stringResource(R.string.f_check_in), { onShift(ShiftEvent.Kind.CHECK_IN) }, icon = Icons.Filled.LocationOn)
             } else {
                 BigButton(stringResource(R.string.f_check_out), { onShift(ShiftEvent.Kind.CHECK_OUT) }, icon = Icons.Filled.LocationOn)
-                BigButton(stringResource(R.string.f_enroll), onEnroll, icon = Icons.Filled.Add, accent = true)
+                BigButton(stringResource(R.string.f_enroll), onEnroll, icon = Icons.Filled.Add)
             }
         } else {
             Text(stringResource(R.string.f_read_only), style = MaterialTheme.typography.bodyMedium)

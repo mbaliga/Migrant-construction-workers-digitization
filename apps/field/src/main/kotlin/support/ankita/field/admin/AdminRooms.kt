@@ -2,10 +2,10 @@ package support.ankita.field.admin
 
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.HorizontalDivider
@@ -38,9 +38,9 @@ import support.ankita.api.routing.Capabilities
 import support.ankita.api.routing.RoomSet
 import support.ankita.api.validation.FormRules
 import support.ankita.core.ui.BigButton
-import support.ankita.core.ui.CapsuleField
 import support.ankita.core.ui.Dates
 import support.ankita.core.ui.ErrorText
+import support.ankita.core.ui.InputField
 import support.ankita.core.ui.Load
 import support.ankita.core.ui.QuietButton
 import support.ankita.core.ui.StateChip
@@ -157,7 +157,7 @@ private fun TeamScreen(caps: Set<String>, onInvite: () -> Unit, onViewAs: (TechI
     val load = rememberLoad(Unit) { app.core.api.techs() }
     var note by remember { mutableStateOf<String?>(null) }
     FScreen(stringResource(R.string.f_team_title)) {
-        if (Capabilities.INVITE_TECH in caps) BigButton(stringResource(R.string.f_invite_tech), onInvite, icon = Icons.Filled.Add, accent = true)
+        if (Capabilities.INVITE_TECH in caps) BigButton(stringResource(R.string.f_invite_tech), onInvite, icon = Icons.Filled.Add)
         note?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         when (val s = load.state) {
             Load.Loading -> Text("…")
@@ -234,8 +234,8 @@ private fun InviteScreen(onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     FScreen(stringResource(R.string.f_invite_title), onBack = onBack) {
         val phoneError = phone.takeIf { it.isNotBlank() }?.let { FormRules.phone(it) }
-        CapsuleField(name, { name = it.take(100) }, stringResource(R.string.f_full_name))
-        CapsuleField(phone, { phone = it.filter(Char::isDigit).take(10) }, stringResource(R.string.f_phone), keyboard = KeyboardType.Phone,
+        InputField(name, { name = it.take(100) }, stringResource(R.string.f_full_name))
+        InputField(phone, { phone = it.filter(Char::isDigit).take(10) }, stringResource(R.string.f_phone), keyboard = KeyboardType.Phone,
             error = phoneError?.let { stringResource(support.ankita.core.R.string.core_err_validation) })
         RegionPicker(region) { region = it }
         Text(stringResource(R.string.f_languages), style = MaterialTheme.typography.titleMedium)
@@ -252,7 +252,7 @@ private fun InviteScreen(onBack: () -> Unit) {
             }
         }
         if (result == null) {
-            BigButton(stringResource(R.string.f_send_invite), icon = Icons.AutoMirrored.Filled.Send, accent = true,
+            BigButton(stringResource(R.string.f_send_invite), icon = Icons.AutoMirrored.Filled.Send,
                 enabled = !busy && name.isNotBlank() && phone.isNotBlank() && phoneError == null && region.isNotBlank() && langs.isNotEmpty(),
                 onClick = {
                     busy = true
@@ -292,9 +292,9 @@ private fun ViewAsScreen(tech: TechItem, onBack: () -> Unit, onStarted: () -> Un
     FScreen(stringResource(R.string.f_view_as_title, display), onBack = onBack) {
         Text(stringResource(R.string.f_view_as_hint), style = MaterialTheme.typography.bodyLarge)
         val short = reason.isNotBlank() && FormRules.reason(reason) != null
-        CapsuleField(reason, { reason = it.take(500) }, stringResource(R.string.f_reason), singleLine = false,
+        InputField(reason, { reason = it.take(500) }, stringResource(R.string.f_reason), singleLine = false,
             error = if (short) stringResource(R.string.f_reason_short) else null)
-        BigButton(stringResource(R.string.f_start), icon = Icons.Filled.Search, accent = true,
+        BigButton(stringResource(R.string.f_start), icon = Icons.Filled.Search,
             enabled = !busy && reason.isNotBlank() && !short,
             onClick = {
                 busy = true
@@ -362,7 +362,7 @@ private fun AddOrOverrideScreen() {
             }
         }
         if (mode == "override" && picked == null) {
-            CapsuleField(query, { query = it.take(60) }, stringResource(R.string.f_pick_worker))
+            InputField(query, { query = it.take(60) }, stringResource(R.string.f_pick_worker))
             (found.state as? Load.Ready)?.value?.forEach { w ->
                 TextButton(onClick = {
                     picked = w
@@ -374,17 +374,17 @@ private fun AddOrOverrideScreen() {
             return@FScreen
         }
         val phoneError = phone.takeIf { it.isNotBlank() }?.let { FormRules.phone(it) }
-        CapsuleField(name, { name = it.take(100) }, stringResource(R.string.f_full_name))
-        CapsuleField(phone, { phone = it.filter(Char::isDigit).take(10) }, stringResource(R.string.f_phone), keyboard = KeyboardType.Phone,
+        InputField(name, { name = it.take(100) }, stringResource(R.string.f_full_name))
+        InputField(phone, { phone = it.filter(Char::isDigit).take(10) }, stringResource(R.string.f_phone), keyboard = KeyboardType.Phone,
             error = phoneError?.let { stringResource(support.ankita.core.R.string.core_err_validation) })
-        CapsuleField(district, { district = it.take(60) }, stringResource(R.string.f_district))
+        InputField(district, { district = it.take(60) }, stringResource(R.string.f_district))
         if (mode == "new") RegionPicker(region) { region = it }
         val short = reason.isNotBlank() && FormRules.reason(reason) != null
-        CapsuleField(reason, { reason = it.take(500) }, stringResource(R.string.f_reason), singleLine = false,
+        InputField(reason, { reason = it.take(500) }, stringResource(R.string.f_reason), singleLine = false,
             error = if (short) stringResource(R.string.f_reason_short) else null)
         val ready = !busy && name.isNotBlank() && phoneError == null && reason.isNotBlank() && !short && (mode != "new" || (region.isNotBlank() && phone.isNotBlank()))
         BigButton(stringResource(if (mode == "new") R.string.f_add_new else R.string.f_override),
-            icon = Icons.Filled.Add, accent = true, enabled = ready, onClick = {
+            icon = Icons.Filled.Add, enabled = ready, onClick = {
                 busy = true
                 message = null
                 scope.launch {

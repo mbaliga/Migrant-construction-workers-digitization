@@ -256,7 +256,8 @@ private fun finish(c: Connection, social: ConcurrentHashMap<SocialKey, LongAdder
     }
 }
 
-const val DEMO_PIN = "4321"
+/** PIN of the 20 sample workers. A public beta server sets its own (SEED_DEMO_PIN): the default is published in this repository. */
+val DEMO_PIN: String = System.getenv("SEED_DEMO_PIN")?.takeIf { it.matches(Regex("[0-9]{4}")) } ?: "4321"
 
 /** Demo workers have phones 6000000000 + index; resolve ids by index through the blind index so we never need plaintext in SQL. */
 private fun workerIdForIndex(c: Connection, blind: org.bocw.platform.crypto.BlindIndex, index: Int): UUID {
@@ -306,11 +307,14 @@ private fun writeCredentials(c: Connection, world: World, out: Path, seed: Long,
     return DemoCredentials(file.toString())
 }
 
+/** What the credentials file and the summary show; the login itself reads application-dev.yml or application-beta.yml. */
+private fun adminPassword(env: String, dev: String): String = System.getenv(env)?.takeIf { it.isNotBlank() } ?: dev
+
 val DEV_ADMINS = listOf(
-    Triple("super@demo.bocw.example", "dev-super-1234", "super_admin"),
-    Triple("state@demo.bocw.example", "dev-state-1234", "state_admin"),
-    Triple("hyd@demo.bocw.example", "dev-hyd-1234", "district_coordinator"),
-    Triple("wgl@demo.bocw.example", "dev-wgl-1234", "district_coordinator"),
+    Triple("super@demo.bocw.example", adminPassword("BETA_ADMIN_SUPER_PASSWORD", "dev-super-1234"), "super_admin"),
+    Triple("state@demo.bocw.example", adminPassword("BETA_ADMIN_STATE_PASSWORD", "dev-state-1234"), "state_admin"),
+    Triple("hyd@demo.bocw.example", adminPassword("BETA_ADMIN_HYD_PASSWORD", "dev-hyd-1234"), "district_coordinator"),
+    Triple("wgl@demo.bocw.example", adminPassword("BETA_ADMIN_WGL_PASSWORD", "dev-wgl-1234"), "district_coordinator"),
 )
 
 private fun printSummary(counters: Counters, world: World, workers: Int, seconds: Double, problems: List<String>, creds: DemoCredentials, out: Path) {
@@ -329,7 +333,7 @@ private fun printSummary(counters: Counters, world: World, workers: Int, seconds
     println("  worker : phone 6000000000 .. 6000000019, PIN $DEMO_PIN  (POST /v1/auth/worker/pin/login {\"phone\":\"6000000000\",\"pin\":\"$DEMO_PIN\"})")
     val t = world.techs.first()
     println("  tech   : employee_code ${t.code} (${t.district.name}); device key in ${creds.json} (POST /v1/auth/tech/challenge + /login, or scripts/smoke.sh)")
-    DEV_ADMINS.forEach { (e, p, r) -> println("  admin  : %-26s %-18s %s (needs the dev profile: SPRING_PROFILES_ACTIVE=dev)".format(e, p, r)) }
+    DEV_ADMINS.forEach { (e, p, r) -> println("  admin  : %-26s %-18s %s (needs SPRING_PROFILES_ACTIVE=dev or beta)".format(e, p, r)) }
     println("  credentials file: ${creds.json}  (git-ignored)")
     if (problems.isNotEmpty()) {
         println("VERIFICATION PROBLEMS:"); problems.forEach { println("  - $it") }

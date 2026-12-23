@@ -68,7 +68,8 @@ the button appears by itself. A recording is used ahead of the phone's voice in 
 
 ## Opening a sign-in door
 
-Set `open: true` and a `url` for that door in `site.config.json`, then build. Until then the page says "Not open yet".
+The addresses are ready in `site.config.json`. When the server is up and sign-in has been tried there, set `open: true` for a door and build.
+Until then the page says "Not open yet". `{lang}` becomes the language of the page. The sign-in pages themselves live in [`../web`](../web/README.md).
 Never add a form here that collects a phone number, Aadhaar or any other detail: sign-in belongs to the apps and the API.
 
 ## Putting it live

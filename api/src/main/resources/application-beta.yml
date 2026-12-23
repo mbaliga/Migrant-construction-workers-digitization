@@ -1,0 +1,12 @@
+# Beta profile: a public test server with SYNTHETIC data only (docs/BETA_DEPLOY.md). Never put a real worker's details on it.
+# No defaults here on purpose: deploy/ankita generates every value on the server and ProdSecretsGuard refuses blank or published ones.
+bocw:
+  identity:
+    tester-otp: ${BETA_TESTER_OTP:}
+    dev-admin-login:
+      enabled: true
+      admins:
+        - { email: super@demo.bocw.example,  password: "${BETA_ADMIN_SUPER_PASSWORD:}",  role: super_admin }
+        - { email: state@demo.bocw.example,  password: "${BETA_ADMIN_STATE_PASSWORD:}",  role: state_admin }
+        - { email: hyd@demo.bocw.example,    password: "${BETA_ADMIN_HYD_PASSWORD:}",    role: district_coordinator, districts: [Hyderabad] }
+        - { email: wgl@demo.bocw.example,    password: "${BETA_ADMIN_WGL_PASSWORD:}",    role: district_coordinator, districts: [Warangal] }

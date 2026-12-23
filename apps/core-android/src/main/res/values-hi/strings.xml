@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- TODO(translation): MACHINE PLACEHOLDER Hindi strings. Human review by a native speaker is required before release (docs/TODO-PRODUCTION.md). -->
 <resources>
+    <string name="core_beta_notice">बीटा: केवल नमूना जानकारी। किसी की असली जानकारी न डालें।</string>
     <string name="core_listen">सुनें</string>
     <string name="core_stop">रोकें</string>
     <string name="core_back">वापस</string>
@@ -30,4 +31,5 @@
     <string name="core_err_rate_limited">बहुत सारी कोशिशें। थोड़ा रुकें।</string>
     <string name="core_err_not_configured">यह साइन-इन अभी सेट नहीं है।</string>
     <string name="core_err_generic">कुछ गलत हुआ। फिर से कोशिश करें।</string>
+    <string name="core_name">अंकिता</string>
 </resources>
