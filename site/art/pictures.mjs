@@ -1,145 +1,132 @@
-// Every picture on the site, as a block print of things: tools, clothes, papers. No people, so no hands or faces to get wrong.
+// Every picture on the site. Big solid things, lit from the top left, on flat coloured grounds. Tools and things, no people.
 // Run: node pictures.mjs <where to write pictures.json>
 import fs from 'fs';
-import { optimize } from 'svgo';
-import { C, tube, blob } from './geo.mjs';
-import { print } from './print.mjs';
-const D = C.deep, P = C.peacock, M = C.gold, B = C.brick, W = '#ffffff', T = '#d8ebea', TEAL = '#2f8792', STEEL = '#9db7b9', WOOD = '#b9793f', WOOD2 = '#7a4a26', CREAM = '#f6ead2', SAND = '#dca867', GREEN = '#2c8a4b', KHAKI = '#c49a5c';
+import { reseed, specks } from './ink.mjs';
+import { set, put, col, GROUND, rect, disc, line, spade, trowel, tin, brush, profile, bars, card, turban, helmet, brick, plus, badge } from './kit.mjs';
 
-/* Drawing: a list of parts, groups with a transform, or ready-made svg */
-const G = (tr, ...kids) => ({ tr, kids: kids.flat(9) });
-const raw = (s) => ({ raw: s });
-const draw = (n, o) => Array.isArray(n) ? n.map((x) => draw(x, o)).join('') : n.kids ? `<g transform="${n.tr}">${draw(n.kids, o)}</g>` : print([n], o);
-const s = (d, c, o = {}) => ({ d, c, ...o });
-const box = (x, y, w, h, c, o = {}) => s(`M${x} ${y}H${x + w}V${y + h}H${x}Z`, c, { flat: true, ...o });
-const round = (x, y, w, h, r, c, o = {}) => s(`M${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + h - r}Q${x + w} ${y + h} ${x + w - r} ${y + h}H${x + r}Q${x} ${y + h} ${x} ${y + h - r}V${y + r}Q${x} ${y} ${x + r} ${y}Z`, c, o);
-const oval = (x, y, a, b, c, o = {}) => s(`M${x - a} ${y}a${a} ${b} 0 1 1 ${2 * a} 0a${a} ${b} 0 1 1 ${-2 * a} 0Z`, c, { flat: true, ...o });
-const wire = (d, c, w, e = 10) => raw(`<path d="${d}" fill="none" stroke="${D}" stroke-width="${w + e}" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`);
-const ink = (d, c = D, w = 6) => raw(`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`);
-const bars = (x, y, ws, c = P, gap = 24, h = 10) => raw(ws.map((w, i) => `<path fill="${c}" d="M${x} ${y + i * gap}h${w}v${h}h-${w}z"/>`).join(''));
-const checks = (x, y, w, h, n = 17, t = 1.3) => () => { const o = []; for (let i = x; i < x + w; i += n) o.push([[[i - t, y], [i + t, y], [i + t - 6, y + h], [i - t - 6, y + h]]]); for (let j = y; j < y + h; j += n) o.push([[[x - 20, j - t], [x + w, j - t - 10], [x + w, j + t - 10], [x - 20, j + t]]]); return o; };
-const rupee = (x, y, k, c = D) => raw(`<path d="M-6-8H6.500M-6-3.500H6.500M-6-8h3.500a4.500 4.500 0 0 1 0 9H-6L2.500 9.500" transform="translate(${x} ${y}) scale(${k})" fill="none" stroke="${c}" stroke-width="2.600"/>`);
-const coin = (x, y, r) => [oval(x, y, r, r, M, { flat: r < 24, s: [r * .16, -r * .1] }), rupee(x, y, +(r / 14).toFixed(2))];
-const tick = (x, y, r, c = GREEN) => [oval(x, y, r, r, c), ink(`M${x - r * .45} ${y + r * .04}l${r * .32} ${r * .34} ${r * .6}-${r * .72}`, W, r * .26)];
-const plus = (x, y, r, c = B) => s(`M${x - r * .33} ${y - r}h${r * .66}v${r * .67}h${r * .67}v${r * .66}h-${r * .67}v${r * .67}h-${r * .66}v-${r * .67}h-${r * .67}v-${r * .66}h${r * .67}z`, c, { flat: true });
+const flat = (d, c) => `<path fill="${col(c)}" d="${d}"/>`;
+const wire = (d, w, c) => `<path fill="none" stroke="${col(c)}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" d="${d}"/>`;
+const thin = { deep: [6, 7], drop: [14, 16] }, bare = { deep: [6, 7], drop: null }, none = { deep: null, drop: null };
+/** A bent bar with square ends, as an outline: so that it can stand up like everything else. */
+const ring = (x, y, r, w) => `M${x - r} ${y}A${r} ${r} 0 1 1 ${x + r} ${y}A${r} ${r} 0 1 1 ${x - r} ${y}ZM${x - r + w} ${y}A${r - w} ${r - w} 0 1 0 ${x + r - w} ${y}A${r - w} ${r - w} 0 1 0 ${x - r + w} ${y}Z`;
+const arch = (x, y, r, w, leg) => `M${x - r} ${y + leg}V${y}A${r} ${r} 0 0 1 ${x + r} ${y}V${y + leg}H${x + r - w}V${y}A${r - w} ${r - w} 0 0 0 ${x - r + w} ${y}V${y + leg}Z`;
+const bar = (x1, y1, x2, y2, w) => { const l = Math.hypot(x2 - x1, y2 - y1), a = (y2 - y1) / l * w / 2, b = (x2 - x1) / l * w / 2, f = (v) => +v.toFixed(1); return `M${f(x1 + a)} ${f(y1 - b)}L${f(x2 + a)} ${f(y2 - b)}L${f(x2 - a)} ${f(y2 + b)}L${f(x1 - a)} ${f(y1 + b)}Z`; };
+const rupee = (x, y, k, c) => { const u = (v) => +(v * k).toFixed(1), r = u(4.5); return wire(`M${x - u(6)} ${y - u(8)}H${x + u(6.5)}M${x - u(6)} ${y - u(3.5)}H${x + u(6.5)}M${x - u(6)} ${y - u(8)}h${u(3.5)}a${r},${r},0,0,1,0,${u(9)}h${-u(3.5)}l${u(8)} ${u(8.5)}`, u(2.7), c); };
+const coin = (x, y, r, c = 'M', l = 'D', o = thin) => (sh) => put([[disc(x, y, r), c], ...[[ring(x, y, r - 5, 4), l === 'D' ? '#d98a00' : l, 0]].slice(0, c === 'M' ? 1 : 0)], '', { ...o, shade: sh }) + (sh ? '' : rupee(x, y, r / 15, l));
+const handset = (c) => [['M-68-68C-52-80-36-76-28-60L-16-32C-12-20-16-12-26-4C-16 18 2 36 24 46C32 36 40 32 52 38L80 52C94 60 94 72 86 84C72 104 44 104 16 90C-32 68-68 24-80-24C-84-44-82-58-68-68Z', c]];
+const phone = (c = 'D', screen = 'W', w = 150, h = 270) => [[rect(-w / 2, -h / 2, w, h), c], [rect(-w / 2 + 14, -h / 2 + 24, w - 28, h - 66), screen, 0], [disc(0, h / 2 - 21, 8), screen, 0]];
+const sheet = (x, y, w, h, c = 'W') => [[`M${x} ${y}h${w - 42}l42 42v${h - 42}h${-w}z`, c], [`M${x + w - 42} ${y}l42 42h-42z`, 'T', 0]];
+const sandal = (c, st) => [['M-24-62C-10-78 20-74 28-52C36-28 24-6 22 18C22 46 18 68-2 68C-22 68-24 46-24 20C-24-4-36-40-24-62Z', c], line('M4-48C2-36 0-32 0-28C-8-12-15-4-19 8M0-28C9-16 13-6 17 6', 9, st)];
+const print = (x, y, k, c, w = 2.2) => `<path d="M-9 10C-12-6-7-13 0-13S12-6 9 10M-5.500 12C-7-3-4-8.500 0-8.500S7-3 5.500 12M-1.800 13C-2.500 1-2-4 0-4S2.500 1 1.800 13" transform="translate(${x} ${y}) scale(${k})" fill="none" stroke="${col(c)}" stroke-width="${w}" stroke-linecap="round"/>`;
+const flowers = (pts, r, a, b) => [pts.map(([x, y]) => [[[disc(x, y, r), a], [disc(x, y, r * .4), b, 0]], '', { deep: [4, 5], drop: null }])].flat();
+const along = (n, f) => Array.from({ length: n }, (_, i) => f(i / (n - 1)));
+const sun = (x, y, r, c) => flat(disc(x, y, r), c);
 
-/* Things */
-const helmet = (c = M) => [s('M-80 0C-80-66-42-98 0-98C44-98 80-66 80 0Z', c, { s: [15, -7] }), s('M-15-99C-20-66-20-30-17 0H17C20-30 20-66 15-99C6-104-6-104-15-99Z', c, { flat: true }), s('M-94 4C-60-14 40-14 84-6C104-2 116 8 110 16C70 8-40 8-82 20C-98 20-102 10-94 4Z', c, { flat: true })];
-const turban = (c = B, loose = true) => [...(loose ? [{ d: blob([[58, -24], [86, -14], [104, 34], [116, 84], [98, 98], [78, 88], [74, 44]]), c, s: [7, -4], ln: ['M88 14Q96 48 98 78'] }] : []), { d: tube([[-40, -84, 32], [0, -94, 40], [44, -82, 32]]), c, s: [3, -8] }, { d: tube([[-74, -44, 34], [-10, -76, 46], [70, -58, 38]]), c, s: [3, -9] }, { d: tube([[80, -38, 36], [10, -44, 46], [-84, -18, 38]]), c, s: [3, -9] }, { d: tube([[-86, 0, 34], [-6, -14, 44], [84, -12, 38]]), c, s: [3, -9] }, { d: tube([[82, 10, 28], [0, 18, 38], [-80, 16, 28]]), c, s: [3, -8] }];
-const brick = (x, y, w = 92, h = 38, i = 0) => [box(x, y, w, h, i % 3 === 1 ? '#a93622' : B, { flat: false, s: [3, -5] }), box(x + w * .28, y + h * .32, w * .44, h * .34, '#8f2e1b')];
-const shovel = () => [s('M-9-190H9V20H-9Z', WOOD, { s: [5, -2] }), s('M-34-226H34V-206H20L9-184H-9L-20-206H-34Z', WOOD2, { flat: true }), s('M-13-10H13V26H-13Z', STEEL, { flat: true }), s('M-46 18C-20 10 20 10 46 18L48 84Q40 128 0 148Q-40 128-48 84Z', STEEL, { s: [13, -6], ln: ['M0 24V96'] })];
-const trowel = () => [s('M-66 0L58-52L58 52Z', STEEL, { s: [4, -11] }), wire('M54 0C84 0 74-34 100-34', STEEL, 9), s('M96-50H152Q164-50 164-34Q164-18 152-18H96Z', WOOD, { s: [2, -7] })];
-const tin = (paint = M, c = W) => [ink('M-60-66C-70-150 70-150 60-66', D, 8), s('M-62-66V52C-62 76 62 76 62 52V-66Z', c, { s: [13, -4] }), s('M-62-26H62V22H-62Z', P, { flat: true }), oval(0, -66, 62, 18, paint), s('M-60-60C-50-44-34-46-30-30C-26-8-10-10-10-30C-6-46 10-44 14-28C18-14 30-16 32-34C36-50 54-46 60-60C40-46-40-46-60-60Z', paint, { flat: true })];
-const brush = (paint = M) => [s('M-8-150Q0-162 8-150L14-52H-14Z', WOOD, { s: [6, -2] }), s('M-26-54H26V-14H-26Z', STEEL, { s: [7, -3] }), s('M-26-14H26C30 20 24 44 0 62C-22 46-30 20-26-14Z', paint, { s: [9, -4], ln: ['M-9-8V30', 'M8-8V34'] })];
-const roller = (c = M) => [ink('M70-92H98V-46H0V-8', D, 11), s('M-14-14H14L18 86Q0 100-18 86Z', B, { s: [6, -3] }), round(-86, -122, 156, 60, 10, c, { s: [4, -10] })];
-const saw = () => [s('M-120-10L74-58L94 12L-104 38Z', STEEL, { s: [3, -9] }), raw(`<path fill="${D}" d="M-104 38${Array.from({ length: 16 }, (_, i) => `l6 9 6.400-10.700`).join('')}z"/>`), s('M62-72L116-84C140-86 150-50 138-14L122 24L84 26Z', WOOD, { s: [6, -7] }), s('M92-52L114-56C124-54 122-30 112-10L98-8Z', W, { flat: true })];
-const pan = () => [{ d: blob([[-84, 0], [-60, -46], [-16, -52], [14, -78], [60, -50], [86, 0]]), c: SAND, s: [6, -9] }, s('M-106-6H106L74 62H-74Z', STEEL, { s: [10, -7] }), round(-114, -16, 228, 22, 10, P, { flat: true })];
-const heap = (w, h, c = SAND) => ({ d: `M${-w} 0C${-w * .7}-${h * .3} ${-w * .5}-${h * .9} ${-w * .1}-${h}C${w * .3}-${h * 1.02} ${w * .6}-${h * .4} ${w} 0Z`, c, s: [12, -10] });
-const phone = (w = 96, h = 172, screen = T) => [round(-w / 2, -h / 2, w, h, 13, D, { flat: true }), box(-w / 2 + 9, -h / 2 + 15, w - 18, h - 40, screen, { flat: false, s: [6, -4] }), raw(`<circle cx="0" cy="${h / 2 - 12}" r="5" fill="#fff"/>`)];
-const bangle = (x, y, a, b, c) => [raw(`<ellipse cx="${x}" cy="${y}" rx="${a}" ry="${b}" fill="none" stroke="${D}" stroke-width="22"/><ellipse cx="${x}" cy="${y}" rx="${a}" ry="${b}" fill="none" stroke="${c}" stroke-width="12"/>`)];
-const sandal = (c, st) => [s('M-22-62C-8-76 18-72 26-52C34-28 22-6 20 18C20 44 16 66-2 66C-20 66-22 44-22 20C-22-4-34-40-22-62Z', c, { s: [6, -4] }), wire('M4-50C2-38 0-34 0-30C-8-14-16-6-24 6M0-30C10-18 16-8 21 4', st, 8, 7)];
-const pair = (c, st) => [G('translate(-32 0) rotate(-6)', sandal(c, st)), G('translate(32 0) scale(-1 1) rotate(-6)', sandal(c, st))];
-const garland = (d) => raw(`<path d="${d}" fill="none" stroke="${D}" stroke-width="42" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${M}" stroke-width="32" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${B}" stroke-width="13" stroke-dasharray="1 25" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${D}" stroke-width="30" stroke-dasharray="2.200 22.800" stroke-dashoffset="12"/>`);
-const house = (c = W) => [box(-66, -10, 132, 92, c, { flat: false, s: [12, -4] }), s('M-90-8L0-88L90-8Z', B, { s: [7, -9] }), box(-20, 18, 40, 64, P)];
-const envelope = () => [box(-90, -40, 180, 110, CREAM, { flat: false, s: [9, -7] }), ink('M-90-40L0 28L90-40', D, 6)];
-const satchel = () => [round(-88, -40, 176, 130, 16, P, { s: [12, -8] }), s('M-88-40H88V-4C70 34-70 34-88-4Z', TEAL, { s: [5, -8] }), box(-13, 8, 26, 34, M)];
-const clipboard = () => [round(-58, -80, 116, 160, 8, WOOD, { s: [8, -4] }), box(-46, -62, 92, 130, W), box(-24, -92, 48, 24, STEEL)];
-const pen = (c = M) => [s('M-11-90H11V44H-11Z', c, { s: [6, -2] }), s('M-11 44H11L0 72Z', CREAM, { flat: true }), box(-11, -90, 22, 18, B)];
-const handset = (c = P, o = {}) => s('M-34-34C-26-40-18-38-14-30L-8-16C-6-10-8-6-13-2C-8 9 1 18 12 23C16 18 20 16 26 19L40 26C47 30 47 36 43 42C36 52 22 52 8 45C-16 34-34 12-40-12C-42-22-41-29-34-34Z', c, { s: [4, -2], ...o });
-const card = (x, y, w, h, c = P) => round(x, y, w, h, 12, c, { s: [8, -7] });
-/** The photo on a card: a shirt and a helmet or turban, with nobody in them. */
-const photo = (x, y, w, h, hat = 'helmet', bg = T, shirt = B) => { const k = w / 100; return [box(x, y, w, h, bg), G(`translate(${x + w / 2} ${y + h}) scale(${k.toFixed(3)})`, s('M-46-2C-44-34-30-42-14-46L0-28L14-46C30-42 44-34 46-2Z', shirt, { flat: true, kw: 4 }), G('translate(-2 -58) scale(.440)', hat === 'helmet' ? helmet().map((z) => ({ ...z, flat: true, kw: 8 })) : hat === 'turban' ? turban(M, false).map((z) => ({ ...z, flat: true, kw: 7 })) : hat))]; };
-const veil = [s('M-70 40C-84-50-50-100 0-100C50-100 84-50 70 40L40 40C50-20 40-56 0-56C-40-56-50-20-40 40Z', M, { flat: true, kw: 8 })];
-const thumb = (x, y, k, c) => raw(`<g transform="translate(${x} ${y}) scale(${k})"><ellipse rx="10" ry="13" fill="${c}" stroke="${D}" stroke-width="1.200"/><path d="M-6 9C-7-3-5-8 0-8S7-3 6 9M-2.800 10C-3.500 1-3-4 0-4S3.500 1 2.800 10M0 0v10" fill="none" stroke="#fff" stroke-width="1.600"/></g>`);
-const paper = (x, y, w, h, c = W) => [s(`M${x} ${y}h${w - 34}l34 34v${h - 34}h-${w}z`, c, { s: [7, -5] }), s(`M${x + w - 34} ${y}l34 34h-34z`, STEEL, { flat: true })];
-
+/** name: [ground, colour of the main thing, parts]. A part is [thing, where, how thick], a drawn piece, or a function of the shadow colour. */
 const PICS = {
   // stand-ins for people
-  worker: [{ d: blob([[24, 176], [44, 158], [128, 152], [212, 158], [232, 178], [226, 222], [204, 238], [128, 240], [50, 238], [28, 220]]), c: B, pat: checks(10, 130, 260, 130, 19, 1.8), patc: CREAM, s: [6, -10] }, ink('M34 196C90 210 170 210 226 194', D, 5), G('translate(122 154) scale(1.080)', helmet())],
-  field: [wire('M46 150C20 30 120 0 176 16C214 30 214 90 206 150', WOOD, 12), G('translate(96 96) rotate(-9) scale(.920)', clipboard(), bars(-32, -44, [62, 62, 40], P, 22, 9)), G('translate(176 92) rotate(12) scale(.900)', pen()), G('translate(126 154)', satchel())],
-  help: [s('M34 22H190Q214 22 214 46V136Q214 160 190 160H110L66 204V160H34Q10 160 10 136V46Q10 22 34 22Z', M, { s: [9, -8] }), G('translate(110 84) scale(1.380)', handset(P, { kw: 2.2 })), s('M150 152H226Q244 152 244 170V212Q244 230 226 230H222V250L196 230H150Q132 230 132 212V170Q132 152 150 152Z', T, { s: [5, -5] }), raw([162, 188, 214].map((x) => `<circle cx="${x}" cy="191" r="8" fill="${P}"/>`).join(''))],
-  woman: [G('translate(84 118) rotate(-8)', phone(112, 200, M), G('translate(-2 -12) scale(.900)', handset(P, { kw: 3 }))), bangle(182, 214, 56, 24, B), bangle(182, 192, 56, 24, M), bangle(182, 170, 56, 24, TEAL)],
-  family: [G('translate(72 92) scale(.980)', pair(WOOD, P)), G('translate(190 104) scale(.840)', pair(B, M)), G('translate(130 210) scale(.560)', pair(M, B))],
-  nominee: [G('translate(160 156) scale(1)', house()), coin(54, 62, 46), wire('M112 38C146 26 164 36 164 58', M, 9, 9), s('M142 50H186L164 80Z', M, { flat: true })],
-  marriage: [garland('M56 122C50 214 98 234 128 234C158 234 206 214 200 122'), G('translate(128 118) scale(.980)', turban(B)), G('translate(128 34) scale(.800)', s('M-6 6C-26-20-10-28 0-30C10-28 26-20 6 6Z', M, { flat: true })), oval(128, 74, 13, 13, M)],
-  birth: [ink('M36 236L62 40M220 236L194 40', D, 24), ink('M36 236L62 40M220 236L194 40', WOOD, 13), wire('M46 42H210', WOOD, 14), ink('M84 50L58 134M172 50L198 134', D, 7), s('M48 128H208C208 186 176 206 128 206C80 206 48 186 48 128Z', B, { s: [10, -8] }), { d: blob([[44, 130], [70, 108], [104, 118], [132, 104], [166, 116], [196, 108], [212, 130], [180, 146], [128, 142], [76, 148]]), c: CREAM, s: [4, -6] }, G('translate(128 76)', ink('M0-30V-8', D, 5), s('M0-10L6 2L19 3L9 12L12 25L0 18L-12 25L-9 12L-19 3L-6 2Z', M, { flat: true }))],
-  pension: [wire('M196 236V74C196 26 132 26 132 74', WOOD, 17), raw(`<circle cx="52" cy="190" r="32" fill="${T}" stroke="${D}" stroke-width="12"/><circle cx="136" cy="190" r="32" fill="${T}" stroke="${D}" stroke-width="12"/>`), ink('M84 186Q94 176 104 186M20 184L10 156', D, 10), coin(66, 80, 48)],
-  police: [ink('M40 232L222 190', D, 24), ink('M40 232L222 190', WOOD, 14), s('M20 88C40 34 100 18 136 22C190 26 236 56 234 92C230 116 206 122 200 124H56C34 118 20 106 20 88Z', KHAKI, { s: [8, -9] }), s('M52 116H204V152H52Z', B, { s: [6, -5] }), s('M46 150C90 140 168 140 212 150C218 174 190 186 128 186C68 186 38 174 46 150Z', D, { flat: true }), s('M128 46L137 66L159 68L142 82L148 104L128 92L108 104L114 82L97 68L119 66Z', M, { flat: true })],
-  hospital: [ink('M210 176V22M210 28H178V44', D, 9), round(162, 42, 34, 52, 8, T, { s: [4, -3] }), ink('M179 94C179 128 160 126 150 140', B, 5), box(14, 88, 18, 146, D), box(226, 128, 18, 106, D), { d: blob([[32, 140], [44, 118], [92, 116], [106, 138], [96, 156], [36, 156]]), c: W, s: [5, -5] }, s('M96 158C94 132 110 124 140 128C180 120 214 128 230 140V160Z', M, { s: [6, -7] }), box(18, 154, 220, 32, TEAL, { flat: false, s: [2, -6] }), G('translate(78 56)', oval(0, 0, 42, 42, W), plus(0, 0, 28))],
-  disability: [0, 1].map((i) => G(i ? 'translate(168 0) rotate(9 0 128)' : 'translate(88 0) rotate(-9 0 128)', ink('M-24 42L-8 176V232M24 42L8 176V232', D, 20), ink('M-24 42L-8 176V232M24 42L8 176V232', i ? WOOD : WOOD, 9), wire('M-19 106H19', M, 12), round(-38, 18, 76, 30, 14, i ? B : B, { s: [4, -6] }), round(-17, 224, 34, 20, 7, D, { flat: true }))),
-  benefits: [G('translate(140 0)', coin(64, 206, 38)), { d: blob([[66, 96], [104, 84], [146, 86], [174, 100], [216, 164], [212, 222], [168, 240], [80, 240], [28, 226], [22, 168]]), c: B, s: [14, -9], ln: ['M92 108Q74 130 62 158', 'M148 108Q164 128 176 150'] }, { d: blob([[62, 40], [90, 22], [118, 34], [146, 20], [178, 40], [166, 66], [148, 90], [92, 90], [74, 66]]), c: B, s: [7, -7], ln: ['M100 44L106 80', 'M138 42L132 80'] }, wire('M84 92Q120 104 156 92', M, 13), oval(116, 172, 40, 40, CREAM), rupee(116, 172, 2.9, D), G('translate(0 0)', coin(206, 214, 34))],
-  stop: [ink('M56 126L40 238M200 126L216 238', D, 22), ink('M56 126L40 238M200 126L216 238', WOOD, 11), s('M12 66H244V142H12Z', W, { flat: true }), raw([20, 82, 144, 206].map((x) => `<path d="M${x + 14} 69h${x === 206 ? 21 : 30}${x === 206 ? 'v16l-24 54' : 'l-30 70'}h-${x === 206 ? 27 : x === 20 ? 19 : 30}${x === 20 ? 'v-20' : ''}z" fill="${B}"/>`).join('')), ink('M12 66H244V142H12Z', D, 6), box(20, 176, 216, 22, M), oval(56, 44, 20, 20, M), oval(200, 44, 20, 20, M)],
+  worker: ['P', 'M', [[[['M20 176H232V226Q126 252 20 226Z', 'B'], line('M28 198Q126 220 224 198M62 184V236M104 188V242M148 188V242M190 184V236', 6, 'W')], '', thin], [helmet(), 'translate(118 144) rotate(-6) scale(.88)']]],
+  field: ['S', 'D', [[[[rect(-52, -84, 104, 160), 'B'], [rect(-40, -66, 80, 130), 'W', 0], ...bars(-28, -46, [54, 54], 'P', 26, 11)], 'translate(82 82) rotate(-12)', bare], [[[rect(-13, -90, 26, 150), 'M']], 'translate(176 74) rotate(14)', bare], [[[rect(18, 106, 206, 134), 'D'], ['M6 100H236V156L121 200L6 156Z', 'P'], [rect(98, 152, 46, 48), 'M']], '']]],
+  help: ['K', 'D', [[[['M10 18H206V168H122L62 230V168H10Z', 'D']], ''], [handset('W'), 'translate(104 92) scale(.74)', { deep: [5, 6], drop: null }], [[['M138 146H240V218H214L188 246V218H138Z', 'W'], [disc(162, 182, 9), 'B', 0], [disc(189, 182, 9), 'B', 0], [disc(216, 182, 9), 'B', 0]], '', thin]]],
+  woman: ['K', 'P', [[phone('P', 'W', 146, 262), 'translate(86 122) rotate(-10)'], [handset('B'), 'translate(84 108) rotate(-10) scale(.58)', none], ...[[216, 'M'], [186, 'W'], [156, 'B']].map(([y, c]) => wire(`M130 ${y}a58,24,0,1,0,116,0a58,24,0,1,0,-116,0`, 28, 'D') + wire(`M130 ${y}a58,24,0,1,0,116,0a58,24,0,1,0,-116,0`, 17, c))]],
+  family: ['K', 'D', [...[[34, 82, -6, 1.08], [98, 82, 6, -1.08]].map(([x, y, a, k]) => [sandal('D', 'W'), `translate(${x} ${y}) rotate(${a}) scale(${k} 1.08)`, bare]), ...[[162, 100, -6, .88], [216, 100, 6, -.88]].map(([x, y, a, k]) => [sandal('B', 'W'), `translate(${x} ${y}) rotate(${a}) scale(${k} .88)`, bare]), ...[[112, 204, -6, .64], [152, 204, 6, -.64]].map(([x, y, a, k]) => [sandal('P', 'M'), `translate(${x} ${y}) rotate(${a}) scale(${k} .64)`, bare])]],
+  nominee: ['G', 'W', [[[[rect(108, 150, 112, 90), 'W'], ['M84 156L164 78L244 156Z', 'B']], ''], flat(rect(146, 186, 38, 54), 'D'), coin(58, 58, 46), [[['M0-13H34V-32L72 0L34 32V13H0Z', 'M']], 'translate(84 112) rotate(62) scale(.9)', thin]]],
+  marriage: ['U', 'W', [...flowers(along(13, (t) => { const a = Math.PI * (1.02 - 1.04 * t); return [122 + 98 * Math.cos(a), 122 + 112 * Math.sin(a)]; }), 20, 'M', 'B'), [turban('W', 'K'), 'translate(118 122) scale(.74)']]],
+  birth: ['S', 'P', [[[[bar(68, 24, 34, 250, 18), 'P'], [bar(180, 24, 214, 250, 18), 'P'], [rect(24, 16, 200, 20), 'P']], ''], wire('M86 40L66 132M162 40L184 132', 7, 'D'), [[['M34 130H214C214 190 176 222 124 222C72 222 34 190 34 130Z', 'B'], ['M30 134C36 104 72 102 88 116C106 96 142 96 158 116C176 102 210 104 218 134C176 150 74 150 30 134Z', 'W']], '', thin], [[['M124 58L132 76L151 78L137 91L141 110L124 100L107 110L111 91L97 78L116 76Z', 'M']], '', { deep: [4, 5], drop: null }]]],
+  pension: ['K', 'D', [[[['M128 92V78A44,44,0,0,1,216,78V262H190V78A18,18,0,0,0,154,78V92Z', 'D']], ''], [[[ring(46, 178, 42, 13), 'D'], [ring(136, 178, 42, 13), 'D'], [rect(84, 168, 14, 13), 'D']], '', bare], coin(58, 62, 44)]],
+  police: ['S', 'D', [[[[bar(4, 236, 240, 200, 24), 'B']], '', thin], [[['M10 94C34 28 96 8 134 12C194 16 236 52 234 98C230 126 206 134 198 136H50C26 130 10 116 10 94Z', 'D'], [rect(44, 122, 156, 40), 'B'], ['M32 158C84 146 164 146 212 158C220 194 182 206 122 206C64 206 24 194 32 158Z', 'D']], ''], flat('M124 34L136 60L164 63L143 82L149 110L124 96L99 110L105 82L84 63L112 60Z', 'M')]],
+  hospital: ['P', 'W', [[[[rect(12, 80, 24, 172), 'W'], [rect(214, 126, 24, 126), 'W'], ['M88 176C86 134 118 122 150 130C184 120 212 136 214 176Z', 'S'], ['M38 176V152Q38 134 58 134H92V176Z', 'W'], [rect(18, 176, 214, 36), 'W']], '', { deep: [8, 9], drop: null }], wire('M212 100V18M212 24H176V42', 8, 'W'), [[[rect(160, 40, 32, 46), 'S']], '', { deep: [4, 5], drop: null }], [[[disc(92, 58, 44), 'W'], plus(92, 58, 28, 'B', 0)], '', bare]]],
+  disability: ['S', 'D', [[84, -9], [168, 9]].map(([x, a]) => [[[bar(-26, 40, -8, 178, 16), 'D'], [bar(26, 40, 8, 178, 16), 'D'], [rect(-16, 170, 32, 84), 'D'], [rect(-24, 106, 48, 15), 'D'], [rect(-44, 12, 88, 38), 'B']], `translate(${x} -4) rotate(${a} 0 128)`, bare])],
+  benefits: ['P', 'M', [[[['M62 98H166C206 134 230 184 216 234Q212 248 194 248H36Q18 248 14 234C0 184 22 134 62 98Z', 'M'], ['M50 14L80 28L102 10L124 28L148 10L180 26L164 82H66Z', 'M'], [rect(58, 80, 114, 24), 'B'], [disc(114, 176, 46), 'W', 0]], ''], rupee(114, 176, 3.4, 'D'), coin(208, 208, 38, 'W', 'P')]],
+  stop: ['D', 'W', [[[[bar(58, 130, 36, 256, 20), 'M'], [bar(194, 130, 216, 256, 20), 'M'], [rect(18, 182, 212, 26), 'M']], '', bare], [[[rect(6, 48, 236, 92), 'W'], ['M46 48H86L50 140H10ZM116 48H156L120 140H80ZM186 48H226L190 140H150Z', 'B', 0]], ''], [[[disc(48, 32, 22), 'M'], [disc(198, 32, 22), 'M']], '', { deep: [6, 6], drop: null }]]],
   // what do you need
-  register: [card(8, 74, 204, 136), photo(26, 98, 62, 84), bars(106, 108, [82, 82, 52], W, 26, 11), oval(208, 70, 42, 42, M), ink('M208 48V92M186 70H230', D, 13)],
-  renew: [round(22, 40, 180, 184, 14, W, { s: [10, -7] }), s('M36 40H188Q202 40 202 54V90H22V54Q22 40 36 40Z', B, { s: [5, -8] }), round(54, 20, 20, 46, 8, STEEL, { flat: true }), round(150, 20, 20, 46, 8, STEEL, { flat: true }), ink('M66 152L96 182L152 118', P, 17), oval(200, 196, 48, 48, M, { flat: false, s: [6, -5] }), ink('M222 182A25 25 0 1 0 224 206', D, 11), s('M232 166V196H204Z', D, { flat: true, kw: .5 })],
-  accident: [s('M10 72H152V200H10Z', W, { s: [9, -8] }), s('M152 102H196L244 152V200H152Z', P, { s: [7, -6] }), s('M168 116H192L220 148H168Z', T, { flat: true }), box(10, 176, 234, 18, B), G('translate(80 122)', plus(0, 0, 32)), round(118, 48, 36, 26, 8, M, { flat: true }), ...[62, 192].map((x) => [oval(x, 204, 28, 28, D), oval(x, 204, 11, 11, STEEL)])],
+  register: ['M', 'P', [[card(), 'translate(116 148) rotate(-12) skewX(-6) scale(.86)'], [badge(196, 60, 48, 'B', 'plus', 'W'), '', thin]]],
+  renew: ['U', 'W', [[[[rect(18, 32, 180, 196), 'W'], [rect(18, 32, 180, 52), 'B', 0]], 'rotate(-4 120 128)'], [[[rect(50, 12, 22, 44), 'M'], [rect(136, 8, 22, 44), 'M']], '', { deep: [5, 6], drop: null }], wire('M62 146L94 180L154 112', 24, 'P'), [[[disc(192, 188, 48), 'M']], '', thin], wire('M212 172A27,27,0,1,0,216,198', 13, 'D'), flat('M230 148V190H190Z', 'D')]],
+  accident: ['B', 'W', [[[[rect(6, 62, 144, 136), 'W'], ['M150 94H196L238 144V198H150Z', 'W'], [rect(104, 40, 44, 24), 'M']], '', { deep: [10, 10], drop: [14, 16] }], flat('M166 110H190L216 146H166Z', 'D'), flat(rect(6, 176, 232, 14), 'P'), flat(plus(74, 118, 38)[0], 'B'), ...[58, 186].map((x) => [[[disc(x, 204, 32), 'D'], [disc(x, 204, 13), 'W', 0]], '', { deep: [6, 6], drop: null }])]],
   // trades: the tools
-  mason: [brick(10, 186, 92, 42, 0), brick(108, 186, 92, 42, 1), brick(58, 138, 92, 42, 2), { d: blob([[62, 138], [70, 122], [104, 114], [138, 120], [148, 138], [104, 142]]), c: '#cfd8d6', s: [4, -4] }, G('translate(74 84) rotate(-10) scale(.860)', trowel()), G('translate(224 228)', s('M-20-96H20V0H-20Z', '#a93622', { s: [6, -3] }))],
-  carpenter: [box(8, 196, 240, 34, WOOD, { flat: false, s: [3, -6], ln: ['M40 212H120', 'M150 218H220'] }), G('translate(118 116) scale(.960)', saw())],
-  painter: [G('translate(92 172) scale(1)', tin(M)), G('translate(200 156) rotate(14) scale(.960)', brush(B))],
-  electrician: [G('translate(100 0)', s('M0 16C54 16 86 56 80 104C76 136 46 148 42 184H-42C-46 148-76 136-80 104C-86 56-54 16 0 16Z', M, { s: [12, -7] }), s('M10 54L-34 118H-6L-14 160L36 94H8Z', D, { flat: true }), round(-38, 184, 76, 20, 6, STEEL, { s: [4, -3] }), round(-38, 206, 76, 20, 6, STEEL, { s: [4, -3] }), box(-18, 228, 36, 12, D)), G('translate(216 152) rotate(12)', s('M-15-10H15L18 72Q0 88-18 72Z', B, { s: [6, -3] }), s('M-6-86H6V-10H-6Z', STEEL, { flat: true }))],
-  plumber: [s('M20 94H126C186 94 214 122 214 176H160C160 156 154 148 134 148H20Z', STEEL, { s: [6, -11] }), box(8, 80, 28, 82, P, { flat: false, s: [5, -4] }), box(82, 52, 26, 44, P, { flat: false, s: [5, -4] }), round(44, 24, 102, 30, 14, B, { s: [4, -7] }), box(152, 172, 70, 20, P), s('M187 202C202 222 206 230 206 236A19 16 0 0 1 168 236C168 230 172 222 187 202Z', TEAL, { flat: true })],
-  labourer: [G('translate(200 146) rotate(10) scale(.580)', shovel()), G('translate(94 186) scale(.780)', pan())],
-  place: [s('M128 14C176 14 210 48 210 94C210 152 128 244 128 244S46 152 46 94C46 48 80 14 128 14Z', B, { s: [12, -7] }), oval(128, 92, 54, 54, W), box(94, 82, 30, 48, P), box(128, 58, 34, 72, P), raw([[102, 92], [102, 110], [138, 70], [138, 88], [138, 106]].map(([x, y]) => `<path fill="${M}" d="M${x} ${y}h14v10h-14z"/>`).join(''))],
+  mason: ['S', 'D', [...[[-8, 236], [122, 236], [252, 236], [56, 180], [186, 180]].map(([x, y]) => [brick(121, 48), `translate(${x} ${y})`, { deep: [7, 7], drop: null }]), [trowel('D', 'M', 'S'), 'translate(108 88) rotate(-14) scale(.84)', { deep: [12, 14], drop: null }]]],
+  carpenter: ['B', 'W', [[[[rect(-20, 206, 300, 70), 'M'], line('M22 230H112M150 242H232', 7, '#d98a00')], '', { deep: [0, 0], drop: null }], [[[`M-30 72L176 22V164H-30Z`, 'W'], [`M-30 160${'l15 28 15-28'.repeat(7)}z`, 'W']], ''], [[['M160 6H276V188H160ZM200 56V134H276V56Z', 'D']], '', { deep: [10, 12], drop: null }], flat(rect(200, 56, 80, 78), '#c4432a')]],
+  painter: ['M', 'P', [[tin('P', 'W', 'B'), 'translate(90 154) rotate(-5) scale(.92)'], [brush('D', 'W', 'K'), 'translate(204 138) rotate(14) scale(.98)']]],
+  electrician: ['D', 'M', [[[['M120 8C188 8 228 56 222 114C218 156 176 170 170 210H70C64 170 22 156 18 114C12 56 52 8 120 8Z', 'M'], [rect(76, 208, 88, 20), 'W'], [rect(76, 232, 88, 30), 'W']], '', { deep: [12, 12], drop: null }], flat('M140 38L66 136H114L96 202L178 100H132Z', 'D')]],
+  plumber: ['K', 'P', [[[[rect(68, 40, 44, 48), 'D'], ['M-20 80H146C208 80 230 110 230 172H154C154 160 148 156 130 156H-20Z', 'P'], [rect(-10, 60, 34, 116), 'D'], [rect(18, 8, 144, 38), 'M']], ''], line('M44 104H124', 9, 'W')].slice(0, 1).concat([wire('M44 104H124', 9, 'W')], [[[['M191 186C208 210 214 218 214 228A23,21,0,0,1,168,228C168 218 174 210 191 186Z', 'U']], '', { deep: [5, 6], drop: null }]])],
+  labourer: ['G', 'W', [[spade('W', 'M', 'B'), 'translate(118 112) rotate(32) scale(.84)'], [[['M-10 280V222C40 190 80 210 130 216C180 222 214 204 270 214V280Z', 'O']], '', none]]],
+  place: ['W', 'B', [[[['M120 6C180 6 216 48 216 100C216 166 120 248 120 248S24 166 24 100C24 48 60 6 120 6Z', 'B'], [disc(120, 98, 62), 'W', 0], [rect(80, 88, 36, 58), 'P', 0], [rect(120, 54, 42, 92), 'D', 0], ['M90 100h16v11h-16zM90 120h16v11h-16zM133 68h16v11h-16zM133 90h16v11h-16zM133 112h16v11h-16z', 'M', 0]], '']]],
   // papers
-  photos: [G('translate(82 130) rotate(-9)', box(-62, -82, 124, 164, W), photo(-48, -68, 96, 128, veil, T, P)), G('translate(174 138) rotate(8)', box(-62, -82, 124, 164, W, { flat: false, s: [6, -5] }), photo(-48, -68, 96, 128, 'helmet', T, B))],
-  aadhaar: [round(12, 54, 232, 150, 12, W, { s: [8, -6] }), box(12, 66, 232, 16, M), photo(30, 96, 56, 68, 'turban', T, P), bars(106, 100, [112, 80, 98], P, 22, 9), raw([30, 104, 178].map((x) => `<path fill="${D}" d="M${x} 180h50v11h-50z"/>`).join(''))],
-  ration: [round(42, 18, 176, 220, 12, B, { s: [10, -7] }), box(42, 30, 26, 196, '#8f2e1b'), wire('M142 206V92', M, 7, 0), ...[90, 122, 154].map((y) => raw(`<path fill="${M}" stroke="${D}" stroke-width="4" d="M142 ${y + 26}c-34-4-36-28-36-28 24-4 36 8 36 28zM142 ${y + 26}c34-4 36-28 36-28-24-4-36 8-36 28z"/>`)), s('M142 50C154 66 154 80 142 92C130 80 130 66 142 50Z', M, { flat: true })],
-  voter: [G('translate(140 74) rotate(-7)', round(-86, -52, 172, 116, 10, T, { s: [6, -5] }), photo(-72, -36, 52, 72, veil, W, B), bars(-6, -26, [70, 70, 42], P, 24, 10)), s('M34 146H222V240H34Z', P, { s: [9, -6] }), s('M20 124H236V152H20Z', TEAL, { s: [4, -6] }), box(74, 132, 108, 11, D), G('translate(128 198)', oval(0, 0, 25, 25, W), ink('M-11 1L-3 9L12-8', B, 8))],
-  bank: [s('M14 60L122 44V226L14 208Z', P, { s: [6, -5] }), s('M242 60L134 44V226L242 208Z', P, { s: [6, -5] }), s('M30 74L122 62V204L30 192Z', W, { flat: true }), s('M226 74L134 62V204L226 192Z', W, { flat: true }), raw([90, 114, 138, 162].map((y, i) => `<path fill="${P}" d="M44 ${y}l${i === 3 ? 34 : 60}-${i === 3 ? 4 : 7}v10l-${i === 3 ? 34 : 60} ${i === 3 ? 4 : 7}z"/>`).join('')), coin(184, 134, 38)],
+  photos: ['U', 'W', [[[[rect(-70, -92, 140, 184), 'W'], ...profile(-54, -76, 108, 130, 'S', 'P')], 'translate(80 114) rotate(-10)', thin], [[[rect(-70, -92, 140, 184), 'W'], ...profile(-54, -76, 108, 130, 'M', 'B')], 'translate(168 138) rotate(8)', thin]]],
+  aadhaar: ['B', 'W', [[[[rect(-146, -92, 292, 184), 'W'], [rect(-146, -92, 292, 28), 'M', 0], ...profile(-124, -44, 86, 110, 'S', 'P'), ...bars(-18, -40, [126, 90, 126], 'D', 34, 18)], 'translate(128 124) rotate(-9)']]],
+  ration: ['M', 'P', [[[[rect(38, 14, 176, 228), 'P'], [rect(38, 14, 28, 228), 'D', 0]], ''], wire('M142 212V112', 10, 'W'), flat([206, 170, 134].map((y) => `M142 ${y}c-48-4-52-42-52-42 36-6 52 14 52 42zM142 ${y}c48-4 52-42 52-42-36-6-52 14-52 42z`).join('') + 'M142 40C161 64 161 82 142 100C123 82 123 64 142 40Z', 'W')]],
+  voter: ['G', 'W', [[[[rect(-92, -64, 184, 140), 'M'], ...profile(-76, -46, 68, 88, 'W', 'B'), ...bars(8, -40, [62, 62, 38], 'D', 32, 16)], 'translate(128 76) rotate(-7)', bare], [[[rect(22, 156, 200, 100), 'W'], [rect(6, 122, 232, 40), 'W'], [rect(58, 134, 128, 14), 'D', 0], [disc(122, 208, 32), 'B', 0]], '', { deep: [10, 10], drop: [14, 16] }], wire('M108 209L118 220L138 196', 11, 'W')]],
+  bank: ['S', 'P', [[[['M6 52L120 30V218L6 206Z', 'P'], ['M236 52L122 30V218L236 206Z', 'P'], ['M18 64L114 46V206L18 194ZM224 64L128 46V206L224 194Z', 'W', 0], ['M32 88l66-11v16l-66 11zM32 122l66-11v16l-66 11zM32 156l38-6v16l-38 6z', 'P', 0]], ''], coin(180, 126, 38, 'M', 'D', { deep: [5, 6], drop: null })]],
   // steps
-  form: [G('translate(94 138) scale(1.320)', clipboard(), bars(-32, -42, [64, 64, 38, 64], P, 25, 9)), G('translate(208 128) rotate(20) scale(1.080)', pen())],
-  agree: [paper(22, 18, 152, 210), bars(46, 56, [66, 102, 102], P, 28, 10), bars(46, 170, [70], D, 1, 7), thumb(184, 178, 4.4, B)],
-  board: [s('M16 92L128 24L240 92V112H16Z', P, { s: [8, -10] }), oval(128, 76, 13, 13, M), ...[36, 86, 142, 192].map((x) => box(x, 118, 28, 82, W, { flat: false, s: [7, -2] })), box(24, 200, 208, 18, P), box(12, 218, 232, 20, P)],
-  card: [card(10, 52, 214, 148), photo(30, 80, 66, 90), bars(114, 90, [86, 86, 56], W, 28, 12), tick(206, 192, 44)],
-  calendar: [round(26, 40, 204, 196, 14, W, { s: [11, -7] }), s('M40 40H216Q230 40 230 54V92H26V54Q26 40 40 40Z', B, { s: [5, -8] }), round(66, 20, 20, 46, 8, STEEL, { flat: true }), round(170, 20, 20, 46, 8, STEEL, { flat: true }), raw([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((i) => `<path fill="${i === 6 ? M : i < 6 ? P : '#b9d2d1'}" d="M${54 + (i % 4) * 40} ${112 + (i / 4 | 0) * 38}h26v24h-26z"/>`).join('')), oval(147, 162, 25, 22, W, { flat: true }), box(134, 150, 26, 24, M)],
-  pay: [G('rotate(-4 120 130)', round(10, 70, 204, 118, 6, '#4f9e68', { s: [6, -8] }), oval(112, 129, 36, 36, W), rupee(112, 129, 2.6, D), raw(`<path fill="#fff" d="M28 86h22v11h-22zM174 160h22v11h-22z"/>`)), coin(202, 186, 44)],
-  receipt: [s('M38 18H190V232L171 216L152 232L133 216L114 232L95 216L76 232L57 216L38 232Z', W, { s: [8, -5] }), rupee(114, 66, 3.4, B), bars(66, 112, [96, 96, 60], P, 28, 11), tick(196, 178, 42)],
-  late: [box(112, 8, 32, 30, STEEL), oval(128, 138, 100, 100, P, { flat: false, s: [9, -8] }), oval(128, 138, 74, 74, W), ink('M128 138V84', D, 12), ink('M128 138L166 162', B, 12), oval(128, 138, 8, 8, D), raw([[128, 74], [192, 138], [128, 202], [64, 138]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="6" fill="${D}"/>`).join(''))],
+  form: ['K', 'P', [[[[rect(10, 32, 170, 212), 'P'], [rect(28, 60, 134, 170), 'W', 0], ...bars(44, 90, [98, 98, 60, 98], 'P', 36, 17)], ''], [[[rect(56, 14, 78, 42), 'D']], '', { deep: [6, 6], drop: null }], [[[rect(-17, -106, 34, 158), 'M'], ['M-17 52H17L0 96Z', 'W'], [rect(-17, -106, 34, 26), 'B', 0], ['M-6 80H6L0 96Z', 'D', 0]], 'translate(208 120) rotate(16) scale(1.1)', thin]]],
+  agree: ['P', 'W', [[[...sheet(18, 12, 168, 230), ...bars(42, 60, [88, 118, 118], 'P', 38, 18)], ''], [[[disc(176, 174, 60), 'B']], '', thin], print(176, 174, 3.6, 'W')]],
+  board: ['S', 'D', [[[...[24, 78, 132, 186].map((x) => [rect(x, 124, 36, 86), 'P']), ['M4 96L122 12L240 96V122H4Z', 'D'], [rect(4, 208, 236, 40), 'D']], '', { deep: [10, 10], drop: null }], flat(disc(122, 74, 17), 'M')]],
+  card: ['M', 'P', [[card(), 'translate(126 116) rotate(-12) skewX(-6) scale(.9)'], [badge(196, 192, 46, 'G', 'tick', 'W'), '', thin]]],
+  calendar: ['G', 'W', [[[[rect(18, 36, 208, 208), 'W'], [rect(18, 36, 208, 56), 'B', 0]], ''], [[[rect(60, 14, 24, 48), 'M'], [rect(160, 14, 24, 48), 'M']], '', { deep: [5, 6], drop: null }], flat([0, 1, 2, 3, 4, 5, 6, 7].map((i) => i === 6 ? '' : rect(38 + (i % 4) * 46, 112 + (i / 4 | 0) * 50, 32, 32)).join(''), 'P'), [[[disc(146, 180, 34), 'M']], '', { deep: [5, 6], drop: null }], wire('M132 181L143 193L163 168', 10, 'D')]],
+  pay: ['U', 'W', [[[[rect(-112, -66, 224, 132), 'W'], [disc(-6, 0, 44), 'G', 0], ['M-96-50h28v14h-28zM68 36h28v14h-28z', 'G', 0]], 'translate(110 116) rotate(-9)'], `<g transform="rotate(-9 110 116)">${rupee(104, 116, 3.2, 'W')}</g>`, coin(194, 190, 48)]],
+  receipt: ['B', 'W', [[[['M28 8H186V244L166 224L146 244L127 224L107 244L87 224L67 244L48 224L28 244Z', 'W'], ...bars(50, 114, [114, 114, 70], 'P', 34, 17)], ''], rupee(107, 58, 4, 'B'), [badge(192, 174, 44, 'G', 'tick', 'W'), '', thin]]],
+  late: ['M', 'D', [[[[rect(98, 2, 48, 40), 'D'], [disc(122, 138, 106), 'D'], [disc(122, 138, 80), 'W', 0]], ''], wire('M122 140V84', 17, 'D'), wire('M122 140L162 166', 17, 'B'), flat('M116 64h12v18h-12zM116 194h12v18h-12zM48 132h18v12h-18zM178 132h18v12h-18z', 'D')]],
   // benefits
-  aids: [ink('M52 30H82L104 150H190L212 214H236', D, 22), ink('M52 30H82L104 150H190L212 214H236', STEEL, 11), s('M90 62L112 58L126 128H190V152H106Z', B, { s: [4, -6] }), oval(114, 178, 58, 58, D), oval(114, 178, 44, 44, W), ink('M114 138V218M74 178H154M86 150L142 206M142 150L86 206', STEEL, 5), oval(114, 178, 11, 11, M), oval(204, 224, 18, 18, D), oval(204, 224, 6, 6, STEEL)],
-  death: [s('M128 22C158 66 168 88 168 112A40 40 0 0 1 88 112C88 88 98 66 128 22Z', M, { s: [9, -5] }), s('M128 80C141 98 146 108 146 118A18 18 0 0 1 110 118C110 108 115 98 128 80Z', B, { flat: true, kw: 1.5 }), ink('M128 134V160', D, 9), s('M18 154C60 166 196 166 238 154C232 206 188 228 128 228C68 228 24 206 18 154Z', '#c86a3a', { s: [9, -11] }), s('M40 158C80 146 176 146 216 158C176 170 80 170 40 158Z', M, { flat: true })],
-  funeral: [garland('M50 60C40 190 100 226 128 226C156 226 216 190 206 60'), raw([[50, 52], [206, 52]].map(([x, y]) => `<g transform="translate(${x} ${y})">${[0, 1, 2, 3, 4, 5].map((k) => `<circle cx="${(18 * Math.cos(k * 1.047)).toFixed(1)}" cy="${(18 * Math.sin(k * 1.047)).toFixed(1)}" r="14" fill="${W}" stroke="${D}" stroke-width="4.500"/>`).join('')}<circle r="12" fill="${M}" stroke="${D}" stroke-width="4"/></g>`).join('')), G('translate(128 100) scale(.620)', s('M-46 60H46L30 96H-30Z', B, { s: [6, -5] }), ink('M-20 60L-30-60M0 60V-74M20 60L30-60', WOOD, 8), ink('M-30-70C-46-90-20-100-32-124M0-84C-14-104 14-114 0-138M30-70C16-90 44-100 32-124', TEAL, 8))],
-  training: [s('M16 128C54 112 96 116 128 136C160 116 202 112 240 128V228C202 214 160 216 128 236C96 216 54 214 16 228Z', P, { s: [5, -7] }), s('M30 138C64 126 98 130 122 148V218C96 204 62 202 30 210ZM226 138C192 126 158 130 134 148V218C160 204 194 202 226 210Z', W, { flat: true }), bars(48, 156, [50, 50, 30], T, 18, 7), bars(158, 156, [50, 50, 30], T, 18, 7), G('translate(126 104) scale(.820)', helmet())],
+  aids: ['D', 'W', [wire('M34 26H68L94 146H186L212 214H234', 18, 'W'), [[['M70 52L104 46L120 122H190V154H94Z', 'B']], '', { deep: [6, 7], drop: null }], [[[ring(104, 180, 66, 17), 'M']], '', { deep: [6, 7], drop: null }], wire('M104 122V238M46 180H162', 8, 'M'), flat(disc(104, 180, 14), 'W'), [[[disc(204, 224, 20), 'M']], '', { deep: [4, 5], drop: null }]]],
+  death: ['D', 'M', [sun(124, 118, 100, '#0b4450'), [[['M124 8C160 64 174 90 174 118A50,50,0,0,1,74,118C74 90 88 64 124 8Z', 'M']], '', none], flat('M124 78C142 104 148 114 148 124A24,24,0,0,1,100,124C100 114 106 104 124 78Z', 'W'), [[['M6 166C60 182 188 182 242 166C236 224 190 244 124 244C58 244 12 224 6 166Z', 'O']], '', { deep: [6, 7], drop: null }]]],
+  funeral: ['P', 'M', [...flowers(along(15, (t) => { const a = Math.PI * (1 - t); return [124 + 96 * Math.cos(a), 30 + 186 * Math.sin(a)]; }), 21, 'M', 'W'), wire('M102 164L92 70M126 164V56M150 164L160 70', 7, 'W'), flat(disc(92, 68, 6) + disc(126, 54, 6) + disc(160, 68, 6), 'M'), [[['M80 158H172L158 192H94Z', 'W']], '', { deep: [5, 6], drop: null }]]],
+  training: ['G', 'W', [[[['M4 142C46 122 94 128 122 148C150 128 198 122 240 142V240C198 222 150 226 122 246C94 226 46 222 4 240Z', 'W'], ...bars(28, 166, [70, 70], 'P', 28, 12), ...bars(148, 166, [70, 70], 'P', 28, 12)], ''], wire('M122 152V244', 7, 'P'), [helmet(), 'translate(118 100) scale(.76)', bare]]],
   // accident
-  clinic: [box(30, 78, 196, 146, W, { flat: false, s: [10, -6] }), box(14, 222, 228, 18, P), box(22, 66, 212, 18, P), oval(128, 58, 48, 48, W), G('translate(128 58)', plus(0, 0, 32)), box(106, 158, 44, 64, P), ...[50, 176].flatMap((x) => [box(x, 118, 32, 28, T), box(x, 166, 32, 28, T)])],
-  papers: [G('translate(-6 18)', paper(20, 14, 124, 168, T)), paper(40, 14, 130, 172), bars(62, 60, [72, 84, 84, 50], P, 26, 10), G('translate(196 168) rotate(6)', phone(86, 146), box(-24, -38, 48, 58, W), bars(-15, -26, [30, 30, 18], P, 15, 6))],
+  clinic: ['P', 'W', [[[[rect(24, 84, 200, 172), 'W'], [rect(10, 74, 228, 24), 'W']], '', { deep: [10, 10], drop: null }], flat(rect(98, 176, 52, 80), 'D'), flat([46, 164].flatMap((x) => [rect(x, 116, 38, 36), rect(x, 174, 38, 36)]).join(''), 'S'), [[[disc(124, 58, 50), 'W'], plus(124, 58, 33, 'B', 0)], '', bare]]],
+  papers: ['B', 'W', [[[[rect(6, 26, 146, 204), 'M']], 'rotate(-6 80 128)', thin], [[...sheet(36, 12, 150, 222), ...bars(58, 62, [84, 104, 104, 66], 'P', 36, 17)], '', bare], [[...phone('D', 'S', 92, 160), ...bars(-24, -38, [48, 48, 30], 'D', 24, 11)], 'translate(196 170) rotate(8)', thin]]],
   // help
-  cheat: [G('translate(128 128)', phone(140, 236, M), s('M0-76L58 30H-58Z', B, { s: [6, -5] }), ink('M0-38V-4', W, 13), ink('M0 14V15', W, 14))],
-  web: [oval(128, 128, 104, 104, TEAL, { flat: false, s: [12, -9] }), ink('M128 24C72 80 72 176 128 232C184 176 184 80 128 24M30 94H226M30 162H226', W, 8)],
-  complaint: [s('M22 30H234V176H122L70 230V176H22Z', P, { s: [9, -8] }), s('M112 56H144L138 116H118Z', M, { flat: true }), oval(128, 142, 14, 14, M)],
-  phonecall: [G('translate(102 140) scale(2.050)', handset(P, { kw: 1.5 })), wire('M156 34C196 40 218 64 224 102', M, 13), wire('M150 74C172 78 182 90 186 110', M, 13)],
+  cheat: ['S', 'D', [[phone('D', 'W', 172, 244), 'translate(120 126)'], [[['M120 46L182 158H58Z', 'B']], '', { deep: [6, 7], drop: null }], wire('M120 86V118', 15, 'W'), flat(disc(120, 140, 8.5), 'W')]],
+  web: ['M', 'P', [[[[disc(122, 122, 108), 'P']], ''], wire('M122 16C62 76 62 168 122 228C182 168 182 76 122 16M24 86H220M24 158H220', 10, 'W')]],
+  complaint: ['M', 'D', [[[['M10 20H236V178H128L62 242V178H10Z', 'D'], ['M106 40H142L134 110H114Z', 'W', 0], [disc(124, 140, 17), 'W', 0]], '']]],
+  phonecall: ['P', 'W', [[handset('W'), 'translate(98 144) scale(1.2)'], wire('M156 26C200 32 226 60 232 102', 18, 'M'), wire('M150 74C170 78 182 90 186 110', 18, 'M')]],
   // staying safe, sign-in, joining, details
-  secret: [ink('M78 112V76A50 50 0 0 1 178 76V112', D, 34), ink('M78 112V76A50 50 0 0 1 178 76V112', STEEL, 20), round(38, 108, 180, 128, 16, P, { s: [11, -8] }), raw([74, 110, 146, 182].map((x) => `<circle cx="${x}" cy="172" r="12" fill="${M}"/>`).join(''))],
-  desk: [round(20, 32, 216, 144, 10, D, { flat: true }), box(36, 48, 184, 108, T, { flat: false, s: [6, -6] }), box(58, 108, 24, 40, P), box(94, 80, 24, 68, B), box(130, 94, 24, 54, M), box(166, 66, 24, 82, P), box(112, 176, 32, 30, STEEL), round(66, 206, 124, 24, 8, P, { flat: true })],
-  getapp: [G('translate(128 128)', phone(144, 236)), ink('M128 54V146M90 112L128 150L166 112', D, 32), ink('M128 54V146M90 112L128 150L166 112', B, 20)],
-  sms: [G('translate(88 130)', phone(122, 220)), s('M98 52H226Q242 52 242 68V136Q242 152 226 152H146L112 186V152H98Q82 152 82 136V68Q82 52 98 52Z', M, { s: [7, -7] }), bars(108, 80, [106, 70], D, 28, 11)],
-  code: [G('translate(128 128)', phone(152, 236)), ...[0, 1, 2, 3, 4, 5].map((i) => [box(74 + (i % 3) * 38, 62 + (i > 2 ? 60 : 0), 30, 44, W), oval(89 + (i % 3) * 38, 84 + (i > 2 ? 60 : 0), 6, 6, B, { kw: 1 })])],
-  finger: [thumb(128, 128, 8.4, P)],
-  nosale: [coin(128, 128, 74), raw(`<circle cx="128" cy="128" r="100" fill="none" stroke="${D}" stroke-width="34"/><path d="M58 58L198 198" stroke="${D}" stroke-width="34"/><circle cx="128" cy="128" r="100" fill="none" stroke="${B}" stroke-width="22"/><path d="M58 58L198 198" stroke="${B}" stroke-width="22"/>`)],
-  bin: [round(102, 14, 52, 34, 8, STEEL, { flat: true }), s('M50 80H206L188 238H68Z', P, { s: [11, -4] }), round(30, 42, 196, 38, 8, TEAL, { s: [5, -7] }), ink('M100 108L106 208M156 108L150 208', W, 11)],
-  eye: [G('translate(154 154) rotate(-45)', s('M-15 20H15V92Q0 106-15 92Z', WOOD, { s: [6, -3] })), oval(108, 108, 84, 84, D), oval(108, 108, 66, 66, W), bars(70, 76, [76, 76, 46], P, 26, 11), ink('M60 92A54 54 0 0 1 84 64', TEAL, 7)],
-  list: [round(40, 18, 176, 220, 12, W, { s: [10, -7] }), ...[72, 128, 184].map((y) => [oval(80, y, 16, 16, M), bars(112, y - 7, [74], P, 1, 14)])],
+  secret: ['M', 'D', [[[[arch(122, 78, 64, 30, 50), 'P'], [rect(22, 110, 200, 134), 'D'], ...[62, 102, 142, 182].map((x) => [disc(x, 178, 14), 'W', 0])], '']]],
+  desk: ['K', 'D', [[[[rect(96, 184, 52, 36), 'D'], [rect(50, 216, 144, 30), 'D'], [rect(8, 22, 228, 164), 'D'], [rect(26, 40, 192, 128), 'W', 0], [rect(48, 112, 30, 56), 'P', 0], [rect(88, 82, 30, 86), 'B', 0], [rect(128, 98, 30, 70), 'M', 0], [rect(168, 58, 30, 110), 'P', 0]], '', { deep: [8, 9], drop: [14, 16] }]]],
+  getapp: ['G', 'W', [[phone('W', 'D', 172, 244), 'translate(120 126)'], [[['M100 34H140V108H176L120 174L64 108H100Z', 'M']], '', { deep: [6, 7], drop: null }]]],
+  sms: ['K', 'D', [[phone('D', 'S', 142, 244), 'translate(82 126)'], [[['M70 44H242V148H142L102 188V148H70Z', 'W'], ...bars(94, 70, [122, 80], 'B', 32, 17)], '', thin]]],
+  code: ['M', 'D', [[[...phone('D', 'W', 190, 244), ...[0, 1, 2, 3, 4, 5].flatMap((i) => [[rect(-70 + (i % 3) * 49, -86 + (i > 2 ? 78 : 0), 41, 64), 'P', 0], [disc(-49.5 + (i % 3) * 49, -54 + (i > 2 ? 78 : 0), 10), 'M', 0]])], 'translate(120 126)']]],
+  finger: ['S', 'P', [[[[disc(122, 122, 108), 'P']], ''], print(122, 122, 6.6, 'W', 2.3)]],
+  nosale: ['W', 'B', [coin(120, 122, 84, 'M', 'D', none), [[[ring(120, 122, 110, 22), 'B'], [bar(196, 48, 46, 198, 20), 'B']], '', thin]]],
+  bin: ['K', 'D', [[[[rect(90, 10, 64, 36), 'D'], ['M34 88H210L192 246H52Z', 'P'], [rect(14, 36, 216, 46), 'D']], ''], wire('M88 116L93 218M156 116L151 218M122 116V218', 12, 'W')]],
+  eye: ['U', 'W', [[[[bar(160, 160, 230, 230, 40), 'M'], [disc(102, 102, 92), 'W'], [disc(102, 102, 68), 'D', 0], ...bars(62, 66, [80, 80, 50], 'W', 30, 15)], '']]],
+  list: ['G', 'W', [[[[rect(26, 10, 188, 234), 'W'], ...[58, 122, 186].flatMap((y) => [[disc(66, y, 19), 'B', 0], [rect(100, y - 9, 90, 18), 'P', 0]])], '']]],
 };
 
-/** The big picture on the home page: a site in the morning, with everybody's tools put down. The ground is at 498. */
-const scene = () => {
-  const k = 1, d = (...n) => draw(n.flat(9), { k });
-  return {
-    back: d(
-      // the stepladder, like the mark, with a helmet on its top step
-      ink('M646 250L690 498', D, 16), ink('M646 250L690 498', WOOD2, 9), wire('M586 498L628 250', M, 10, 6), wire('M668 498L650 250', M, 10, 6), ...[300, 350, 400, 450].map((y, i) => wire(`M${618 - i * 8.4} ${y}H${655 + i * 3.6}`, M, 7, 6)), box(604, 236, 66, 16, B, { flat: false, s: [2, -4] }), G('translate(634 234) scale(.620)', helmet(W))),
-    front: d(
-      G('translate(66 498) scale(1)', heap(112, 104)), G('translate(98 362) rotate(-13) scale(.940)', shovel()), G('translate(66 498)', heap(106, 52)),
-      // bricks, with a turban resting on them
-      ...[0, 1, 2].flatMap((r) => (r % 2 ? [0, 1] : [0, 1, 2]).map((i) => brick(172 + i * 66 + (r % 2 ? 33 : 0), 498 - 32 - r * 32, 64, 30, r + i))), brick(205, 370, 64, 30, 0), brick(271, 370, 64, 30, 1),
-      G('translate(262 354) scale(-.760 .760)', turban(CREAM)),
-      // the card
-      G('translate(438 412) rotate(-7) scale(.960)', card(-112, -78, 224, 156), photo(-94, -50, 74, 100), bars(0, -40, [92, 92, 58], W, 30, 13), tick(88, 60, 32)),
-      G('translate(656 436) scale(.900)', tin(M)), G('translate(594 438) rotate(13) scale(.900)', brush(M))),
-  };
-};
-const tidy = (v, size, precision) => optimize(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}">${v}</svg>`, { multipass: true, floatPrecision: precision, plugins: [{ name: 'preset-default', params: { overrides: { mergePaths: false } } }] }).data.replace(/^<svg[^>]*>|<\/svg>$/g, '');
-export const all = () => { const sc = scene(); return { ...Object.fromEntries(Object.entries(PICS).map(([n, p]) => [n, tidy(draw(G('scale(.25)', p), { k: 1.6 }), 64, 2)])), 'scene-back': tidy(sc.back, 720, 1), 'scene-front': tidy(sc.front, 720, 1) }; };
+/** The big picture on the home page: things stand in 1200 x 540, and the floor runs on another 600 for very wide screens. A phone shows the end half; on a wide screen the words lie over the empty half. */
+function scene(rtl) {
+  set.size = 1.4; set.tile = true; reseed(5); const X = 872, Y = 238, H = 344, o = [];
+  o.push(`<defs>${specks('grain', '#fff', .16, 90, 420)}${specks('grain-w', '#3f9fa8', .2, 90, 420)}<linearGradient id="far" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c97a4"/><stop offset=".5" stop-color="#0b5563"/></linearGradient></defs>`);
+  let star = ''; const n = 18; for (let i = 0; i < n * 2; i++) { const a = -Math.PI / 2 + i * Math.PI / n, r = i % 2 ? 200 : i % 4 ? 246 : 282; star += `${i ? 'L' : 'M'}${(X + r * Math.cos(a)).toFixed(0)} ${(H - 40 + r * Math.sin(a)).toFixed(0)}`; }
+  o.push(flat(`${star}Z`, 'O'), flat(disc(X, H - 40, 186), 'M'));
+  o.push(`<path fill="url(#far)" d="M-600 ${H}H1200V540H-600Z"/>`);
+  let g = ''; for (let i = -58; i <= 13; i++) g += `M${X + i * 26} ${H}L${X + i * 170} 540`; for (const y of [350, 359, 372, 392, 422, 466]) g += `M-600 ${y}H1200`; o.push(`<path d="${g}" stroke="#8fdbe2" stroke-opacity=".45" stroke-width="2" fill="none"/>`);
+  const T = (parts, x, y, a, k, deep = [14, 16], skew = '') => o.push(put(parts, `translate(${x} ${y}) ${skew} rotate(${a}) scale(${k})`, { deep, drop: null }));
+  // far things are small, near things are huge, and all of them fly out from behind the card
+  T(brick(110, 52, 'W'), 766, 48, 16, .42, [6, 7]); T(brick(110, 52, 'K'), 984, 62, -20, .46, [6, 7]);
+  T(brick(110, 52), 668, 92, -16, .84, [11, 13]); T(brick(110, 52, 'G'), 1090, 74, 22, .8, [11, 13]);
+  T(helmet('W'), 646, 214, -18, .62, [10, 12]); T(turban('W', 'K'), 1112, 178, 10, .6, [10, 12]);
+  o.push(`<path fill="#042a33" fill-opacity=".5" d="${disc(X + 6, 470, 210, 24)}"/>`);
+  T(spade('M', 'W', 'D', 'D', 124), 702, 306, 31, 1, [18, 22]);
+  T(trowel('W', 'O'), 792, 494, -7, .66, [11, 14]);
+  T(tin('B', 'W', 'M'), 1112, 432, 16, .92, [20, 22]);
+  T(card(), X, Y + 14, -8, 1.12, [20, 26], 'skewX(-8)');
+  T(badge(0, 0, 44, 'G', 'tick', 'W'), X + 150, Y + 92, 0, 1, [10, 12], rtl ? 'scale(-1 1)' : '');
+  T(brush('U', 'W', 'K'), 1006, 468, -28, .76, [14, 18]);
+  set.tile = false; return rtl ? `<g transform="translate(1200) scale(-1 1)">${o.join('')}</g>`.replace(/grain/g, 'grainb').replace(/far\b/g, 'farb') : `<g transform="translate(600)">${o.join('')}</g>`;
+}
+
+const lum = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((a, v, i) => a + v * [.2126, .7152, .0722][i], 0);
+const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+export const grounds = Object.fromEntries(Object.entries(PICS).map(([n, p]) => [n, p[0]]));
+export function all() {
+  const out = {}, weak = [];
+  Object.entries(PICS).forEach(([n, [g, main, parts]], i) => {
+    for (const p of parts) if (Array.isArray(p) && !(Array.isArray(p[0]) && Array.isArray(p[0][0]) && typeof p[0][0][0] === 'string' && typeof p[1] === 'string')) throw new Error(`${n}: a part must be [things, where, how]`);
+    const [c, shade] = GROUND[g], k = contrast(c, col(main)); if (k < 4) weak.push(`${n} ${k.toFixed(1)}`);
+    set.size = 1.7; reseed(100 + i * 37);
+    out[n] = `<path fill="${c}" d="M0 0h256v256H0z"/>` + [shade, null].flatMap((sh) => parts.map((p) => typeof p === 'string' ? (sh ? '' : p) : typeof p === 'function' ? p(sh) : put(p[0], p[1], { ...p[2], shade: sh }))).join('');
+  });
+  if (weak.length) throw new Error(`The main thing is too close to its ground (needs 4 to 1): ${weak.join(', ')}`);
+  out.scene = scene(); out.scenertl = scene(true); return out;
+}
 if (process.argv[1]?.endsWith('pictures.mjs') && process.argv[2]) fs.writeFileSync(process.argv[2], JSON.stringify(all()).replace(/","/g, '",\n"') + '\n');
-export { PICS, G, raw, draw, s, box, round, oval, wire, ink, bars, coin, tick, plus, rupee, helmet, turban, brick, shovel, trowel, tin, brush, roller, saw, pan, heap, phone, pair, garland, house, clipboard, pen, card, photo, veil, thumb, paper, satchel, checks, optimize, fs, D, P, M, B, W, T, TEAL, STEEL, WOOD, WOOD2, CREAM, SAND, GREEN, KHAKI, blob, tube };

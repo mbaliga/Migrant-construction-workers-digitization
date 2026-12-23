@@ -1,7 +1,7 @@
 # How Ankita looks and speaks
 
-The look was approved on 22 December 2026, in block print. On 23 December the people were taken out and the pictures rebuilt around tools and things. If the NGO has a logo of its own, it comes first
-and this follows it. The apps should use the same colours, type and pictures.
+The colours, mark and type were approved on 22 December 2026. On 23 December the pictures were rebuilt around tools and things, as big solid shapes.
+If the NGO has a logo of its own, it comes first and this follows it. The apps should use the same colours, type and pictures.
 
 ## The mark
 
@@ -14,12 +14,16 @@ The name is always written in the letters of the page it is on: Ankita, అం�
 | Name | Value | Where |
 |---|---|---|
 | Peacock | `#0b5563` | The mark, buttons, links, the cheats band |
-| Deep | `#06343e` | The ground: top strip, footer, the earth everything stands on |
-| Marigold | `#ffb71b` | The first screen, money, the treads of steps |
+| Deep | `#06343e` | The ground: top strip, footer |
+| Marigold | `#ffb71b` | Money, the treads of steps, the main thing in many pictures |
 | Brick | `#c4432a` | Accidents, warnings, the Listen button. Nothing else. |
 | Mist | `#e4f0ef` | Quiet bands and tiles |
 | Ink | `#12272c` | Words |
-| Green | `#2c8a4b` | Only for "done" inside pictures |
+| Sky | `#9fd8ea` | The first screen, and a picture ground |
+| Deep blue | `#2159cf` | Picture ground only |
+| Leaf | `#1c7c53` | Picture ground, and "done" inside pictures |
+| Pink | `#f9a6bd` | Picture ground only |
+| Cream | `#fff6df` | Picture ground, paper and enamel inside pictures |
 
 White or ink words on peacock, deep and brick; ink words on marigold and mist. One look, for bright sun and cheap screens: no dark version.
 
@@ -33,7 +37,13 @@ Digits are always 0 to 9, because that is how fees and phone numbers are printed
 
 - **Pictures show tools and things, never people.** No faces, hands, arms or legs. A helmet, a turban, a pair of sandals or a shawl stands in for
   the person: three pairs of sandals are a family, a cradle is a birth, a turban and a garland are a wedding.
-- **Everything is a block print:** a dark carved edge, short cut lines for shade on the left and below, the light from the right. Flat colour, no gradients.
+- **Everything is a big solid shape:** a flat lit face, a darker side below and to the right, and one hard shadow falling the same way. A little print grain.
+  No outlines, no soft shading, no gradients except the floor of the big home picture.
+- **One bold thing fills the square.** It must stand at least 4 to 1 against its ground; the build stops if it does not. Check it in grey and at 64 pixels.
+- **Grounds change from picture to picture.** Peacock and marigold are the anchors; sky, deep blue, leaf, pink, cream and brick go between them.
+  Two pictures next to each other in a group never share a ground.
+- The photo on a card is always the plain profile icon.
+- Sad things stand on peacock, deep or sky, with nothing playful near them.
 - Use things people here know from work and home: the pan and spade, the trowel, the checked towel, the lamp, the glass bangles.
 - Illness, injury and death are shown quietly: an empty bed, crutches, a lit lamp. Nobody is shown hurt, begging or helpless.
 - One picture for one meaning, used the same way everywhere. They are all in `art/pictures.mjs`.
@@ -45,7 +55,7 @@ Digits are always 0 to 9, because that is how fees and phone numbers are printed
 
 - A big figure is peacock and stands on a marigold tread, with a picture above it and plain words below. It is rounded down and ends in a plus.
 - It may count up once when it is first seen. The final figure is in the page from the start, for people without JavaScript or who ask for less motion.
-- Charts use one colour, peacock. A second part is told apart by carved lines, like the shading in the block prints, never by a second colour.
+- Charts use one colour, peacock. A second part is told apart by thin lines, never by a second colour.
 - Every chart has its figures as a table too, and says in a line what it leaves out.
 
 ## Voice

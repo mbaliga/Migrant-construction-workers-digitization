@@ -55,7 +55,7 @@ ${n.months.map(([m, v], i) => { const at = `x="${pct(i + .1, n.months.length)}" 
 
   const pages = {
     home: { title: 'home_title', about: 'home_p', body: `
-<section class="hero"><div class="wrap"><div class="words">${say('h1', 'home_h')}${say('p', 'home_p', 'lede')}${Object.values(c.doors).some((d) => d.open) ? '' : say('p', 'home_ready', 'ready')}</div></div><div class="stage">${scene()}</div></section>
+<section class="hero"><div class="wrap"><div class="words">${say('h1', 'home_h')}${say('p', 'home_p', 'lede')}${Object.values(c.doors).some((d) => d.open) ? '' : say('p', 'home_ready', 'ready')}</div></div><div class="stage">${scene(lang === 'ur')}</div></section>
 ${sect(`${h2('need_h')}${tiles()}`, 'first')}
 ${sect(`${h2('num_h')}${figuresList}<a class="btn" href="${to('numbers')}">${esc(t.num_more)}${arrow}</a>`, 'numbers')}
 ${sect(`${h2('for_h')}${grid([['mason', 't_mason'], ['carpenter', 't_carpenter'], ['painter', 't_painter'], ['electrician', 't_electrician'], ['plumber', 't_plumber'], ['labourer', 't_labourer']], 'six')}${say('p', 'for_p', 'soft')}`, 'mist')}

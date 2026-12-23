@@ -1,6 +1,6 @@
 // Flat ink with grain. A shape has no outline: one solid colour, short light dashes where the ink missed the paper, and dark ones for shade.
 // The grain is a handful of dashed rows cut to the shape, so it costs a few hundred bytes and needs no filter, clip or bitmap.
-import { poly } from './print.mjs';
+import { poly } from './solid.mjs';
 let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 export const reseed = (n) => { seed = n; };
 const spans = (g, y) => { const x = []; for (const q of g[0]) for (let i = 0; i < q.length; i++) { const [ax, ay] = q[i], [bx, by] = q[(i + 1) % q.length]; if ((ay > y) !== (by > y)) x.push(ax + (y - ay) / (by - ay) * (bx - ax)); } return x.sort((a, b) => a - b); };

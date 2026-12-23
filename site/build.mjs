@@ -37,7 +37,7 @@ for (const f of readdirSync(join(here, 'src/assets/fonts')).filter((x) => x.ends
   const data = readFileSync(join(here, 'src/assets/fonts', f)); fonts[f] = { data, path: `/assets/${f.slice(0, -6)}-${hash(data)}.woff2` };
   css = css.replaceAll(`"/fonts/${f}"`, `"${fonts[f].path}"`); out(fonts[f].path, data);
 }
-// People are files of their own. Pages name them /pictures/<name>.svg, and they are served under a name that changes with the drawing.
+// Pictures are files of their own. Pages name them /pictures/<name>.svg, and they are served under a name that changes with the drawing.
 const drawn = Object.fromEntries(Object.entries(pictures).map(([n, [w, h, d]]) => { const f = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">${d}</svg>`, path = `/assets/${n}-${hash(f)}.svg`; out(path, f); return [n, path]; }));
 const place = (html) => html.replace(/\/pictures\/([a-z]+)\.svg/g, (m, n) => drawn[n]);
 const cssPath = `/assets/site-${hash(css)}.css`, jsPath = `/assets/site-${hash(js)}.js`;
@@ -123,7 +123,7 @@ out('_headers', `/*
 `);
 
 // One-file preview: every page in every language behind #names, for a private review link.
-const local = (h) => h.replace(/<img class="([^"]*)" src="\/pictures\/([a-z]+)\.svg"[^>]*>/g, (m, cls, n) => `<svg class="${cls}" viewBox="0 0 ${pictures[n][0]} ${pictures[n][1]}" aria-hidden="true"><use href="#picture-${n}"/></svg>`)
+const local = (h) => h.replace(/<img class="([^"]*)" src="\/pictures\/([a-z]+)\.svg"[^>]*>/g, (m, cls, n) => `<svg class="${cls}" viewBox="0 0 ${pictures[n][0]} ${pictures[n][1]}"${n.startsWith('scene') ? ` preserveAspectRatio="${n === 'scene' ? 'xMax' : 'xMin'}YMax slice"` : ''} aria-hidden="true"><use href="#picture-${n}"/></svg>`)
   .replace(/href="\/([a-z]{2,3})\/([a-z-]*)"/g, (m, l, p) => `href="#${l}-${p || 'home'}"`).replace(/ id="[^"]*"/g, '').replace(/href="#main"/g, 'href="#"');
 const inline = Object.entries(fonts).reduce((s, [, f]) => s.replaceAll(`"${f.path}"`, `"data:font/woff2;base64,${f.data.toString('base64')}"`), css);
 const preview = `<!DOCTYPE html>
