@@ -119,12 +119,22 @@ function scene(rtl) {
 const lum = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((a, v, i) => a + v * [.2126, .7152, .0722][i], 0);
 const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
 export const grounds = Object.fromEntries(Object.entries(PICS).map(([n, p]) => [n, p[0]]));
-/** The same things with no ground, to stand on a white or pale page. White things would fade there, so these few change colour. */
+/** The same things with no ground, to stand on a pale page. White and marigold things would fade there, so the main thing changes colour.
+    swap: which colours change, in which parts (all of them, if none are named). */
+const swap = (n, to, only) => PICS[n][2].map((p, i) => only && !only.includes(i) ? p : typeof p === 'string' ? p.replace(/#[0-9a-f]{6}/g, (h) => { const k = Object.keys(to).find((q) => col(q) === h); return k ? col(to[k]) : h; })
+  : typeof p === 'function' ? p : [p[0].map(([d, c, f]) => [d, to[c] || c, f]), ...p.slice(1)]);
 const CLEAR = {
   worker: [[[['M20 176H232V226Q126 252 20 226Z', 'B'], line('M28 198Q126 220 224 198M62 184V236M104 188V242M148 188V242M190 184V236', 6, 'W')], '', thin], [helmet('P', 'M'), 'translate(118 144) rotate(-6) scale(.88)']],
-  benefits: PICS.benefits[2].map((p, i) => (i ? p : [p[0].map(([d, c, f]) => [d, { M: 'P', B: 'M' }[c] || c, f]), p[1]])).with(2, coin(208, 208, 38, 'M', 'D')),
+  benefits: swap('benefits', { M: 'P' }).with(2, coin(208, 208, 38, 'B', 'W')),
   agree: [[[...sheet(18, 12, 168, 230, 'P').with(1, ['M144 12l42 42h-42z', 'S', 0]), ...bars(42, 60, [78, 118, 118], 'W', 38, 18)], ''], [[[disc(176, 174, 60), 'B']], '', thin], print(176, 174, 3.6, 'W')],
-  card: [[card('P', 'M'), 'translate(126 116) rotate(-12) skewX(-6) scale(.9)'], [badge(196, 192, 46, 'G', 'tick', 'W'), '', thin]],
+  card: [[card('P', 'M'), 'translate(126 116) rotate(-12) skewX(-6) scale(.9)'], PICS.card[2][1]],
+  register: [[card('P', 'M'), PICS.register[2][0][1]], PICS.register[2][1]],
+  renew: swap('renew', { W: 'P', P: 'W' }), calendar: swap('calendar', { W: 'P', P: 'W' }), list: swap('list', { W: 'P', P: 'W', B: 'M' }),
+  pay: swap('pay', { W: 'G', G: 'W' }), receipt: swap('receipt', { W: 'P', P: 'W', B: 'M' }, [0, 1]), papers: swap('papers', { W: 'P', P: 'W', T: 'S' }, [1]),
+  clinic: swap('clinic', { W: 'P', D: 'W' }, [0, 1]), nominee: swap('nominee', { W: 'P', D: 'W', M: 'D' }),
+  getapp: [[phone('P', 'W', 172, 244), 'translate(120 126)'], ...swap('getapp', { M: 'B' }).slice(1)], sms: swap('sms', { W: 'M' }, [1]), help: swap('help', { W: 'M' }, [2]),
+  phonecall: swap('phonecall', { W: 'B' }), stop: swap('stop', { W: 'M' }, [1]).with(0, swap('stop', { M: 'D' })[0]),
+  eye: PICS.eye[2].map(([p, ...r]) => [p.map((q, i) => (i === 1 ? [q[0], 'B'] : q)), ...r]),
 };
 /** How much room a drawing takes: every point, and half the width of every line. */
 function box(svg) {
@@ -139,8 +149,9 @@ export function clear(n) {
   const o = `<g opacity=".2">${draw('#06343e')}</g>${draw(null)}`, [a, b, c, e] = box(o);
   return [c - a, e - b, `<g transform="translate(${-a} ${-b})">${o}</g>`];
 }
-/** The ones the site stands on a page: the figures on the home page and the way to the card. */
-const STANDING = ['worker', 'card', 'place', 'benefits', 'form', 'agree', 'board'];
+/** The ones the site stands on a page, and their main colour. The ambulance is the odd one out: it stands on brick. */
+const STANDING = { worker: 'P', card: 'P', place: 'B', benefits: 'P', form: 'P', agree: 'P', board: 'D', register: 'P', renew: 'P', help: 'D', field: 'P', secret: 'D', accident: 'W', phonecall: 'B', calendar: 'P', pay: 'G', receipt: 'P',
+  clinic: 'P', police: 'D', papers: 'P', getapp: 'P', sms: 'D', code: 'D', finger: 'P', nominee: 'P', late: 'D', complaint: 'D', web: 'P', list: 'P', eye: 'B', stop: 'B', bin: 'P', family: 'D', desk: 'D' };
 export function all() {
   const out = {}, weak = [];
   Object.entries(PICS).forEach(([n, [g, main, parts]], i) => {
@@ -150,7 +161,7 @@ export function all() {
     out[n] = `<path fill="${c}" d="M0 0h256v256H0z"/>` + [shade, null].flatMap((sh) => parts.map((p) => typeof p === 'string' ? (sh ? '' : p) : typeof p === 'function' ? p(sh) : put(p[0], p[1], { ...p[2], shade: sh }))).join('');
   });
   if (weak.length) throw new Error(`The main thing is too close to its ground (needs 4 to 1): ${weak.join(', ')}`);
-  for (const n of STANDING) out[`${n}clear`] = clear(n);
+  for (const [n, c] of Object.entries(STANDING)) { const k = contrast(col(c), n === 'accident' ? '#c4432a' : '#e4f0ef'); if (k < 2.8) throw new Error(`${n} is too faint without its ground: ${k.toFixed(1)}`); out[`${n}clear`] = clear(n); }
   out.scene = scene(); out.scenertl = scene(true); return out;
 }
 if (process.argv[1]?.endsWith('pictures.mjs') && process.argv[2]) fs.writeFileSync(process.argv[2], JSON.stringify(all()).replace(/([\]"]),"(?=[a-z]+":)/g, '$1,\n"') + '\n');
