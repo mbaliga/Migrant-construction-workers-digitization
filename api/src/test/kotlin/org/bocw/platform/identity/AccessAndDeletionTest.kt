@@ -273,7 +273,7 @@ class AccessAndDeletionTest : EnrollmentTestBase() {
 
     // ================================================================== a worker who cannot answer: hidden, family, two admins
 
-    private val papers = mapOf("cannot" to "died", "name" to "Lakshmi Devi", "relation" to "spouse", "papers" to listOf("death_certificate", "family_proof"))
+    private val papers = mapOf("cannot" to "died", "name" to "Sample Laxmi", "relation" to "spouse", "papers" to listOf("death_certificate", "family_proof"))
     private fun family(id: UUID, token: String, change: Map<String, Any> = emptyMap()) = post("/v1/workers/$id/erasure/family", token, papers + change)
 
     /** A second admin with a sign-in of their own. */
@@ -302,11 +302,11 @@ class AccessAndDeletionTest : EnrollmentTestBase() {
             assertEquals(k, problemFields(family(id, tech.token, mapOf(k to v))).single().first)
         }
         val asked = family(id, tech.token).expect(200).body()
-        assertEquals("family", asked["path"].asText()); assertEquals("Lakshmi Devi", asked["family"]["name"].asText()); assertEquals(listOf("first_admin"), asked["missing"].map { it.asText() })
+        assertEquals("family", asked["path"].asText()); assertEquals("Sample Laxmi", asked["family"]["name"].asText()); assertEquals(listOf("first_admin"), asked["missing"].map { it.asText() })
         assertEquals("already_asked", code(family(id, tech.token)))
         assertTrue(get("/v1/admin/workers/hidden", sup).expect(200).body().first { it["worker_id"].asText() == "$id" }["asked"].asBoolean())
         val office = get("/v1/erasures", sup).expect(200)
-        assertFalse(office.text().contains("Lakshmi Devi"))
+        assertFalse(office.text().contains("Sample Laxmi"))
         assertTrue(office.body().first { it["worker_id"].asText() == "$id" }["family"]["name"].asText().contains("***"))
 
         // 3. one admin, who cannot be the second one too
@@ -323,7 +323,7 @@ class AccessAndDeletionTest : EnrollmentTestBase() {
         assertTrue(get("/v1/erasures/hidden", tech.token).expect(200).body().none { it["worker_id"].asText() == "$id" })
         assertNull(owner.queryForObject("SELECT family_name_enc FROM erase_request WHERE worker_id = ? AND status = 'done'", ByteArray::class.java, id))
         family(id, tech.token).expect(404)
-        assertEquals(0, owner.queryForObject("SELECT count(*) FROM audit_log WHERE detail::text LIKE '%Lakshmi%' OR reason LIKE '%Lakshmi%'", Int::class.java))
+        assertEquals(0, owner.queryForObject("SELECT count(*) FROM audit_log WHERE detail::text LIKE '%Laxmi%' OR reason LIKE '%Laxmi%'", Int::class.java))
     }
 
     @Test
