@@ -114,15 +114,16 @@ def launch(app):
     raise SystemExit(f'FAIL: {app} does not open')
 
 
-def home():
-    # stopping or wiping the app that is in front brings up the home screen, and an app opened before that is drawn gets lost on a slow machine
+def stop(app, *how):
+    """From the home screen. A second later Android clears away the old task, and takes an app that was opened again by then with it."""
     shell('input', 'keyevent', 'KEYCODE_HOME')
     in_front('[Ll]auncher', 30)
+    shell(*how, f'support.ankita.{app}.debug')
+    time.sleep(3)
 
 
 def fresh(app):
-    home()
-    shell('pm', 'clear', f'support.ankita.{app}.debug')
+    stop(app, 'pm', 'clear')
     launch(app)
 
 
@@ -185,8 +186,6 @@ def worker():
     fresh_start('worker')
     see('Active now|Unlocks on|Renewal due|Not yet eligible|Claimed|Claim in progress')
     done('worker: still signed in after closing the app')
-    for i in range(8):   # temporary: the step that sometimes failed
-        t = time.time(); fresh('worker'); see('^English$'); print(f'     opened after a wipe, {time.time() - t:.0f} s', flush=True)
     fresh('worker')
     tap('^English$')
     see('Your mobile number')
@@ -209,8 +208,7 @@ def worker():
 
 
 def fresh_start(app):
-    home()
-    shell('am', 'force-stop', f'support.ankita.{app}.debug')
+    stop(app, 'am', 'force-stop')
     launch(app)
 
 
