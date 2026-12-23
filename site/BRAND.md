@@ -41,6 +41,13 @@ Digits are always 0 to 9, because that is how fees and phone numbers are printed
 - Steps climb: each one stands on a marigold tread, and on a wide screen each tread is higher than the last.
 - No photographs of workers unless the NGO took them and the people in them agreed.
 
+## Numbers
+
+- A big figure is peacock and stands on a marigold tread, with a picture above it and plain words below. It is rounded down and ends in a plus.
+- It may count up once when it is first seen. The final figure is in the page from the start, for people without JavaScript or who ask for less motion.
+- Charts use one colour, peacock. A second part is told apart by carved lines, like the shading in the block prints, never by a second colour.
+- Every chart has its figures as a table too, and says in a line what it leaves out.
+
 ## Voice
 
 - Say one thing in a line. Under ten words where possible. Speak to "you".

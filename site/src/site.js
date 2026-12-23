@@ -1,4 +1,4 @@
-// Two jobs: remember the language, and read the page aloud. The site works without either.
+// Small jobs: remember the language, read the page aloud, count the numbers up, and answer a tap on the month chart. The site works without any of them.
 (function () {
   var root = document.documentElement;
   function kept() { try { return localStorage.getItem('lang'); } catch (e) { return null; } }
@@ -12,6 +12,35 @@
       [].forEach.call(document.querySelectorAll('details.lang[open]'), function (d) { if (!d.contains(e.target)) d.open = false; });
     });
     var button = document.querySelector('.listen'); if (button) reader(button);
+    counters(); [].forEach.call(document.querySelectorAll('.months'), chart);
+  }
+
+  // The page already holds the final number. It counts up once, when it is first seen, and never for people who ask for less motion.
+  function counters() {
+    var all = document.querySelectorAll('[data-count]');
+    if (!all.length || !window.IntersectionObserver || !window.requestAnimationFrame || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+    var watch = new IntersectionObserver(function (seen) { seen.forEach(function (s) { if (s.isIntersecting) { watch.unobserve(s.target); up(s.target); } }); }, { threshold: .6 });
+    [].forEach.call(all, function (e) { watch.observe(e); });
+  }
+  function up(e) {
+    var to = +e.getAttribute('data-count'), box = e.firstChild, last = box.textContent, t0 = null, long = to < 100 ? 700 : 1400;
+    e.style.minWidth = e.offsetWidth + 'px';
+    requestAnimationFrame(function step(now) {
+      if (t0 === null) t0 = now; var k = Math.min(1, (now - t0) / long); k = 1 - Math.pow(1 - k, 3);
+      box.textContent = k < 1 ? String(Math.floor(to * k)).replace(/\B(?=(\d{3})+$)/g, ',') : last;
+      if (k < 1) requestAnimationFrame(step); else e.style.minWidth = '';
+    });
+  }
+
+  function chart(f) {
+    var names = f.getAttribute('data-names').split('|'), values = f.getAttribute('data-values').split('|'), svg = f.querySelector('svg'), bars = svg.querySelectorAll('g'), at = +f.getAttribute('data-at');
+    function pick(i) {
+      i = Math.max(0, Math.min(names.length - 1, i)); bars[at].removeAttribute('class'); at = i; bars[at].setAttribute('class', 'on');
+      f.querySelector('.readout span').textContent = names[at]; f.querySelector('.readout bdi').textContent = values[at]; f.setAttribute('aria-label', names[at] + ': ' + values[at]);
+    }
+    function over(e) { var r = svg.getBoundingClientRect(); pick(Math.floor((e.clientX - r.left) / r.width * names.length)); }
+    svg.addEventListener('pointermove', over); svg.addEventListener('pointerdown', over); svg.addEventListener('click', over);
+    f.addEventListener('keydown', function (e) { var d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); pick(at + d); } });
   }
 
   function reader(button) {
