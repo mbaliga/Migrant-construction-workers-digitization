@@ -55,6 +55,7 @@ jobs:
           set -o pipefail
           xcodebuild build-for-testing -project Ankita.xcodeproj -scheme Ankita -destination "$PHONE" -derivedDataPath build/dd 2>&1 | tee build.log | grep -E "error:|warning: |\*\*" | sort -u | tail -60 || { tail -60 build.log; exit 1; }
       - name: Start the simulated iPhone and open the app once # the first start takes minutes on these Macs, and would be blamed on the first test
+        timeout-minutes: 20
         working-directory: ios
         run: |
           xcrun simctl boot "iPhone 17" || true

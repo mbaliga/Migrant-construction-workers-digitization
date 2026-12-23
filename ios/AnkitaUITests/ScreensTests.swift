@@ -9,6 +9,17 @@ final class ScreensTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-fresh"]
         app.launch()
+        untilItAnswers()
+    }
+
+    /// On a Mac that has just started, the simulated iPhone can take minutes to say what is on its first screen, and a plain look
+    /// would fail the test meanwhile. This asks again until it answers; what is on the screen is still checked by each test.
+    private func untilItAnswers() {
+        let end = Date().addingTimeInterval(360)
+        while Date() < end {
+            if (try? app.snapshot()) != nil { return }
+            sleep(5)
+        }
     }
 
     private func shot(_ name: String) {
@@ -142,6 +153,7 @@ final class ScreensTests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-fresh", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]
         app.launch()
+        untilItAnswers()
         signIn("te"); shot("large text te")
         tap("tab-card"); see("card"); shot("large text te card")
     }
