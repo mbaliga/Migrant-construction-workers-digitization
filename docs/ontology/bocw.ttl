@@ -283,6 +283,12 @@ bocw:phoneBlindIndex a owl:DatatypeProperty ;
     rdfs:range xsd:base64Binary ;
     bocw:privacy "pii" ;
     bocw:column "worker.phone_bidx" .
+bocw:phoneShared a owl:DatatypeProperty ;
+    rdfs:label "phone number used by several workers"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:boolean ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "worker.phone_shared" .
 bocw:photoObjectKey a owl:DatatypeProperty ;
     rdfs:label "photo object key"@en ;
     rdfs:domain bocw:Worker ;

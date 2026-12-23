@@ -174,7 +174,9 @@ class RecordsApiTest : EnrollmentTestBase() {
         assertEquals(0, get("/v1/records", tech.token, "registration_no" to s.reg(4)).expect(200).body()["items"].size())
         get("/v1/records/summary", tech.token).expect(403)
         val counts = get("/v1/records/summary", hyd).expect(200).body()
-        assertTrue(counts["districts"].all { it["district"].asText() == "Hyderabad" }); assertTrue(counts["total"]["workers"].asInt() >= 4)
+        val all = get("/v1/records/summary", superToken()).expect(200).body()
+        assertTrue(counts["districts"].single { it["district"]?.asText() == "Hyderabad" }["approved"].asInt() >= 3)
+        assertTrue(counts["total"]["workers"].asInt() < all["total"]["workers"].asInt(), "Rangareddy is counted for the head office only")
     }
 
     @Test
@@ -224,7 +226,7 @@ class RecordsApiTest : EnrollmentTestBase() {
         for (secret in listOf(s.letters, s.n, s.shared, "12345", "some day")) assertFalse((report.csv() + report.text()).contains(secret))
     }
 
-    private fun hydRegion(): UUID { hydToken(); return owner.queryForObject("SELECT id FROM region WHERE district = 'Hyderabad' AND deleted_at IS NULL ORDER BY created_at, id LIMIT 1", UUID::class.java)!! }
+    private fun hydRegion(): UUID = org.bocw.platform.identity.AdminDemo.HYD
 
     // ------------------------------------------------------------------ real records stay out until everything is in place
 

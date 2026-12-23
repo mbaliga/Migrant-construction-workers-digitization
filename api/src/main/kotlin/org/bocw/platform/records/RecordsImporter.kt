@@ -225,7 +225,7 @@ class RecordsImporter(
 
     private fun region(district: String): UUID {
         fun find(sql: String, vararg a: Any): UUID? = jdbc.query(sql, { rs, _ -> rs.getObject(1, UUID::class.java) }, *a).firstOrNull()
-        find("SELECT id FROM region WHERE lower(district) = lower(?) AND deleted_at IS NULL ORDER BY created_at, id LIMIT 1", district)?.let { return it }
+        find("SELECT id FROM region WHERE lower(district) = lower(?) AND deleted_at IS NULL ORDER BY (state = 'Telangana') DESC, created_at, id LIMIT 1", district)?.let { return it }
         val state = find("SELECT id FROM region WHERE state = 'Telangana' AND district IS NULL AND deleted_at IS NULL ORDER BY created_at, id LIMIT 1")
             ?: UUID.randomUUID().also { jdbc.update("INSERT INTO region (id, state, district) VALUES (?, 'Telangana', NULL)", it) }
         return UUID.randomUUID().also { jdbc.update("INSERT INTO region (id, state, district, parent_id) VALUES (?, 'Telangana', ?, ?)", it, district, state) }
