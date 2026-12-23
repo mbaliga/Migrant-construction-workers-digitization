@@ -2,7 +2,7 @@
 name: Beta server
 on:
   push:
-    paths: ["api/**", "ml-worker/**", "shared-model/**", "docs/ontology/**", "deploy/**", "web/**", "site/**", "scripts/**", "gradle/**", "*.gradle.kts", ".github/workflows/beta-server.yml"]
+    paths: ["api/**", "ml-worker/**", "shared-model/**", "docs/ontology/**", "deploy/**", "web/**", "site/**", "scripts/**", "gradle/**", "gradle.properties", "*.gradle.kts", ".github/workflows/beta-server.yml"]
   workflow_dispatch:
 
 permissions:
@@ -21,6 +21,7 @@ jobs:
       APP_DOMAIN: app.ankita.test
       TLS_LINE: tls internal
       SEED_WORKERS: "400"
+      WEB_ADDRESS: "127.0.0.1:"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

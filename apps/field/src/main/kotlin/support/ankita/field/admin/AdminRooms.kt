@@ -8,6 +8,8 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -106,7 +108,7 @@ private val CARDS = listOf(
 @Composable
 private fun OverviewScreen(caps: Set<String>, onSignOut: () -> Unit) {
     FScreen(stringResource(R.string.f_overview_title), actions = {
-        TextButton(onClick = onSignOut) { Text(stringResource(R.string.f_sign_out)) }
+        TextButton(onClick = onSignOut, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) { Text(stringResource(R.string.f_sign_out)) }
     }) {
         CARDS.forEach { (card, title) ->
             Text(stringResource(title), style = MaterialTheme.typography.titleMedium)

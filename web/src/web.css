@@ -20,7 +20,7 @@ button.btn { font: inherit; font-weight: 700; border: 0; cursor: pointer } butto
 .known bdi { font: 700 2rem/1.2 Anek, sans-serif; display: block }
 
 /* the worker's card, first and large */
-.card-state { background: var(--mist); padding: 0 } .card-state .wrap { display: flex; flex-direction: column; gap: 18px; padding-top: 30px; padding-bottom: 36px } .card-state .pic { width: 128px; height: 128px; background: #fff; border-radius: 50%; padding: 18px }
+.card-state { background: var(--mist); padding: 0 } .card-state .wrap { display: flex; flex-direction: column; gap: 18px; padding-top: 30px; padding-bottom: 36px } .card-state .pic { width: 128px; height: 128px }
 .card-state:is(.ok, .given) { background: var(--peacock); color: #fff } .card-state:is(.soon, .none) { background: var(--marigold) } .card-state.over { background: var(--brick); color: #fff }
 .card-state .who { font-weight: 600; font-size: 1.25rem } .card-state .reg { margin-top: .6em } .card-state .reg bdi { font-weight: 700 } .card-state .btn { margin-top: 20px } .card-state.over .btn { background: #fff; color: var(--brick) } .card-state .lede bdi { font-weight: 700; white-space: nowrap }
 .group { border-top: 5px solid var(--peacock); padding: 14px 0 34px } .group.now_h { border-color: var(--marigold) } .group.not_h { border-color: var(--line) } .group-h { font-size: 1.5rem; margin-bottom: 1em } .group h3 + p { color: var(--soft) } .group.not_h .pic { opacity: .55 }

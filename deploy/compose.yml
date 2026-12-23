@@ -7,7 +7,8 @@ services:
     image: ankita-web:local
     build: { context: .., dockerfile: deploy/web.Dockerfile }
     restart: unless-stopped
-    ports: ["80:80", "443:443", "443:443/udp"]
+    # every address of the machine; only the checks on GitHub set WEB_ADDRESS, because some of its machines have a program of their own on 443
+    ports: ["${WEB_ADDRESS:-}80:80", "${WEB_ADDRESS:-}443:443", "${WEB_ADDRESS:-}443:443/udp"]
     environment:
       API_DOMAIN: ${API_DOMAIN:?run ./ankita up}
       APP_DOMAIN: ${APP_DOMAIN:-app.ankita.support}

@@ -1,7 +1,7 @@
 # Build context is the repository root:  docker build -f api/Dockerfile .
 FROM eclipse-temurin:21-jdk AS build
 WORKDIR /src
-COPY gradlew settings.gradle.kts build.gradle.kts ./
+COPY gradlew gradle.properties settings.gradle.kts build.gradle.kts ./
 COPY gradle gradle
 COPY shared-model/build.gradle.kts shared-model/
 COPY api/build.gradle.kts api/

@@ -25,14 +25,23 @@ def shell(*a, check=True):
 
 def nodes():
     for _ in range(8):
-        shell('uiautomator', 'dump', '/sdcard/ui.xml', check=False)
+        said = shell('uiautomator', 'dump', '/sdcard/ui.xml', check=False)
         raw = adb('exec-out', 'cat', '/sdcard/ui.xml', check=False)
         shell('rm', '-f', '/sdcard/ui.xml', check=False)
         try:
             return list(ET.fromstring(raw).iter('node'))
         except ET.ParseError:
             time.sleep(1)
-    raise SystemExit('FAIL: the screen could not be read')
+    print('FAIL: the screen could not be read:', said.strip())
+    phone_state()
+    raise SystemExit(1)
+
+
+def phone_state():
+    """Is it the phone (asleep, locked, busy) or the app?"""
+    for what, words in (('power', 'mWakefulness=|mLastUserActivityTime=|mStayOn='), ('window', 'mCurrentFocus|mFocusedApp|isKeyguardShowing|mDreamingLockscreen')):
+        print(shell(f"dumpsys {what} | grep -E '{words}'", check=False))
+    print(adb('logcat', '-d', 'AndroidRuntime:E', 'ActivityManager:I', 'ActivityTaskManager:I', '*:S', check=False).decode(errors='replace')[-5000:])
 
 
 def words(ns=None):
@@ -42,7 +51,7 @@ def words(ns=None):
 def fail(why):
     shot('failed')
     print(f'FAIL: {why}\n  on screen: {words()}')
-    print(adb('logcat', '-d', '-t', '150', '*:W', check=False).decode(errors='replace')[-6000:])
+    phone_state()
     raise SystemExit(1)
 
 
@@ -84,9 +93,38 @@ def fill(which, text):
     shell('input', 'text', "'" + text + "'")
 
 
+def in_front(pattern, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        if re.search(r'mCurrentFocus=Window\{.*' + pattern, shell('dumpsys window | grep mCurrentFocus', check=False)):
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def launch(app):
+    """Opens the app and waits until its window is in front. A start that Android drops is asked for once more; a crash still fails the run at the end."""
+    package = f'support.ankita.{app}.debug'
+    for _ in range(2):
+        shell('am', 'start', '-n', f'{package}/support.ankita.{app}.MainActivity')
+        if in_front(re.escape(package), 30):
+            return
+        print(f'     {app}: not in front after 30 s')
+        phone_state()
+    raise SystemExit(f'FAIL: {app} does not open')
+
+
+def stop(app, *how):
+    """From the home screen. A second later Android clears away the old task, and takes an app that was opened again by then with it."""
+    shell('input', 'keyevent', 'KEYCODE_HOME')
+    in_front('[Ll]auncher', 30)
+    shell(*how, f'support.ankita.{app}.debug')
+    time.sleep(3)
+
+
 def fresh(app):
-    shell('pm', 'clear', f'support.ankita.{app}.debug')
-    shell('am', 'start', '-n', f'support.ankita.{app}.debug/support.ankita.{app}.MainActivity')
+    stop(app, 'pm', 'clear')
+    launch(app)
 
 
 def unlock():
@@ -170,8 +208,8 @@ def worker():
 
 
 def fresh_start(app):
-    shell('am', 'force-stop', f'support.ankita.{app}.debug')
-    shell('am', 'start', '-n', f'support.ankita.{app}.debug/support.ankita.{app}.MainActivity')
+    stop(app, 'am', 'force-stop')
+    launch(app)
 
 
 def office():

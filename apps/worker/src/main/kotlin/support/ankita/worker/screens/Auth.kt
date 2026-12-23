@@ -40,7 +40,7 @@ private val LANG_NAMES = mapOf("en" to "English", "te" to "తెలుగు", 
 /** W1: first-run language pick; each button is labelled in its own script so no reading of English is needed. */
 @Composable
 fun LanguageScreen(onPicked: (String) -> Unit) {
-    WScreen(stringResource(R.string.w_lang_title), stringResource(R.string.w_lang_listen), onBack = null, picture = support.ankita.core.R.drawable.pic_worker, ground = Tokens.Marigold) {
+    WScreen(stringResource(R.string.w_lang_title), stringResource(R.string.w_lang_listen), onBack = null, picture = support.ankita.core.R.drawable.pic_workerclear, ground = Tokens.Marigold) {
         Settings.LANGUAGES.forEach { lang ->
             BigButton(LANG_NAMES.getValue(lang), onClick = { onPicked(lang) })
         }
@@ -57,7 +57,7 @@ fun PhoneScreen(onCodeSent: () -> Unit, onUsePin: () -> Unit, onStaffCode: () ->
     var busy by remember { mutableStateOf(false) }
     val invalid = stringResource(R.string.w_phone_invalid)
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    WScreen(stringResource(R.string.w_phone_title), stringResource(R.string.w_phone_hint), onBack = null, picture = support.ankita.core.R.drawable.pic_sms) {
+    WScreen(stringResource(R.string.w_phone_title), stringResource(R.string.w_phone_hint), onBack = null, picture = support.ankita.core.R.drawable.pic_smsclear) {
         Text(stringResource(R.string.w_phone_hint), style = MaterialTheme.typography.bodyLarge)
         InputField(phone, { phone = it.take(16); error = null }, stringResource(R.string.w_phone_label), keyboard = KeyboardType.Phone, error = error)
         BigButton(stringResource(R.string.w_send_code), icon = Icons.Filled.Phone, enabled = !busy, onClick = {
@@ -106,7 +106,7 @@ fun OtpScreen(onBack: () -> Unit, onSignedIn: (firstLogin: Boolean) -> Unit) {
         }
         return
     }
-    WScreen(stringResource(R.string.w_otp_title), stringResource(R.string.w_otp_hint), onBack = onBack, picture = support.ankita.core.R.drawable.pic_code) {
+    WScreen(stringResource(R.string.w_otp_title), stringResource(R.string.w_otp_hint), onBack = onBack, picture = support.ankita.core.R.drawable.pic_codeclear) {
         Text(stringResource(R.string.w_otp_hint), style = MaterialTheme.typography.bodyLarge)
         InputField(code, { code = it.filter(Char::isDigit).take(6); error = null }, stringResource(R.string.w_otp_label), keyboard = KeyboardType.NumberPassword, error = error)
         BigButton(stringResource(R.string.w_verify), icon = Icons.Filled.Check, enabled = !busy && code.length == 6, onClick = {
@@ -143,7 +143,7 @@ private fun WhichWorker(ticket: String, onBack: () -> Unit, onChosen: suspend ()
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    WScreen(stringResource(R.string.w_many_title), stringResource(R.string.w_many_hint), onBack = onBack, picture = support.ankita.core.R.drawable.pic_code) {
+    WScreen(stringResource(R.string.w_many_title), stringResource(R.string.w_many_hint), onBack = onBack, picture = support.ankita.core.R.drawable.pic_codeclear) {
         Text(stringResource(R.string.w_many_hint), style = MaterialTheme.typography.bodyLarge)
         InputField(last, { last = it.take(40); error = null }, stringResource(R.string.w_last_digits), error = error)
         BigButton(stringResource(R.string.w_verify), icon = Icons.Filled.Check, enabled = !busy && last.count(Char::isDigit) >= 4, onClick = {
@@ -178,7 +178,7 @@ fun StaffCodeScreen(onBack: () -> Unit, onSignedIn: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    WScreen(stringResource(R.string.w_staff_title), stringResource(R.string.w_staff_hint), onBack = onBack, picture = support.ankita.core.R.drawable.pic_secret) {
+    WScreen(stringResource(R.string.w_staff_title), stringResource(R.string.w_staff_hint), onBack = onBack, picture = support.ankita.core.R.drawable.pic_secretclear) {
         Text(stringResource(R.string.w_staff_hint), style = MaterialTheme.typography.bodyLarge)
         InputField(code, { code = it.uppercase().take(32); error = null }, stringResource(R.string.w_otp_label), error = error)
         BigButton(stringResource(R.string.w_verify), icon = Icons.Filled.Check, enabled = !busy && code.count(Char::isLetterOrDigit) >= 10, onClick = {
@@ -209,7 +209,7 @@ fun SetPinScreen(onDone: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val mismatch = stringResource(R.string.w_pin_mismatch)
     val simple = stringResource(R.string.w_pin_simple)
-    WScreen(stringResource(R.string.w_setpin_title), stringResource(R.string.w_setpin_hint), onBack = null, picture = support.ankita.core.R.drawable.pic_secret) {
+    WScreen(stringResource(R.string.w_setpin_title), stringResource(R.string.w_setpin_hint), onBack = null, picture = support.ankita.core.R.drawable.pic_secretclear) {
         Text(stringResource(R.string.w_setpin_hint), style = MaterialTheme.typography.bodyLarge)
         InputField(pin, { pin = it.filter(Char::isDigit).take(4); error = null }, stringResource(R.string.w_pin_label), keyboard = KeyboardType.NumberPassword, secret = true)
         InputField(again, { again = it.filter(Char::isDigit).take(4); error = null }, stringResource(R.string.w_pin_again), keyboard = KeyboardType.NumberPassword, secret = true, error = error)
@@ -251,7 +251,7 @@ fun PinLoginScreen(onBack: () -> Unit, onSignedIn: () -> Unit, onForgot: () -> U
     var byCard by remember { mutableStateOf(false) }
     var card by remember { mutableStateOf("") }
     val wrongCard = stringResource(R.string.w_card_wrong)
-    WScreen(stringResource(R.string.w_pinlogin_title), stringResource(R.string.w_pinlogin_title), onBack = onBack, picture = support.ankita.core.R.drawable.pic_secret) {
+    WScreen(stringResource(R.string.w_pinlogin_title), stringResource(R.string.w_pinlogin_title), onBack = onBack, picture = support.ankita.core.R.drawable.pic_secretclear) {
         if (byCard) InputField(card, { card = it.uppercase().take(40); error = null }, stringResource(R.string.w_card_label))
         else InputField(phone, { phone = it.take(16); error = null }, stringResource(R.string.w_phone_label), keyboard = KeyboardType.Phone)
         InputField(pin, { pin = it.filter(Char::isDigit).take(4); error = null }, stringResource(R.string.w_pin_label), keyboard = KeyboardType.NumberPassword, secret = true, error = error)
@@ -297,7 +297,7 @@ fun ForgotPinScreen(onBack: () -> Unit, onDone: () -> Unit, onSignedIn: () -> Un
         }
         return
     }
-    WScreen(stringResource(R.string.w_forgot_title), stringResource(R.string.w_forgot_hint), onBack = onBack, picture = support.ankita.core.R.drawable.pic_secret) {
+    WScreen(stringResource(R.string.w_forgot_title), stringResource(R.string.w_forgot_hint), onBack = onBack, picture = support.ankita.core.R.drawable.pic_secretclear) {
         if (done) {
             Text(stringResource(R.string.w_pin_reset_done), style = MaterialTheme.typography.titleLarge)
             BigButton(stringResource(R.string.w_sign_in), onClick = onDone)
