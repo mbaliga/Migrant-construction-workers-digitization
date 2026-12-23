@@ -61,4 +61,4 @@ try {
   if (bad.length) throw new Error(`the browser reported:\n${[...new Set(bad)].join('\n')}`);
   console.log('WEB SIGN-IN OK');
 } catch (e) { console.log(`FAIL: ${e.message}${bad.length ? `\n${[...new Set(bad)].join('\n')}` : ''}`); process.exitCode = 1; }
-ws.close(); chrome.removeAllListeners('exit'); await new Promise((r) => { chrome.on('exit', r); chrome.kill(); }); rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+ws.close(); chrome.removeAllListeners('exit'); await new Promise((r) => { chrome.on('exit', r); chrome.kill(); }); try { rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* the browser's helpers may still be closing; the folder is a temporary one */ }

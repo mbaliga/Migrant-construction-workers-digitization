@@ -161,7 +161,8 @@ T
     ;;
   update)
     "$HERE/ankita" backup
-    (umask 022; git -C "$HERE" pull --ff-only)   # the images copy these files and run as another user
+    # always the repository's default branch, also when the server was started from another one; the images copy these files and run as another user
+    (umask 022; git -C "$HERE" fetch --depth 1 origin HEAD && git -C "$HERE" checkout -q -B live FETCH_HEAD)
     exec "$HERE/ankita" up
     ;;
   reseed)
