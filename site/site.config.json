@@ -1,0 +1,18 @@
+{
+  "origin": "https://ankita.support",
+  "ngo": {
+    "legalName": null,
+    "address": null,
+    "phone": null,
+    "whatsapp": null,
+    "email": null,
+    "hours": null
+  },
+  "grievance": { "name": null, "phone": null, "email": null },
+  "privacy": { "approved": false, "updated": "22 December 2026" },
+  "doors": {
+    "worker": { "open": false, "url": null },
+    "tech": { "open": false, "url": null },
+    "admin": { "open": false, "url": null }
+  }
+}
