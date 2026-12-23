@@ -102,10 +102,10 @@ try {
   await admin.click('[data-view=deleting]'); await admin.see('form.back'); await admin.click('form.back .btn'); await admin.see('#note .note'); ok('a field person hides a record and the admin brings it back');
 
   // three people delete one for good: field tech, worker, admin
-  t = await tab(); await staff(t, '/hi/field', '6000009111'); await t.see('.numbers'); await t.fill('#find [name=q]', 'ALOSMP/2025/01203'); await t.click('#find .btn'); await t.see('#found [data-what=ask]');
+  t = await tab(); await staff(t, '/hi/field', '6000009111'); await t.see('.numbers'); await t.fill('#find [name=q]', 'ALOSMP/2025/01201'); await t.click('#find .btn'); await t.see('#found [data-what=ask]');
   await t.js(`document.querySelector('#found [data-what=ask]').closest('details').open = true`); await t.fill('#found [data-what=ask] [name=why]', 'asked at the site'); await t.click('#found [data-what=ask] .btn'); await t.see('#requests .found', 'the request'); await t.fits('the field page with a request'); ok('field tech: asked, which is the first yes');
   await admin.click('[data-view=deleting]'); await admin.see('.checks'); if (await admin.js(`!!document.querySelector('form.last')`)) throw new Error('an admin can finish before the worker has said yes');
-  t = await tab(); await t.go('/bho/worker'); await t.fill('[name=phone]', '6000009001'); await t.click('#ask .btn'); await t.fillWhen('#code [name=code]', OTP); await t.click('#code .btn'); await t.fillWhen('#which [name=last]', '1203'); await t.click('#which .btn');
+  t = await tab(); await t.go('/bho/worker'); await t.fill('[name=phone]', '6000009001'); await t.click('#ask .btn'); await t.fillWhen('#code [name=code]', OTP); await t.click('#code .btn'); await t.fillWhen('#which [name=last]', '1201'); await t.click('#which .btn');
   await t.see('.erase.asked', "the question to the worker"); await t.click('[data-act=x-yes]'); await t.see('#erase [data-act=x-no]:only-child', "the worker's yes"); await t.fits('the worker page with the question'); ok('worker: said yes');
   await admin.click('[data-view=figures]'); await admin.see('#search'); await admin.click('[data-view=deleting]'); await admin.see('form.last'); await admin.fill('form.last [name=reason]', 'the worker asked'); await admin.click('form.last .btn'); await admin.see('#note .note', 'the end of the record');
   if (await admin.js(`!!document.querySelector('.checks')`)) throw new Error('the request is still open'); ok('admin: finished it, as the third of three');
