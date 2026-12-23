@@ -42,7 +42,11 @@ object CurrentActor {
         require().also { if (it.isEmulation) throw ForbiddenException("Emulation sessions are read-only", "emulation_read_only") }
 
     fun requirePerm(perm: String): AuthenticatedPrincipal =
-        require().also { if (perm !in it.perms) throw ForbiddenException("Permission required") }
+        require().also { if (perm !in it.perms) throw ForbiddenException("Permission required", "permission_required") }
+
+    /** Like `require(roles)`, and staff among them also need [perm]; a worker acts on their own record without one. */
+    fun requireStaffPerm(perm: String, vararg roles: Role): AuthenticatedPrincipal =
+        require(*roles).also { if (it.role != Role.WORKER && perm !in it.perms) throw ForbiddenException("Permission required", "permission_required") }
 }
 
 /**

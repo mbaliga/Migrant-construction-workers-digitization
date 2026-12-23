@@ -22,7 +22,10 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import support.ankita.api.http.ApiException
+import support.ankita.api.model.ErasureItem
 import support.ankita.api.model.WorkerRecord
+import support.ankita.api.routing.Capabilities
 import support.ankita.api.schemes.ChipKind
 import support.ankita.api.schemes.SchemeChips
 import support.ankita.api.validation.FormRules
@@ -36,6 +39,7 @@ import support.ankita.core.ui.QuietButton
 import support.ankita.core.ui.StateChip
 import support.ankita.core.ui.StateGlyph
 import support.ankita.core.ui.rememberLoad
+import support.ankita.field.FieldApp
 import support.ankita.field.R
 import support.ankita.field.ui.FScreen
 import support.ankita.field.ui.LocalFieldApp
@@ -78,6 +82,104 @@ fun WorkersScreen(onOpen: (String) -> Unit) {
             HorizontalDivider()
         }
         if (!readOnly) FindOnServer()
+        if (!readOnly && may(app, Capabilities.CONFIRM_ERASE)) ErasureRequests()
+    }
+}
+
+private fun may(app: FieldApp, capability: String) = capability in app.lastProfile?.capabilities.orEmpty()
+
+private fun stepError(e: Exception): Int = when ((e as? ApiException)?.code) {
+    "same_person" -> R.string.f_erase_same
+    "already_asked" -> R.string.f_erase_twice
+    "worker_hidden" -> R.string.f_hidden
+    else -> ErrorText.of(e)
+}
+
+/**
+ * Hiding a record is all a field tech can do alone. Deleting for good starts here too, but needs the worker's own yes and an admin's.
+ * Each step is closed until it is tapped, and needs a reason.
+ */
+@Composable
+private fun RecordSteps(id: String, onHidden: () -> Unit) {
+    val app = LocalFieldApp.current
+    val scope = rememberCoroutineScope()
+    var open by remember(id) { mutableStateOf<String?>(null) }
+    var reason by remember(id) { mutableStateOf("") }
+    var asked by remember(id) { mutableStateOf(false) }
+    var error by remember(id) { mutableStateOf<Int?>(null) }
+    var busy by remember(id) { mutableStateOf(false) }
+    fun go(block: suspend () -> Unit) {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                block()
+                reason = ""
+                open = null
+            } catch (e: Exception) {
+                error = stepError(e)
+            } finally {
+                busy = false
+            }
+        }
+    }
+    if (may(app, Capabilities.HIDE_WORKER)) {
+        QuietButton(stringResource(R.string.f_hide), onClick = { open = if (open == "hide") null else "hide"; error = null })
+        if (open == "hide") {
+            Text(stringResource(R.string.f_hide_note), style = MaterialTheme.typography.bodyMedium)
+            InputField(reason, { reason = it.take(200) }, stringResource(R.string.f_step_reason))
+            BigButton(stringResource(R.string.f_hide), enabled = !busy && reason.trim().length >= 3, onClick = {
+                go {
+                    app.core.api.hideWorker(id, reason.trim())
+                    app.mirror.removeLocal("worker", id)
+                    onHidden()
+                }
+            })
+        }
+    }
+    if (may(app, Capabilities.CONFIRM_ERASE)) {
+        if (asked) Text(stringResource(R.string.f_erase_asked), style = MaterialTheme.typography.bodyLarge)
+        else QuietButton(stringResource(R.string.f_erase_ask), onClick = { open = if (open == "ask") null else "ask"; error = null })
+        if (open == "ask") {
+            Text(stringResource(R.string.f_erase_ask_note), style = MaterialTheme.typography.bodyMedium)
+            InputField(reason, { reason = it.take(200) }, stringResource(R.string.f_step_reason))
+            BigButton(stringResource(R.string.f_erase_yes), enabled = !busy && reason.trim().length >= 3, onClick = { go { app.core.api.askErasure(id, reason.trim()); asked = true } })
+        }
+    }
+    error?.let { Text("⚠ " + stringResource(it), color = MaterialTheme.colorScheme.error) }
+}
+
+/** Open requests in this area. A field tech says yes only for a worker who told them so. */
+@Composable
+private fun ErasureRequests() {
+    val app = LocalFieldApp.current
+    val scope = rememberCoroutineScope()
+    val load = rememberLoad(app) { app.core.api.erasures() }
+    var error by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    val list = (load.state as? Load.Ready<List<ErasureItem>>)?.value.orEmpty()
+    if (list.isEmpty()) return
+    fun answer(id: String, block: suspend () -> Unit) {
+        error = null
+        scope.launch {
+            try {
+                block()
+                load.reload()
+            } catch (e: Exception) {
+                error = id to stepError(e)
+            }
+        }
+    }
+    HorizontalDivider()
+    Text(stringResource(R.string.f_erase_title), style = MaterialTheme.typography.titleMedium)
+    list.forEach { r ->
+        Text(r.name, style = MaterialTheme.typography.titleMedium)
+        r.reason?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+        Text(stringResource(if (r.workerConfirmed) R.string.f_erase_worker_yes else R.string.f_erase_worker_not), style = MaterialTheme.typography.bodyLarge)
+        Text(stringResource(if (r.techConfirmed) R.string.f_erase_team_yes else R.string.f_erase_check), style = MaterialTheme.typography.bodyLarge)
+        QuietButton(stringResource(R.string.f_erase_no), onClick = { answer(r.workerId) { app.core.api.refuseErasure(r.workerId) } })
+        if (!r.techConfirmed) QuietButton(stringResource(R.string.f_erase_yes), onClick = { answer(r.workerId) { app.core.api.confirmErasure(r.workerId) } })
+        error?.takeIf { it.first == r.workerId }?.let { Text("⚠ " + stringResource(it.second), color = MaterialTheme.colorScheme.error) }
+        HorizontalDivider()
     }
 }
 
@@ -92,6 +194,7 @@ private fun FindOnServer() {
     var number by remember { mutableStateOf("") }
     var found by remember { mutableStateOf<List<WorkerRecord>?>(null) }
     var codes by remember { mutableStateOf(mapOf<String, String>()) }
+    var hidden by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
     fun ask(block: suspend () -> Unit) {
@@ -113,11 +216,12 @@ private fun FindOnServer() {
         ask {
             val phone = FormRules.phoneE164(number)
             val page = if (phone != null) app.core.api.findRecords(phone = phone) else app.core.api.findRecords(registrationNo = number.trim())
+            hidden = false
             found = page.items.map { app.core.api.workerRecord(it.workerId) }
         }
     })
     error?.let { Text("⚠ " + stringResource(it), color = MaterialTheme.colorScheme.error) }
-    if (found?.isEmpty() == true) Text(stringResource(R.string.f_find_none))
+    if (hidden) Text(stringResource(R.string.f_hidden)) else if (found?.isEmpty() == true) Text(stringResource(R.string.f_find_none))
     found.orEmpty().forEach { w ->
         Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
             Text(w.name, style = MaterialTheme.typography.titleMedium)
@@ -132,6 +236,7 @@ private fun FindOnServer() {
             Text(code, style = MaterialTheme.typography.headlineMedium)
             Text(stringResource(R.string.f_signin_code_shown), style = MaterialTheme.typography.bodyMedium)
         }
+        RecordSteps(w.workerId, onHidden = { found = found?.filter { it.workerId != w.workerId }; hidden = true })
         HorizontalDivider()
     }
 }
@@ -192,6 +297,10 @@ fun WorkerDetailScreen(id: String, onBack: () -> Unit) {
             is Load.Ready -> s.value.forEach { chip ->
                 StateChip(glyphOf(SchemeChips.kindOf(chip)), chip.name + " — " + chip.reason)
             }
+        }
+        if (!readOnly) {
+            HorizontalDivider()
+            RecordSteps(id, onHidden = onBack)
         }
     }
 }

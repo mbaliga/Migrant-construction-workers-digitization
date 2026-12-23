@@ -166,4 +166,15 @@
     <string name="w_camps">Camps where we met you</string>
     <string name="w_camp_no_date">Date not written down</string>
     <string name="w_phone_use">Use my mobile number</string>
+    <string name="w_erase_h">Delete what Ankita has about me</string>
+    <string name="w_erase_p">It will be gone for good. No one can bring it back.</string>
+    <string name="w_erase_card">Your labour card at the labour office does not change.</string>
+    <string name="w_erase_who">First you say yes. Then a person from our field team and an admin must say yes too.</string>
+    <string name="w_erase_b">I want to delete it</string>
+    <string name="w_erase_yes">Yes, delete it for good</string>
+    <string name="w_erase_no">No, keep it</string>
+    <string name="w_erase_asked">Our staff have asked to delete it. Only you can say yes for yourself.</string>
+    <string name="w_erase_wait">You said yes. Our staff have to say yes too. Until then you can still keep it.</string>
+    <string name="w_erase_kept">Nothing is deleted. Everything stays.</string>
+    <string name="w_staff_number">This number belongs to our staff. It has no worker’s card.</string>
 </resources>

@@ -65,7 +65,7 @@ class ReceiptService(
     private class Last(val reference: String, val sentAt: Instant, val language: String)
 
     fun send(enrollmentId: UUID): ReceiptResult {
-        val actor = CurrentActor.require(*SENDERS)
+        val actor = CurrentActor.requireStaffPerm(org.bocw.platform.common.Perms.WORK_CASES, *SENDERS)
         val now = Instant.now(clock)
         var sentNow = false
         val result = tx.runAsCurrent {

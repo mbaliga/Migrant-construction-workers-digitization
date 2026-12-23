@@ -84,6 +84,7 @@
 - [ ] Receipt SMS is sent inside the request transaction through the mock sender; send it via the job queue with a real provider and DLT-registered template ids, and get the en/te/hi wording signed off
 - [ ] `eligibility_recompute` events coalesce into a still-running job (dedupe key); the milestone 8 consumer must recompute from the current DB state, never from the payload
 - [ ] No endpoint to read the Aadhaar reference (`aadhaar_ref_enc`) and no Aadhaar verification/vault integration yet
+- [ ] Deleting for good when the worker cannot confirm (no phone, moved away, died), and forms never linked to a worker: blocked until the NGO says who may agree in their place. A legal retention limit may need this too
 - [x] Erasure destroys keys first, then commits a retried `object_delete` job with the erasure; bundles never linked to a worker are erased with `POST /v1/admin/bundles/{id}/erase`. Still open: an automatic retention sweep that erases unlinked bundles after N days (policy decision), and alerting on dead `object_delete` jobs (audit `objects.delete_failed`)
 - [ ] Consent notice texts and versions have no registry: `notice_version` is free text; add a versioned notice table with translations
 - [ ] Duplicate detection only sees the caller's region (RLS); cross-region duplicates surface only as a phone unique violation. Add a privileged, audited cross-region check

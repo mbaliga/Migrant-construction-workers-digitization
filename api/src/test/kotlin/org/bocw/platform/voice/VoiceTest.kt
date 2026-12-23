@@ -370,6 +370,7 @@ class VoiceTest : CaptureTestBase() {
         val audio = "mock-query:renewal".toByteArray()
         val qid = newQuery(w, audio)["id"].asText()
         s3.put("incoming/vq/$w/$qid", audio, "audio/mp4")   // uploaded, never completed
+        twoChecks(w)
         val res = mvc.perform(postJson("/v1/admin/workers/$w/erase", mapOf("reason" to "DPDP erasure request 7"), superToken())).andReturn()
         assertEquals(200, res.response.status, res.response.contentAsString)
         assertEquals(0, owner.queryForObject("SELECT count(*) FROM tts_clip WHERE worker_id = ?", Int::class.java, w))

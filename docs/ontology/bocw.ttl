@@ -289,6 +289,18 @@ bocw:phoneShared a owl:DatatypeProperty ;
     rdfs:range xsd:boolean ;
     bocw:privacy "pseudonymous" ;
     bocw:column "worker.phone_shared" .
+bocw:hiddenBy a owl:DatatypeProperty ;
+    rdfs:label "hidden by (staff id)"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pseudonymous" ;
+    bocw:column "worker.hidden_by" .
+bocw:hiddenByRole a owl:DatatypeProperty ;
+    rdfs:label "role of the staff member who hid the record"@en ;
+    rdfs:domain bocw:Worker ;
+    rdfs:range xsd:string ;
+    bocw:privacy "public" ;
+    bocw:column "worker.hidden_by_role" .
 bocw:photoObjectKey a owl:DatatypeProperty ;
     rdfs:label "photo object key"@en ;
     rdfs:domain bocw:Worker ;

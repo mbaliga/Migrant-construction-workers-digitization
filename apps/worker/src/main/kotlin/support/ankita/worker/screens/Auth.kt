@@ -123,7 +123,7 @@ fun OtpScreen(onBack: () -> Unit, onSignedIn: (firstLogin: Boolean) -> Unit) {
                     }
                 } catch (e: Exception) {
                     ticket = e.choiceTicket()
-                    if (ticket == null) error = ctx.getString(ErrorText.of(e))
+                    if (ticket == null) error = ctx.getString(if ((e as? ApiException)?.code == "no_worker_record") R.string.w_staff_number else ErrorText.of(e))
                 } finally {
                     busy = false
                 }

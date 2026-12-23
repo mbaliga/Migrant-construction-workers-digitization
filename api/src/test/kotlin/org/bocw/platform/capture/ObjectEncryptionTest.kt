@@ -108,7 +108,7 @@ class ObjectEncryptionTest : CaptureTestBase() {
 
         val id = ocrJobOf(spec.id)["job_id"].asText()
         assertArrayEquals(s.bytes, content(id).response.contentAsByteArray)
-        keyService.destroyKeys(worker)
+        allChecks(worker); keyService.destroyKeys(worker)
         assertEquals(410, content(id).response.status, "shredded: the object is unreadable although it still exists")
         assertNotNull(s3.get(after["object_key"] as String))
     }
@@ -142,6 +142,7 @@ class ObjectEncryptionTest : CaptureTestBase() {
         assertEquals(2, keys.size); assertTrue(keys.all { s3.get(it) != null })
         val since = owner.queryForObject("SELECT now()", java.sql.Timestamp::class.java)!!
 
+        twoChecks(worker)
         val res = mvc.perform(post("/v1/admin/workers/$worker/erase").contentType(MediaType.APPLICATION_JSON).content("""{"reason":"DPDP erasure request"}""")
             .header("Authorization", "Bearer ${superToken()}")).andReturn()
         assertEquals(200, res.response.status, res.response.contentAsString)

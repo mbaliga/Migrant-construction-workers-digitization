@@ -55,14 +55,14 @@
   var form = function (id, inner, k, links) { return sect('<form id="' + id + '" class="signin" novalidate>' + inner + '<p class="wrong" role="alert"></p><button class="btn" type="submit">' + esc(T[k]) + '</button>' + (links || '') + '</form>'); };
   var link = function (act, k) { return '<button class="text" type="button" data-act="' + act + '">' + esc(T[k]) + '</button>'; };
   var DIGITS = 'inputmode="numeric" pattern="[0-9]*" ';
-  function wrong(text) { var p = main.querySelector('.wrong'); if (p) { p.textContent = text || ''; p.setAttribute('data-say', ''); dispatchEvent(new Event('ankita:page')); } }
+  function wrong(text, f) { var p = (f && f.isConnected ? f : main).querySelector('.wrong'); if (p) { p.textContent = text || ''; p.setAttribute('data-say', ''); dispatchEvent(new Event('ankita:page')); } }
   function busy(on) { [].forEach.call(main.querySelectorAll('button'), function (b) { b.disabled = on; }); main.setAttribute('aria-busy', on); }
   // Runs a form: one submit at a time, the message for a refusal picked by its code.
   function onSubmit(id, work, says) {
     var f = document.getElementById(id);
     f.addEventListener('submit', function (e) {
-      e.preventDefault(); wrong(''); busy(true);
-      Promise.resolve().then(function () { return work(f); }).then(function () { busy(false); }, function (x) { busy(false); if (!(x instanceof Problem)) { console.error(x); x = new Problem(500); } if (x.code !== 'ended') wrong(says && says(x) || trouble(x)); });
+      e.preventDefault(); wrong('', f); busy(true);
+      Promise.resolve().then(function () { return work(f); }).then(function () { busy(false); }, function (x) { busy(false); if (!(x instanceof Problem)) { console.error(x); x = new Problem(500); } if (x.code !== 'ended') wrong(says && says(x) || trouble(x), f); });
     });
   }
   var value = function (f, name) { return f.elements[name].value.trim(); };
@@ -70,7 +70,7 @@
   /* ---------- who are you ---------- */
   function doors(note) {
     var d = function (page, p, h, k) { return '<li><a class="door" href="/' + LANG + '/' + page + '">' + PIC[p] + say('h2', h) + say('p', k) + '</a></li>'; };
-    show(head('secret', 'who_are', note ? '<p class="note" role="status" data-say>' + esc(note) + '</p>' : '') + sect('<ul class="choices">' + d('worker', 'worker', 'd_worker', 'd_worker_p') + d('field', 'field', 'd_field', 'f_code') + d('office', 'desk', 'd_office', 'd_office_p') + '</ul>' + say('p', 'sign_cheat', 'strong')), false);
+    show(head('secret', 'who_are', note ? '<p class="note" role="status" data-say>' + esc(note) + '</p>' : '') + sect('<ul class="choices">' + d('worker', 'worker', 'd_worker', 'd_worker_p') + d('field', 'field', 'd_field', 's_door') + d('office', 'desk', 'd_office', 's_door') + '</ul>' + say('p', 'sign_cheat', 'strong')), false);
   }
 
   /* ---------- workers ---------- */
@@ -103,7 +103,7 @@
       if (reset) return call('POST', '/v1/auth/worker/pin/reset', { phone: phone, code: code, new_pin: value(f, 'pin') }).then(function () { return pinLogin(value(f, 'pin')); })
         .catch(function (x) { var pin = value(f, 'pin'); return which(x, function (t) { return call('POST', '/v1/auth/worker/pin/set', { pin: pin }, t.access_token).then(function () { return enter(t); }); }); });
       return call('POST', '/v1/auth/worker/otp/verify', { phone: phone, code: code }).then(enter, which);
-    }, function (x) { return x.code === 'weak_pin' ? T.pin_weak : x.code === 'invalid_pin' ? T.pin_new : x.status === 401 || x.status === 422 || x.status === 400 ? T.e_code : null; });
+    }, function (x) { return x.code === 'no_worker_record' ? T.e_no_record : x.code === 'weak_pin' ? T.pin_weak : x.code === 'invalid_pin' ? T.pin_new : x.status === 401 || x.status === 422 || x.status === 400 ? T.e_code : null; });
   }
   var pinField = function (k, first) { return field(k, 'name="pin" type="password" ' + DIGITS + 'autocomplete="off" maxlength="4" class="wide"' + (first ? ' data-first' : '')); };
   var pinLogin = function (pin) { return call('POST', '/v1/auth/worker/pin/login', { phone: phone, pin: pin }).then(function (t) { return enter(t); }); };
@@ -141,7 +141,7 @@
   var CARD_PIC = { ok: 'card', soon: 'renew', over: 'late', checked: 'board', filled: 'form', refused: 'complaint', none: 'register', given: 'card', renewing: 'renew' };
   function workerHome(me) {
     var id = me.subject;
-    return Promise.all([get('/v1/workers/' + id), get('/v1/workers/' + id + '/enrollments'), get('/v1/me/schemes'), get('/v1/claims?limit=50'), get('/v1/me/record')]).then(function (r) {
+    return Promise.all([get('/v1/workers/' + id), get('/v1/workers/' + id + '/enrollments'), get('/v1/me/schemes'), get('/v1/claims?limit=50'), get('/v1/me/record'), get('/v1/me/erasure')]).then(function (r) {
       var who = r[0], rec = r[4], card = cardState(r[1]); if (card[0] === 'none') card = listState(rec);
       var k = card[0], e = card[1], until = e && e.valid_until && day(e.valid_until), groups = { now_h: [], with_h: [], family_h: [], later_h: [], got_h: [], not_h: [] };
       r[2].forEach(function (s) {
@@ -155,14 +155,55 @@
       show('<section class="card-state ' + k + '"><div class="wrap">' + PIC[CARD_PIC[k]] + '<div><p class="who">' + esc(who.full_name) + '</p>' + say('h1', k) + (T[k + '_p'] ? say('p', k + '_p', 'lede', until) : e && e.got ? say('p', e.got, 'lede') : '') +
           (e && e.registration_no ? '<p class="reg">' + esc(T.card_no) + ' <bdi>' + esc(e.registration_no) + '</bdi></p>' : rec.receipt_no ? '<p class="reg">' + esc(T.receipt_no) + ' <bdi>' + esc(rec.receipt_no) + '</bdi></p>' : '') +
           (k === 'soon' || k === 'over' ? '<a class="btn" href="' + CONFIG.site + '/' + LANG + '/renew">' + esc(T.how_renew) + '</a>' : k === 'none' ? '<a class="btn" href="' + CONFIG.site + '/' + LANG + '/register">' + esc(T.reg_h) + '</a>' : '') + '</div></div></section>' +
+        (r[5].open ? erasePart(r[5]) : '') +
         (open.length ? sect(say('h2', 'claims_h') + '<ul class="rows">' + open.map(function (c) { return '<li>' + schemePic(c.scheme_code) + '<div><h3 data-say>' + schemeName(c.scheme_code) + '</h3>' + say('p', 'c_' + c.status, '', c.filed_on ? day(c.filed_on) : '') + '</div></li>'; }).join('') + '</ul>') : '') +
         (rec.camps.length ? sect(say('h2', 'camps_h') + '<ul class="due">' + rec.camps.map(function (c) { return '<li><span>' + esc([c.site, c.mandal].filter(Boolean).join(', ') || c.district) + ' <small>' + esc(c.district) + '</small></span>' + (c.date ? '<bdi>' + day(c.date) + '</bdi>' : '<small data-say>' + esc(T.camp_date_no) + '</small>') + '</li>'; }).join('') + '</ul>') : '') +
         '<section class="mist"><div class="wrap">' + say('h2', 'ben_h') + Object.keys(groups).filter(function (g) { return groups[g].length; }).map(function (g) { return '<div class="group ' + g + '">' + say('h3', g, 'group-h') + '<ul class="rows pair">' + groups[g].join('') + '</ul></div>'; }).join('') + say('p', 'amount', 'strong') + '</div></section>' +
-        '<section><div class="wrap two even"><form id="newpin" class="signin" novalidate>' + say('h2', 'pin_new_h') + say('p', 'pin_new_p') + pinField('pin_new') + '<p class="wrong" role="alert"></p><button class="btn" type="submit">' + esc(T.pin_save) + '</button></form>' + leave() + '</div></section>');
+        '<section><div class="wrap two even"><form id="newpin" class="signin" novalidate>' + say('h2', 'pin_new_h') + say('p', 'pin_new_p') + pinField('pin_new') + '<p class="wrong" role="alert"></p><button class="btn" type="submit">' + esc(T.pin_save) + '</button></form>' + leave() + '</div></section>' + (r[5].open ? '' : erasePart(r[5])));
       onSubmit('newpin', function (f) { return api('POST', '/v1/auth/worker/pin/set', { pin: value(f, 'pin') }).then(function () { f.outerHTML = '<div class="signin done">' + PIC.secretclear + say('h2', 'pin_done') + '</div>'; }); }, function (x) { return x.code === 'weak_pin' ? T.pin_weak : x.status === 400 || x.status === 422 ? T.pin_new : null; });
     });
   }
+  // Deleting everything for good: the worker's own yes, asked twice, and theirs to take back until staff have finished it.
+  var button = function (act, k, cls) { return '<button class="btn ' + (cls || '') + '" type="button" data-act="' + act + '">' + esc(T[k]) + '</button>'; };
+  function eraseBody(e, sure) {
+    if (e.you_confirmed) return say('p', 'x_wait', 'strong') + '<div class="row">' + button('x-no', 'x_no') + '</div>';
+    if (!e.open && !sure) return say('p', 'x_card') + link('x-ask', 'x_b');
+    return (e.open ? say('p', 'x_asked', 'strong') : '') + say('p', 'x_p', 'strong') + say('p', 'x_card') + say('p', 'x_who') + '<div class="row">' + button('x-no', 'x_no') + button('x-yes', 'x_yes', 'danger') + '</div>';
+  }
+  var erasePart = function (e) { return '<section class="erase' + (e.open ? ' asked' : '') + '"><div class="wrap"><div class="signin">' + say('h2', 'x_h') + '<div id="erase" aria-live="polite">' + eraseBody(e) + '</div><p class="wrong" role="alert"></p></div></div></section>'; };
+  function erase(e, sure, note) { var box = document.getElementById('erase'); box.innerHTML = (note ? say('p', note, 'strong') : '') + eraseBody(e, sure); box.nextElementSibling.textContent = ''; dispatchEvent(new Event('ankita:page')); }
+  function eraseCall(method, note) {
+    busy(true); api(method, '/v1/me/erasure').then(function (e) { busy(false); erase(e, false, note); }, function (x) { busy(false); if (x.code !== 'ended') document.getElementById('erase').nextElementSibling.textContent = trouble(x); });
+  }
+
   var leave = function () { return '<div class="leave">' + say('p', 'shared') + '<button class="btn quiet" type="button" data-act="out">' + esc(T.out) + '</button></div>'; };
+
+  /* ---------- staff: the same number and code as everybody, then a PIN. What opens is what an admin has granted. ---------- */
+  var staffSays = function (x) {
+    return { invalid_phone: T.e_phone, invalid_otp: T.e_code, no_access: T.s_e_access, setup_closed: T.s_e_setup, wrong_pin: T.s_e_pin, pin_locked: T.s_e_lock, weak_pin: T.pin_weak, invalid_pin: T.s_pin, pins_differ: T.s_e_twice, invalid_ticket: T.e_ended }[x.code] || (x.code === 'validation_failed' ? T.e_code : null);
+  };
+  function staffIn(app, note) {
+    var isField = app === 'field';
+    show(head(isField ? 'field' : 'desk', isField ? 'f_h' : 'o_h', note ? '<p class="note" role="status" data-say>' + esc(note) + '</p>' : '') + form('ask', field('phone', 'name="phone" type="tel" autocomplete="tel-national" maxlength="16" data-first value="' + esc(phone) + '"', '+91', 's_phone_p'), 'send', isField ? link('field-code', 'f_use_code') : ''));
+    onSubmit('ask', function (f) { return askCode(takePhone(f), 'login').then(function () { staffOtp(app); }); }, staffSays);
+  }
+  function staffOtp(app) {
+    show(head('code', 'code_h', say('p', CONFIG.beta ? 'code_beta' : 'code_p', 'lede')) + form('code', field('code', 'name="code" ' + DIGITS + 'autocomplete="one-time-code" maxlength="6" class="wide" data-first'), 'enter', link('again-' + app, 'again') + link(app, 'back')));
+    onSubmit('code', function (f) { return call('POST', '/v1/auth/staff/verify', { phone: phone, code: value(f, 'code'), app: app }).then(function (t) { staffPin(app, t); }); }, staffSays);
+  }
+  function staffPin(app, t) {
+    var makes = t.pin === 'create', box = function (k, name, first) { return field(k, 'name="' + name + '" type="password" ' + DIGITS + 'autocomplete="off" maxlength="6" class="wide"' + (first ? ' data-first' : '')); };
+    show(head('secret', makes ? 's_make_h' : 's_pin_h', say('p', makes ? 's_make_p' : 's_pin_p', 'lede')) + form('staffpin', box(makes ? 's_new' : 's_pin', 'pin', true) + (makes ? box('s_twice', 'twice') : ''), 'enter', link(app, 'back')));
+    onSubmit('staffpin', function (f) {
+      var pin = value(f, 'pin');
+      if (!/^\d{6}$/.test(pin)) throw new Problem(400, 'invalid_pin');
+      if (makes && pin !== value(f, 'twice')) throw new Problem(400, 'pins_differ');
+      if (!t.needs_key) return call('POST', '/v1/auth/staff/login', { ticket: t.ticket, pin: pin }).then(enter);
+      return newKey().then(function (k) {
+        return call('POST', '/v1/auth/staff/login', { ticket: t.ticket, pin: pin, public_key: k.pub, model: browserName() }).then(function (s) { return keepDevice({ code: s.employee_code, id: s.device_id, key: k.key }).then(function () { return enter(s); }); });
+      });
+    }, staffSays);
+  }
 
   /* ---------- field techs: this browser holds a key that cannot be copied out of it ---------- */
   var b64 = function (buf) { return btoa(String.fromCharCode.apply(null, new Uint8Array(buf))); };
@@ -190,17 +231,22 @@
       });
     }).then(function (t) { return enter(t); });
   }
-  function join(code, once) {
+  var newKey = function () {
     return crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']).then(function (pair) {
-      return crypto.subtle.exportKey('spki', pair.publicKey).then(function (pub) {
-        return call('POST', '/v1/devices/enroll', { employee_code: code, enrollment_code: once, public_key: b64(pub), model: browserName() });
-      }).then(function (r) { var d = { code: code, id: r.device_id, key: pair.privateKey }; return store('readwrite', function (s) { return s.put(d, 'this'); }).then(function () { return d; }); });
+      return crypto.subtle.exportKey('spki', pair.publicKey).then(function (pub) { return { key: pair.privateKey, pub: b64(pub) }; });
+    });
+  };
+  var keepDevice = function (d) { return store('readwrite', function (s) { return s.put(d, 'this'); }).then(function () { return d; }); };
+  function join(code, once) {
+    return newKey().then(function (k) {
+      return call('POST', '/v1/devices/enroll', { employee_code: code, enrollment_code: once, public_key: k.pub, model: browserName() }).then(function (r) { return keepDevice({ code: code, id: r.device_id, key: k.key }); });
     }).then(fieldLogin);
   }
-  function fieldIn(note, fresh) {
+  function fieldIn(note, fresh, byCode) {
     if (!window.crypto || !crypto.subtle || !window.indexedDB || !window.TextEncoder) return show(head('field', 'f_h') + sect(say('p', 'f_old', 'strong')));
     device().catch(function () { return null; }).then(function (d) {
       var says = function (x) { return x.code === 'invalid_enrollment_code' || x.code === 'validation_failed' ? T.f_e_code : x.status === 401 ? T.f_e_in : null; };
+      if (!byCode && (!d || fresh)) return staffIn('field', note);
       note = note ? '<p class="note" role="status" data-say>' + esc(note) + '</p>' : '';
       if (d && !fresh) {
         show(head('field', 'f_h', note) + form('known', '<p class="known"><span data-say>' + esc(T.f_known) + '</span> <bdi>' + esc(d.code) + '</bdi></p>', 'enter', link('field-new', 'f_other')));
@@ -209,14 +255,44 @@
         }, says);
         return;
       }
-      show(head('field', 'f_h', note || say('p', 'f_first', 'lede')) + form('join', field('f_code', 'name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="64" placeholder="T-123456" data-first') + field('f_once', 'name="once" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32"'), 'f_join', d ? link('field', 'back') : ''));
+      show(head('field', 'f_h', note || say('p', 'f_first', 'lede')) + form('join', field('f_code', 'name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="64" placeholder="T-123456" data-first') + field('f_once', 'name="once" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32"'), 'f_join', link('field', 'back')));
       onSubmit('join', function (f) { return join(value(f, 'code').toUpperCase(), value(f, 'once')); }, says);
     });
+  }
+  var caps = [], may = function (c) { return caps.indexOf(c) >= 0; };
+  // A step with a reason: closed until it is tapped, so that nothing happens by accident.
+  var why = function (id, what, k, p) {
+    return '<details class="step"><summary>' + esc(T[k]) + '</summary><form class="signin reason" novalidate data-what="' + what + '" data-id="' + esc(id) + '">' + say('p', p) + field('h_why', 'name="why" autocomplete="off" maxlength="200" class="wide"') + '<p class="wrong" role="alert"></p><button class="btn' + (what === 'hide' ? '' : ' danger') + '" type="submit">' + esc(T[what === 'hide' ? 'h_b' : 'q_yes']) + '</button></form></details>';
+  };
+  var stepSays = function (e) { return { same_person: T.q_same, already_asked: T.q_twice, worker_hidden: T.h_done }[e.code] || (e.status === 422 ? T.h_why : trouble(e)); };
+  function step(f) {
+    var id = f.getAttribute('data-id'), hide = f.getAttribute('data-what') === 'hide', reason = f.elements.why.value.trim(), out = f.querySelector('.wrong'), b = f.querySelector('button');
+    if (reason.length < 3) { out.textContent = T.h_why; return; }
+    b.disabled = true; out.textContent = '';
+    (hide ? api('DELETE', '/v1/workers/' + id + '?reason=' + encodeURIComponent(reason)) : api('POST', '/v1/workers/' + id + '/erasure', { reason: reason })).then(function () {
+      if (hide) f.closest('.found').innerHTML = say('p', 'h_done', 'strong') + say('p', 'h_p'); else { f.closest('details').outerHTML = say('p', 'q_done', 'strong'); requests(); }
+      dispatchEvent(new Event('ankita:page'));
+    }).catch(function (e) { b.disabled = false; if (e.code !== 'ended') out.textContent = stepSays(e); });
+  }
+  // Requests to delete for good in this area, for the field team's own yes.
+  function requests() {
+    var box = document.getElementById('requests');
+    return get('/v1/erasures').then(function (list) {
+      box.innerHTML = !list.length ? '' : '<section class="mist"><div class="wrap">' + say('h2', 'q_h') + list.map(function (e) {
+        return '<div class="found"><h3>' + esc(e.name) + (e.district ? ' <small>' + esc(e.district) + '</small>' : '') + '</h3>' + (e.reason ? '<p>' + esc(e.reason) + '</p>' : '') + say('p', e.worker_confirmed ? 'q_w1' : 'q_w0') + (e.tech_confirmed ? say('p', 'q_f1') : say('p', 'q_ask', 'strong')) +
+          '<div class="row"><button class="btn quiet" type="button" data-act="q-no" data-id="' + esc(e.worker_id) + '">' + esc(T.x_no) + '</button>' + (e.tech_confirmed ? '' : '<button class="btn danger" type="button" data-act="q-yes" data-id="' + esc(e.worker_id) + '">' + esc(T.q_yes) + '</button>') + '</div><p class="wrong" role="alert"></p></div>';
+      }).join('') + '</div></section>';
+    });
+  }
+  function answer(b, yes) {
+    var id = b.getAttribute('data-id'), out = b.closest('.found').querySelector('.wrong'); b.disabled = true;
+    api(yes ? 'POST' : 'DELETE', '/v1/workers/' + id + '/erasure' + (yes ? '/confirm' : '')).then(requests).catch(function (e) { b.disabled = false; if (e.code !== 'ended') out.textContent = stepSays(e); });
   }
   function foundOne(w) {
     var k = listState(w), got = k[1] && k[1].got;
     return '<div class="found"><h3>' + esc(w.name) + '</h3><p>' + (w.registration_no ? esc(T.card_no) + ' <bdi>' + esc(w.registration_no) + '</bdi><br>' : '') + (w.phone ? esc(T.phone) + ' <bdi dir="ltr">' + esc(w.phone) + '</bdi><br>' : '') +
-      esc(T[k[0]]) + (got ? '<br>' + esc(T[got]) : '') + '</p><p class="soft">' + esc(T.f_give_p) + '</p><button class="btn quiet" type="button" data-act="give" data-id="' + esc(w.worker_id) + '">' + esc(T.f_give) + '</button><div class="given" aria-live="polite"></div></div>';
+      esc(T[k[0]]) + (got ? '<br>' + esc(T[got]) : '') + '</p><p class="soft">' + esc(T.f_give_p) + '</p><button class="btn quiet" type="button" data-act="give" data-id="' + esc(w.worker_id) + '">' + esc(T.f_give) + '</button><div class="given" aria-live="polite"></div>' +
+      (may('hide_worker') ? why(w.worker_id, 'hide', 'h_b', 'h_p') : '') + (may('confirm_erase') ? why(w.worker_id, 'ask', 'q_b', 'q_p') : '') + '</div>';
   }
   function give(b) {
     var out = b.parentNode.querySelector('.given'); b.disabled = true;
@@ -224,12 +300,13 @@
       .catch(function (e) { if (e.code !== 'ended') out.innerHTML = '<p class="wrong">' + esc(trouble(e)) + '</p>'; }).then(function () { b.disabled = false; });
   }
   function fieldHome(me) {
+    caps = me.capabilities || [];
     var by = new Date(Date.now() + 19800000 + 31 * 864e5).toISOString().slice(0, 10);
     return Promise.all([get('/v1/me/tech-summary'), get('/v1/workers?sort=renewal_due_on&renewal_due_before=' + by + '&limit=20')]).then(function (r) {
       var s = r[0], n = function (v, k) { return '<li><strong data-say><bdi>' + esc(v) + '</bdi></strong>' + say('span', k) + '</li>'; }, list = r[1].items.filter(function (w) { return w.renewal_due_on; });
       show(head('field', 'f_week', '<p class="lede"><bdi>' + esc(me.display_name) + '</bdi> · ' + (me.regions || []).map(function (x) { return esc(x.district || x.state); }).join(', ') + '</p>' + (s.on_shift_now ? say('p', 'f_on', 'strong') : '')) +
         sect('<ul class="numbers">' + n(s.enrollments_this_week, 'f_forms') + n(s.workers_registered_this_week, 'f_workers') + n(Math.round(s.hours_on_site_this_week * 10) / 10, 'f_hours') + n(s.enrollments_total, 'f_total') + '</ul>' + '<p class="app-note">' + PIC.getappclear + '<span data-say>' + esc(T.f_app) + '</span></p>') +
-        sect('<form id="find" class="signin" novalidate>' + say('h2', 'f_find_h') + field('f_find', 'name="q" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" class="wide"') + '<p class="wrong" role="alert"></p><button class="btn" type="submit">' + esc(T.f_find_b) + '</button></form><div id="found" aria-live="polite"></div>') +
+        sect('<form id="find" class="signin" novalidate>' + say('h2', 'f_find_h') + field('f_find', 'name="q" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" class="wide"') + '<p class="wrong" role="alert"></p><button class="btn" type="submit">' + esc(T.f_find_b) + '</button></form><div id="found" aria-live="polite"></div>') + '<div id="requests"></div>' +
         sect(say('h2', 'f_renew_h') + (list.length ? say('p', 'f_renew_p') + '<ul class="due">' + list.map(function (w) { return '<li><span>' + esc(w.display_name) + (w.present_district ? ' <small>' + esc(w.present_district) + '</small>' : '') + '</span><bdi>' + day(w.renewal_due_on) + '</bdi></li>'; }).join('') + '</ul>' : say('p', 'f_renew_none')), 'mist') + sect(leave()));
       onSubmit('find', function (f) {
         var q = value(f, 'q'), n = national(q), out = document.getElementById('found'); out.innerHTML = ''; if (!q) return;
@@ -237,15 +314,13 @@
           .then(function (l) { return Promise.all(l.items.map(function (x) { return get('/v1/workers/' + x.worker_id + '/record'); })); })
           .then(function (list) { out.innerHTML = list.length ? list.map(foundOne).join('') : say('p', 'f_none', 'strong'); });
       });
+      document.getElementById('found').addEventListener('submit', function (e) { e.preventDefault(); if (e.target.matches('.reason')) step(e.target); });
+      if (may('confirm_erase')) return requests();
     });
   }
 
   /* ---------- office ---------- */
-  function officeIn(note) {
-    if (!CONFIG.beta) return show(head('desk', 'o_h') + sect(say('p', 'o_none', 'strong')));
-    show(head('desk', 'o_h', note ? '<p class="note" role="status" data-say>' + esc(note) + '</p>' : '') + form('office', field('o_user', 'name="user" type="email" autocomplete="username" maxlength="200" class="wide" data-first') + field('o_pass', 'name="pass" type="password" autocomplete="current-password" maxlength="200" class="wide"'), 'enter'));
-    onSubmit('office', function (f) { return call('POST', '/v1/auth/admin/login', { username: value(f, 'user'), password: f.elements.pass.value }).then(function (t) { return enter(t); }); }, function (x) { return x.status === 401 || x.status === 422 ? T.o_e : null; });
-  }
+  var officeIn = function (note) { staffIn('office', note); };
   function script(src) { return new Promise(function (ok, no) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = function () { no(new Problem(0, 'offline')); }; document.head.appendChild(s); }); }
   function officeHome(me) {
     return (window.AnkitaOffice ? Promise.resolve() : script(CONFIG.office[0]).then(function () { return script(CONFIG.office[1]); })).then(function () {
@@ -278,9 +353,12 @@
     var s = session(); drop(); if (s) call('POST', '/v1/auth/logout', { refresh_token: s.r }, s.a).catch(function () { /* signed out here either way */ });
     phone = ''; start();
   }
-  var ACT = { out: out, home: function () { home(); }, worker: function () { workerIn(); }, pin: pinIn, lost: lostPin, 'card-pin': cardPin, 'staff-code': staffCode, give: give, field: function () { fieldIn(); }, 'field-new': function () { fieldIn('', true); },
+  var ACT = { out: out, home: function () { home(); }, worker: function () { workerIn(); }, pin: pinIn, lost: lostPin, 'card-pin': cardPin, 'staff-code': staffCode, give: give, field: function () { fieldIn(); }, 'field-new': function () { fieldIn('', true); }, 'field-code': function () { fieldIn('', true, true); }, office: function () { staffIn('office'); },
+    'again-field': function () { againStaff('field'); }, 'again-office': function () { againStaff('office'); }, 'x-ask': function () { erase({ open: false }, true); }, 'x-yes': function () { eraseCall('POST'); },
+    'x-no': function () { eraseCall('DELETE', 'x_kept'); }, 'q-yes': function (b) { answer(b, true); }, 'q-no': function (b) { answer(b, false); },
     again: function () { again('login'); }, 'again-reset': function () { again('pin_reset'); } };
   function again(purpose) { wrong(''); busy(true); askCode(phone, purpose).then(function () { typeCode(purpose); }, function (x) { busy(false); wrong(trouble(x)); }); }
+  function againStaff(app) { wrong(''); busy(true); askCode(phone, 'login').then(function () { staffOtp(app); }, function (x) { busy(false); wrong(trouble(x)); }); }
   document.addEventListener('click', function (e) {
     var b = e.target.closest && e.target.closest('[data-act]'); if (b) { ACT[b.getAttribute('data-act')](b); return; }
     var a = e.target.closest && e.target.closest('a.door'); if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); history.pushState(null, '', a.getAttribute('href')); start(); }

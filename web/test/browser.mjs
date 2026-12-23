@@ -1,12 +1,13 @@
 // Signs in as a worker, office staff and a field tech in a real Chrome, against a running server. Needs Node 22 and Chrome, no packages.
-//   BASE=https://app.ankita.test OTP=… PIN=… STAFF=… PASSWORD=… node web/test/browser.mjs      (CHROME=/path/to/chrome if it is not google-chrome)
-// Fails on any missing page, script error or blocked resource. It gives one field tech a sign-in code, so never run it on a server with real people.
+//   BASE=https://app.ankita.test OTP=… PIN=… STAFF_PIN=… node web/test/browser.mjs      (CHROME=/path/to/chrome if it is not google-chrome)
+// Fails on any missing page, script error or blocked resource. It gives sign-in codes, adds a member of staff and deletes one record for good,
+// so never run it on a server with real people.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const { BASE, OTP, PIN, STAFF, PASSWORD, CHROME = 'google-chrome' } = process.env;
+const { BASE, OTP, PIN, STAFF_PIN, CHROME = 'google-chrome' } = process.env;
 const home = mkdtempSync(join(tmpdir(), 'ankita-chrome-'));
 const chrome = spawn(CHROME, ['--headless=new', '--no-sandbox', '--disable-gpu', '--ignore-certificate-errors', '--remote-debugging-port=0', `--user-data-dir=${home}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 const endpoint = await new Promise((ok, no) => { let s = ''; chrome.stderr.on('data', (d) => { s += d; const m = s.match(/ws:\/\/\S+/); if (m) ok(m[0]); }); chrome.on('exit', () => no(new Error(`Chrome did not start\n${s}`))); });
@@ -17,7 +18,7 @@ ws.onmessage = ({ data }) => {
   const m = JSON.parse(data);
   if (m.id) { const [ok, no] = waiting.get(m.id); waiting.delete(m.id); m.error ? no(new Error(m.error.message)) : ok(m.result); return; }
   if (m.method === 'Runtime.exceptionThrown') bad.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
-  if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !/status of 40[019]/.test(m.params.entry.text)) bad.push(m.params.entry.text);
+  if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !/status of 40[0139]/.test(m.params.entry.text)) bad.push(m.params.entry.text);
 };
 const send = (method, params = {}, sessionId) => new Promise((ok, no) => { waiting.set(++n, [ok, no]); ws.send(JSON.stringify({ id: n, method, params, sessionId })); });
 
@@ -31,9 +32,16 @@ async function tab(width = 390) {
     go: async (path) => { await s('Page.navigate', { url: BASE + path }); await see('main *'); },
     text: (css) => js(`[...document.querySelectorAll(${JSON.stringify(css)})].map((e) => (e.innerText ?? e.textContent).trim().replace(/\\s+/g, ' ')).join(' | ')`),
     fill: (css, v) => js(`(() => { document.querySelector(${JSON.stringify(css)}).value = ${JSON.stringify(v)}; })()`),
+    fillWhen: async function (css, v) { await see(css); await this.fill(css, v); },
     click: async (css) => { await see(css); await js(`document.querySelector(${JSON.stringify(css)}).click()`); },
     fits: async (name) => { const w = await js('document.documentElement.scrollWidth'); if (w > width) throw new Error(`${name} is ${w} px wide on a ${width} px screen`); },
   };
+}
+// Everybody on the staff side: number, the code, the PIN. PIN 'new' makes one, as at a first sign-in.
+async function staff(t, page, number, pin = STAFF_PIN, makes = false) {
+  await t.go(page); await t.see('#ask, #known'); if (await t.js(`!!document.querySelector('#known')`)) await t.click('[data-act=field-new]');   // this browser knows somebody else already
+  await t.fillWhen('#ask [name=phone]', number); await t.click('#ask .btn'); await t.fillWhen('#code [name=code]', OTP); await t.click('#code .btn');
+  await t.fillWhen('#staffpin [name=pin]', pin); if (makes) await t.fill('[name=twice]', pin); await t.click('#staffpin .btn');
 }
 const ok = (s) => console.log(`ok   ${s}`);
 
@@ -55,8 +63,10 @@ try {
   if (!(await t.text('.card-state .reg')).includes('ALOSMP/2025/01202')) throw new Error('not the record that was asked for'); await t.fits('a page from the workbook'); ok(`one of three on a shared mobile: ${await t.text('.card-state h1, .card-state .lede, .due li')}`);
 
   t = await tab(1280);
-  await t.go('/en/office'); await t.fill('[name=user]', STAFF); await t.fill('[name=pass]', 'wrong'); await t.click('#office .btn'); await t.see('.wrong:not(:empty)'); ok('a wrong password is refused');
-  await t.fill('[name=pass]', PASSWORD); await t.click('#office .btn'); await t.see('.metrics svg'); await t.see('#states rect');
+  await t.go('/en/office'); await t.fill('[name=phone]', '6000000001'); await t.click('#ask .btn'); await t.fillWhen('#code [name=code]', OTP); await t.click('#code .btn'); await t.see('.wrong:not(:empty)', 'a refusal of a worker at the office door'); ok("a worker's number does not open the office");
+  await staff(t, '/en/office', '6000009102', STAFF_PIN === '951753' ? '951754' : '951753'); await t.see('.wrong:not(:empty)', 'a refusal of a wrong PIN'); ok('a wrong staff PIN is refused');
+  await t.fill('[name=pin]', STAFF_PIN); await t.click('#staffpin .btn'); await t.see('.metrics svg'); await t.see('#states rect');
+  if (await t.js(`!!document.querySelector('[data-view=people]')`)) throw new Error('the state office may manage people');
   ok(`office: ${await t.text('#span')}`); console.log(`     ${await t.text('.metrics > div > h3, .metrics .big, .metrics .change')}`); console.log(`     funnel ${await t.text('#funnel .strong')}\n     home states ${await t.text('#states svg text')}\n     renewals ${await t.text('#renew .strong')}`);
   for (let i = 0; i < 5; i++) { const was = await t.text('#span'); await t.click(`[data-quick="${i}"]`); await t.js(`new Promise((r) => { const f = () => document.querySelector('.metrics.old') ? setTimeout(f, 50) : r(); setTimeout(f, 50); })`); const now = await t.text('#span'); if (now === was || await t.text('.metrics .wrong')) throw new Error(`period ${i} did not load: ${now}`); } ok('every period loads');
   const who = await t.js('document.querySelector("[data-code]").dataset.who'); await t.click('[data-code]'); await t.see('.once bdi'); const code = await t.text('.once bdi'); ok('office gives a field tech a one-time code');
@@ -71,9 +81,35 @@ try {
   ok('a worker without a mobile: staff code once, then card number and PIN');
 
   t = await tab();
-  await t.go('/ur/field'); await t.see('[name=once]'); await t.fill('[name=code]', who); await t.fill('[name=once]', 'WRONG-CODE2'); await t.click('#join .btn'); await t.see('.wrong:not(:empty)'); ok('a wrong one-time code is refused');
+  await t.go('/ur/field'); await t.click('[data-act=field-code]'); await t.see('[name=once]'); await t.fill('[name=code]', who); await t.fill('[name=once]', 'WRONG-CODE2'); await t.click('#join .btn'); await t.see('.wrong:not(:empty)'); ok('a wrong one-time code is refused');
   await t.fill('[name=once]', code); await t.click('#join .btn'); await t.see('.numbers'); await t.fits('the field page'); await t.fill('#find [name=q]', 'ALOSMP/2025/01201'); await t.click('#find .btn'); await t.see('#found *', 'an answer to the search'); ok(`field tech, first time in this browser: ${await t.text('.numbers strong')}`);
   await t.click('[data-act=out]'); await t.click('#known .btn'); await t.see('.numbers'); ok('field tech, again with the key this browser keeps');
+
+  // an admin adds a person with a role of its own; the person makes a PIN and sees only what the role gives
+  const admin = await tab(1280);
+  await staff(admin, '/en/office', '6000009101'); await admin.see('[data-view=people]'); await admin.click('[data-view=people]'); await admin.see('#make [name=perm]');
+  await admin.fill('#make [name=name]', 'Reception'); await admin.js(`(() => { const s = document.querySelector('#make [name=base]'); s.value = 'field_tech'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await admin.click('#make [value=hide_worker]'); await admin.click('#make .btn'); await admin.see('#note .note', 'the new role');
+  await admin.fill('#add [name=name]', 'Test Person'); await admin.fill('#add [name=phone]', '6000009199');
+  await admin.js(`(() => { const s = document.querySelector('#add [name=role_id]'); s.value = [...s.options].find((o) => o.text === 'Reception').value; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await admin.js(`[...document.querySelectorAll('#add .where label')].find((l) => /Hyderabad/.test(l.textContent)).querySelector('input').click()`); await admin.click('#add .btn');
+  await admin.js(`new Promise((ok, no) => { let i = 0; const f = () => /Test Person/.test(document.querySelector('table.people')?.innerText || '') ? ok() : i++ > 100 ? no(new Error('the new person is not in the list: ' + document.querySelector('#add .wrong')?.textContent)) : setTimeout(f, 100); f(); })`); await admin.fits('people and roles');
+  ok(`admin: made a role and added a person: ${await admin.text('table.people tbody tr')}`);
+  t = await tab(); await staff(t, '/ta/field', '6000009199', '730461', true); await t.see('.numbers'); await t.fill('#find [name=q]', 'ALOSMP/2025/01201'); await t.click('#find .btn'); await t.see('#found .step');
+  if (await t.js(`document.querySelectorAll('#found .step').length !== 1 || !!document.querySelector('#requests *')`)) throw new Error('the new person sees more than their role gives'); ok('the new person made a PIN and may hide a record, but not delete one');
+
+  // hide, and bring back
+  await t.js(`document.querySelector('#found .step').open = true`); await t.fill('#found [name=why]', 'entered twice'); await t.click('#found .step .btn'); await t.see('#found .found:not(:has(.btn))', 'the hidden record');
+  await admin.click('[data-view=deleting]'); await admin.see('form.back'); await admin.click('form.back .btn'); await admin.see('#note .note'); ok('a field person hides a record and the admin brings it back');
+
+  // three people delete one for good: field tech, worker, admin
+  t = await tab(); await staff(t, '/hi/field', '6000009111'); await t.see('.numbers'); await t.fill('#find [name=q]', 'ALOSMP/2025/01201'); await t.click('#find .btn'); await t.see('#found [data-what=ask]');
+  await t.js(`document.querySelector('#found [data-what=ask]').closest('details').open = true`); await t.fill('#found [data-what=ask] [name=why]', 'asked at the site'); await t.click('#found [data-what=ask] .btn'); await t.see('#requests .found', 'the request'); await t.fits('the field page with a request'); ok('field tech: asked, which is the first yes');
+  await admin.click('[data-view=deleting]'); await admin.see('.checks'); if (await admin.js(`!!document.querySelector('form.last')`)) throw new Error('an admin can finish before the worker has said yes');
+  t = await tab(); await t.go('/bho/worker'); await t.fill('[name=phone]', '6000009001'); await t.click('#ask .btn'); await t.fillWhen('#code [name=code]', OTP); await t.click('#code .btn'); await t.fillWhen('#which [name=last]', '1201'); await t.click('#which .btn');
+  await t.see('.erase.asked', "the question to the worker"); await t.click('[data-act=x-yes]'); await t.see('#erase [data-act=x-no]:only-child', "the worker's yes"); await t.fits('the worker page with the question'); ok('worker: said yes');
+  await admin.click('[data-view=figures]'); await admin.see('#search'); await admin.click('[data-view=deleting]'); await admin.see('form.last'); await admin.fill('form.last [name=reason]', 'the worker asked'); await admin.click('form.last .btn'); await admin.see('#note .note', 'the end of the record');
+  if (await admin.js(`!!document.querySelector('.checks')`)) throw new Error('the request is still open'); ok('admin: finished it, as the third of three');
   if (bad.length) throw new Error(`the browser reported:\n${[...new Set(bad)].join('\n')}`);
   console.log('WEB SIGN-IN OK');
 } catch (e) { console.log(`FAIL: ${e.message}${bad.length ? `\n${[...new Set(bad)].join('\n')}` : ''}`); process.exitCode = 1; }

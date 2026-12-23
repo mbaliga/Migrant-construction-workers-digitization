@@ -89,4 +89,4 @@ ${data('config', JSON.stringify({ beta: config.beta, site: config.site, office }
 out('index.html', page('en', place(`<main id="main" class="pick"><div class="wrap"><p class="brand">${mark('#06343e', '#fff')}Ankita</p><div class="names">${codes.map((l) => `<a href="/${l}/" lang="${l}"${langs[l].rtl ? ' dir="rtl"' : ''}><span data-say data-voices="${langs[l].voices[0]}${l === 'en' ? ' en' : ''}">${langs[l].name}</span></a>`).join('')}</div></div><div class="stage">${scene()}</div><p class="plain">${esc(text.en.notgov)}</p></main>`) + `\n${listen('Listen')}`, ' data-jump=""'));
 out('favicon.svg', icon());
 out('robots.txt', 'User-agent: *\nDisallow: /\n');
-console.log(`${codes.length + 1} pages. ${config.beta ? 'Built for the beta: office password sign-in is on.' : ''}`);
+console.log(`${codes.length + 1} pages. ${config.beta ? 'Built for the beta: test lines are shown.' : ''}`);

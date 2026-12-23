@@ -56,6 +56,20 @@ expect 200 "tester code" -X POST "$URL/v1/auth/worker/otp/verify" "${json[@]}" -
 WORKER="$(jq -r .access_token "$T/body")"
 expect 200 "worker sees their schemes" "$URL/v1/me/schemes" -H "authorization: Bearer $WORKER"
 expect 403 "worker is kept out of admin" "$URL/v1/admin/techs" -H "authorization: Bearer $WORKER"
+echo "== staff: the same sign-in, and only what an admin has granted"
+staff_ticket() { # NUMBER APP -> the ticket after the right code, or fails like the server says
+  curl -s -o /dev/null -X POST "$URL/v1/auth/worker/otp/request" "${json[@]}" -d "{\"phone\":\"$1\"}"
+  expect "${3:-200}" "$1 at the $2 door" -X POST "$URL/v1/auth/staff/verify" "${json[@]}" -d "{\"phone\":\"$1\",\"code\":\"$(get BETA_TESTER_OTP)\",\"app\":\"$2\"}"
+}
+staff_ticket 6000000003 field 403
+staff_ticket 6000009111 office 403
+expect 401 "the published staff PIN" -X POST "$URL/v1/auth/staff/login" "${json[@]}" -d "$(staff_ticket 6000009101 office > /dev/null; jq -c '{ticket, pin: "482159"}' "$T/body")"
+expect 200 "an admin with this server's PIN" -X POST "$URL/v1/auth/staff/login" "${json[@]}" -d "$(staff_ticket 6000009101 office > /dev/null; jq -c --arg pin "$(get BETA_STAFF_PIN)" '{ticket, $pin}' "$T/body")"
+SUPER="$(jq -r .access_token "$T/body")"
+expect 200 "the admin sees who has access" "$URL/v1/admin/access/people" -H "authorization: Bearer $SUPER"
+expect 403 "nobody else in the office does" "$URL/v1/admin/access/people" -H "authorization: Bearer $ADMIN"
+$A admin "Second Admin" 6000009190 > "$T/admin" 2>&1 || { echo "FAIL: ankita admin"; tail -5 "$T/admin"; exit 1; }
+staff_ticket 6000009190 office; [ "$(jq -r .pin "$T/body")" = create ] || { echo "FAIL: the new admin cannot make a PIN"; exit 1; }
 echo "== the camp records"
 expect 200 "the made-up workbook is loaded" "$URL/v1/records?registration_no=ALOSMP/2025/01205" -H "authorization: Bearer $ADMIN"
 [ "$(jq '.items | length' "$T/body")" = 1 ] || { echo "FAIL: the made-up records are missing"; exit 1; }
@@ -64,16 +78,17 @@ expect 200 "office staff sees a shortened record" "$URL/v1/workers/$RECORD/recor
 grep -q Balaiah "$T/body" && { echo "FAIL: a name without a reason"; exit 1; }
 expect 200 "a worker sees their own record" "$URL/v1/me/record" -H "authorization: Bearer $WORKER"
 expect 403 "a worker cannot open another one" "$URL/v1/workers/$RECORD/record" -H "authorization: Bearer $WORKER"
+expect 409 "an admin alone cannot delete a record for good" -X POST "$URL/v1/admin/workers/$RECORD/erase" "${json[@]}" -H "authorization: Bearer $SUPER" -d '{"reason":"test"}'
 expect 409 "a shared number asks whose card it is" -X POST "$URL/v1/auth/worker/otp/verify" "${json[@]}" -d "$(curl -s -X POST "$URL/v1/auth/worker/otp/request" "${json[@]}" -d '{"phone":"6000009001"}' > /dev/null; echo "{\"phone\":\"6000009001\",\"code\":\"$(get BETA_TESTER_OTP)\"}")"
 printf 'not a workbook' > "$T/real.xlsx"
 if $A import "$T/real.xlsx" --privacy-approved-by "Nobody" > "$T/import" 2>&1; then echo "FAIL: a test server took a real workbook"; exit 1; fi
 grep -q "Real records may not be loaded here" "$T/import" || { echo "FAIL: the importer stopped for another reason"; tail -5 "$T/import"; exit 1; }; echo "ok   a test server refuses a real workbook"
 
-if dc logs 2>&1 | grep -qF -e "$(get BETA_TESTER_OTP)" -e "$(get BETA_ADMIN_HYD_PASSWORD)" -e "$(get BOCW_MASTER_KEY)"; then echo "FAIL: a secret is in the logs"; exit 1; fi
+if dc logs 2>&1 | grep -qF -e "$(get BETA_TESTER_OTP)" -e "$(get BETA_ADMIN_HYD_PASSWORD)" -e "$(get BETA_STAFF_PIN)" -e "$(get BOCW_MASTER_KEY)"; then echo "FAIL: a secret is in the logs"; exit 1; fi
 echo "ok   no sign-in secret in the logs"
 
 echo "== in a real browser"
-BASE="$APP" OTP="$(get BETA_TESTER_OTP)" PIN="$(get SEED_DEMO_PIN)" STAFF=state@demo.bocw.example PASSWORD="$(get BETA_ADMIN_STATE_PASSWORD)" node web/test/browser.mjs
+BASE="$APP" OTP="$(get BETA_TESTER_OTP)" PIN="$(get SEED_DEMO_PIN)" STAFF_PIN="$(get BETA_STAFF_PIN)" node web/test/browser.mjs
 
 echo "== full field flow: signed shift, scan upload, form reading (mock)"
 API_URL="$URL" ML_WORKER_URL=http://127.0.0.1:9 CREDS="${SEED_OUT_DIR:?}/demo-credentials.json" scripts/smoke.sh

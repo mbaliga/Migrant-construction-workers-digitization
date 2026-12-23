@@ -183,7 +183,7 @@ class EnrollmentService(
     // ================================================================== patch / status
 
     fun patch(id: UUID, req: EnrollmentPatchRequest): EnrollmentResponse {
-        val actor = CurrentActor.require(*PATCHERS)
+        val actor = CurrentActor.requireStaffPerm(org.bocw.platform.common.Perms.WORK_CASES, *PATCHERS)
         val version = req.version ?: throw PiiAccess.validation("version", "version.required")
         val today = Biz.todayJava(clock)
         val issues = mutableListOf<ValidationIssue>()

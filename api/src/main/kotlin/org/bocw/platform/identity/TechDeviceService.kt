@@ -129,11 +129,7 @@ class TechDeviceService(
             if (code != null) asSystem { jdbc.update("UPDATE tech_enrollment_code SET failed_attempts = failed_attempts + 1 WHERE id = ?", code.id) }
             throw UnauthorizedException("Invalid or expired enrolment code", "invalid_enrollment_code")
         }
-        val der = try {
-            DevicePublicKeys.parse(DevicePublicKeys.decodeBase64(body.publicKey)).encoded
-        } catch (e: InvalidDevicePublicKeyException) {
-            throw BadRequestException("Public key must be a base64 X.509 SubjectPublicKeyInfo of an ECDSA P-256 key", "invalid_public_key")
-        }
+        val der = publicKey(body.publicKey)
         val deviceId = UUID.fromString(Uuid7.generate())
         var activated = false
         asSystem {
@@ -153,6 +149,40 @@ class TechDeviceService(
         audit.recordAs(actor, "device_enrolled", "device", deviceId)
         if (activated) audit.recordAs(actor, "tech.activated", "field_tech", tech.id)
         return EnrollDeviceResponse(deviceId.toString(), tech.id.toString())
+    }
+
+    private fun publicKey(base64: String): ByteArray = try {
+        DevicePublicKeys.parse(DevicePublicKeys.decodeBase64(base64)).encoded
+    } catch (e: InvalidDevicePublicKeyException) {
+        throw BadRequestException("Public key must be a base64 X.509 SubjectPublicKeyInfo of an ECDSA P-256 key", "invalid_public_key")
+    }
+
+    /**
+     * Registers this phone (or browser) for a tech who has just signed in with number, code and PIN: the same as an enrolment code does, so
+     * from the second day on the phone's own key is enough. The same key again gives the same device back.
+     */
+    fun registerSignedIn(techId: UUID, publicKeyBase64: String, model: String?, osVersion: String?): UUID {
+        val der = publicKey(publicKeyBase64)
+        val now = clock.instant()
+        val deviceId = UUID.fromString(Uuid7.generate())
+        class Existing(val id: UUID, val tech: UUID)
+        var activated = false
+        val known = asSystem {
+            val e = jdbc.query("SELECT id, tech_id FROM device WHERE public_key = ? AND revoked_at IS NULL AND deleted_at IS NULL", { rs, _ -> Existing(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java)) }, der).firstOrNull()
+            if (e != null && e.tech != techId) throw ConflictException("This key is already enrolled", "device_key_exists")
+            if (e == null) {
+                jdbc.update(
+                    "INSERT INTO device (id, tech_id, model, android_version, public_key, enrolled_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    deviceId, techId, model, osVersion, der, ts(now), techId,
+                )
+            }
+            activated = jdbc.update("UPDATE field_tech SET status = 'active', version = version + 1, updated_at = ? WHERE id = ? AND status = 'invited'", ts(now), techId) == 1
+            e?.id
+        }
+        val actor = AuditActor("field_tech", techId, Role.FIELD_TECH.wire)
+        if (known == null) audit.recordAs(actor, "device_enrolled", "device", deviceId, detail = mapOf("method" to "phone_pin"))
+        if (activated) audit.recordAs(actor, "tech.activated", "field_tech", techId)
+        return known ?: deviceId
     }
 
     // ------------------------------------------------------------------ revocation

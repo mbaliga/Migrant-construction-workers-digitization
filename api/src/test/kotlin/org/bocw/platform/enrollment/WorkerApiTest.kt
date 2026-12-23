@@ -224,10 +224,11 @@ class WorkerApiTest : EnrollmentTestBase() {
         val row = owner.queryForMap("SELECT deleted_at, deleted_reason, phone_bidx FROM worker WHERE id = ?", id)
         assertNotNull(row["deleted_at"]); assertEquals("entered twice", row["deleted_reason"]); assertNull(row["phone_bidx"])
         createWorker(tech, workerBody(phone = phone))
-        // an active worker cannot be deleted by a tech
+        // a field tech may hide any worker of their own districts, and nobody else's
         val active = workerId(createWorker(tech)); giveConsents(tech, active); activate(tech, active).expect(200)
-        delete("/v1/workers/$active", tech.token, "reason" to "oops").expect(403)
-        delete("/v1/workers/$active", superToken(), "reason" to "oops").expect(204)
+        delete("/v1/workers/$active", newTechIn().token, "reason" to "oops").expect(404)
+        delete("/v1/workers/$active", hydToken(), "reason" to "oops").expect(403)
+        delete("/v1/workers/$active", tech.token, "reason" to "moved away").expect(204)
     }
 
     @Test

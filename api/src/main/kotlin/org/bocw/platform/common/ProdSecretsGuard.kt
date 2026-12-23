@@ -39,11 +39,16 @@ class ProdSecretsGuard {
         if (id.devAdminLogin.enabled && DeployProfiles.isPublic(env)) {
             check(DeployProfiles.isBeta(env)) { "The admin password login must not be enabled under profile prod" }
             val weak = id.devAdminLogin.admins.filter { it.password.length < MIN_BETA_PASSWORD || it.password.startsWith("dev-") }
+            // the sample staff numbers are published and share the tester code, so this PIN is all that keeps strangers out
+            if (id.devAdminLogin.admins.any { it.phone.isNotEmpty() } || id.devAdminLogin.techPhone.isNotEmpty()) {
+                check(id.devAdminLogin.staffPin.matches(Regex("[0-9]{6}")) && id.devAdminLogin.staffPin != DEV_STAFF_PIN) { "BETA_STAFF_PIN must be this server's own 6 digits" }
+            }
             check(weak.isEmpty()) { "Refusing to start under profile beta: unset, short or dev-default admin password for ${weak.joinToString { it.email }}" }
         }
     }
 
     private companion object {
         const val MIN_BETA_PASSWORD = 16
+        const val DEV_STAFF_PIN = "482159"      // application-dev.yml
     }
 }

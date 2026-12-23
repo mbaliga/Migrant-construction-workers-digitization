@@ -57,11 +57,31 @@ tokens (`401 invalid_code`), and the app offers a PIN straight away. From then o
 
 On the **beta** server no SMS is sent. Testers use a sample number and the shared code from `sudo ankita testers`. Say so on the screen.
 
+## Staff: the same number and code, then a PIN
+
+One mobile number is one sign-in. The same number can be a worker's in the worker app and a member of staff's in the Field app and on the web.
+**What opens is only what an admin has granted** (see "Who may do what"). Anybody can install the Field app; a number without access gets no further.
+
+1. `POST /v1/auth/worker/otp/request {phone}`: the same call as for a worker.
+2. `POST /v1/auth/staff/verify {phone, code, app}` with `app` `field` (Field app, field page) or `office` (office page) answers
+   `{ticket, expires_in, pin, needs_key}`. `401 invalid_otp`; `403 no_access`: no admin gave this number access there;
+   `403 setup_closed`: no PIN yet and the seven days to make one are over. The two `403`s come only after a right code.
+3. `pin: "create"` is the first sign-in: ask for a new six-digit PIN twice. `"enter"`: ask for the PIN. With `needs_key` (field work) make this
+   phone's or browser's key now, as described below.
+4. `POST /v1/auth/staff/login {ticket, pin, public_key?, model?, android_version?}` answers tokens, and for field work `device_id` and `employee_code`:
+   keep both with the key. `400 invalid_pin`, `400 weak_pin`, `401 wrong_pin`, `403 pin_locked` (5 misses, then 1, 2, 4 … 60 minutes),
+   `401 invalid_ticket` (ten minutes, six tries: start again), `400 key_needed`.
+
+The worker's calls do not change. One answer is new there: `POST /v1/auth/worker/otp/verify` says `403 no_worker_record` when the code is right and the
+number belongs to staff but to no worker.
+
+A lost PIN: an admin picks *Let them make a new PIN*. The first admin of a server is made on the server: `sudo ankita admin "Full name" MOBILE`.
+
 ## Field techs: this phone, or this browser, is the key
 
-There is no password. Each phone or browser makes its own P-256 key once, and the private half never leaves it.
+After the first sign-in with number, code and PIN the phone or browser signs in with its own P-256 key, and the private half never leaves it.
 
-**First time**, with the employee code and the one-time code that office staff gives (valid 24 hours, one use, spaces and dashes ignored):
+**Without a number on the list**, with the employee code and the one-time code that office staff gives (valid 24 hours, one use, spaces and dashes ignored):
 
 1. Make an ECDSA P-256 key pair that cannot be exported: Android Keystore, iPhone Secure Enclave, or WebCrypto with `extractable: false` kept in IndexedDB.
 2. `POST /v1/devices/enroll {employee_code, enrollment_code, public_key, model, android_version}`.
@@ -94,11 +114,46 @@ Those stay in the apps.
 
 ## Office staff
 
-- **Beta:** `POST /v1/auth/admin/login {username, password}` with the sample addresses from `sudo ankita testers`. It answers `404` on a real server,
-  so a client can offer it only when it was built for the beta.
-- **Real server:** the NGO's own identity provider, Authorization Code with PKCE. `POST /v1/auth/admin/oidc/start` answers `{nonce, login_binding, expires_in}`;
-  put `nonce` in the authorization request, keep `login_binding`, then `POST /v1/auth/admin/oidc {id_token, nonce, login_binding}`.
-  `501 oidc_not_configured` until the NGO has a provider.
+Number, code and PIN as above, on the web or in the Field app. An NGO with its own identity provider can use that instead, Authorization Code with PKCE:
+`POST /v1/auth/admin/oidc/start` answers `{nonce, login_binding, expires_in}`; put `nonce` in the authorization request, keep `login_binding`, then
+`POST /v1/auth/admin/oidc {id_token, nonce, login_binding}`. `501 oidc_not_configured` without one. `POST /v1/auth/admin/login` with a password exists on
+test servers only and no screen offers it.
+
+## Who may do what
+
+An admin manages people and roles on the web (`/v1/admin/access/people`, `/v1/admin/access/roles`). A role is a **base**, which decides the records in reach,
+and **permissions**, which decide what may be done with them.
+
+| Built in | Reach | May |
+|---|---|---|
+| Admin | everywhere | everything, and alone: people and roles, and the last yes before a record is deleted for good |
+| State office | a state | work on cases, correct and hide records, manage the field team, download data, see the social category |
+| District office | chosen districts | work on cases, manage the field team |
+| Field tech | one district | work on cases, hide a record, say yes for the field team before a deletion |
+
+An admin adds other roles with fewer or other permissions. Managing people and the last yes cannot be given to them. A change ends the person's sessions,
+so it holds within 15 minutes; a field tech who is switched off is out at once. The last admin cannot be removed, and nobody changes their own access.
+
+## Hiding a record, and deleting it for good
+
+**Hiding** (`DELETE /v1/workers/{id}?reason=`, `hide_worker`) takes a record out of sight and destroys nothing. It is all a field tech can do alone. The office
+brings it back: `GET /v1/admin/workers/hidden`, `POST /v1/admin/workers/{id}/restore`.
+
+**Deleting for good** needs three people, each from their own sign-in, in this order or with the first two swapped:
+
+| Check | Call |
+|---|---|
+| The worker | `POST /v1/me/erasure`; `GET` shows the state (`open`, `you_confirmed`, `staff_confirmed`), `DELETE` keeps the record and ends the request |
+| A field tech | `POST /v1/workers/{id}/erasure {reason}` to ask, `POST /v1/workers/{id}/erasure/confirm` to agree, `DELETE` to refuse |
+| An admin, last | `POST /v1/admin/workers/{id}/erase {reason}`; `409 checks_missing {missing}` before the other two |
+
+Open requests: `GET /v1/erasures`. They run out after 30 days. `409 same_person` when two checks would come from one mobile number, or from the field tech who
+gave the worker their sign-in code. `409 worker_hidden`: bring the record back first. The database refuses too, whatever the server's code does.
+**When the worker cannot say yes (no phone, moved away, died) there is no way round it: the record can be hidden, not deleted.** The same holds for a
+photographed form that was never linked to a worker.
+
+A client asks the worker twice, says that it cannot be undone and that the board's own card does not change (words: `x_…` in `web/src/text/`), and shows a
+request from staff where the worker cannot miss it.
 
 ## The record each person sees
 

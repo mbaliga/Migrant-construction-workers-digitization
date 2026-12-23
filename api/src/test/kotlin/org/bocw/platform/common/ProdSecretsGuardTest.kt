@@ -65,6 +65,9 @@ class ProdSecretsGuardTest {
         assertThrows<IllegalStateException> { guard.prodSecretsCheck(beta(), signIn(password = "dev-super-1234")) }
         assertThrows<IllegalStateException> { guard.prodSecretsCheck(beta(), signIn(password = "short")) }
         assertThrows<IllegalStateException> { guard.prodSecretsCheck(beta(), signIn(otp = "12345")) }
+        fun staff(pin: String) = signIn().copy(identity = AppProperties.Identity(devAdminLogin = AppProperties.DevAdminLogin(true, listOf(AppProperties.DevAdmin("a@example.test", "a-long-generated-password", phone = "6000009101")), pin)))
+        assertDoesNotThrow { guard.prodSecretsCheck(beta(), staff("730461")) }
+        for (pin in listOf("", "482159", "12345")) assertThrows<IllegalStateException> { guard.prodSecretsCheck(beta(), staff(pin)) }
         // prod wins when both profiles are set, and a tester code outside beta is a configuration error
         assertThrows<IllegalStateException> { guard.prodSecretsCheck(beta("prod"), signIn(otp = "407153")) }
         assertThrows<IllegalStateException> { guard.prodSecretsCheck(beta("prod"), signIn(password = "a-long-generated-password")) }

@@ -406,7 +406,7 @@ class BundleProcessingTest : CaptureTestBase() {
         assertEquals("Shred Me", field(json(getBundle(spec.id, techTok(fx))), "worker.full_name")!!["value"].asText())
         assertEquals("ST", field(json(getBundle(spec.id, superToken())), "worker.social_category")!!["value"].asText())
 
-        keyService.destroyKeys(worker)
+        allChecks(worker); keyService.destroyKeys(worker)
         val gone = json(getBundle(spec.id, techTok(fx)))
         val f = field(gone, "worker.full_name")!!
         assertNull(f["value"]); assertTrue(f["erased"].asBoolean())

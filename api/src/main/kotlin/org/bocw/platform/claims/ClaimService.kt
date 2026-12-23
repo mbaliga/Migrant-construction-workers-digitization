@@ -74,7 +74,7 @@ class ClaimService(
     // ================================================================== create
 
     fun create(req: ClaimCreateRequest): ClaimView {
-        val actor = CurrentActor.require(*CREATORS)
+        val actor = CurrentActor.requireStaffPerm(org.bocw.platform.common.Perms.WORK_CASES, *CREATORS)
         val workerId = when (actor.role) {
             Role.WORKER -> {
                 if (req.workerId != null && req.workerId != actor.subject) throw ForbiddenException("A worker can only claim for themselves", "claim_not_permitted")
@@ -203,7 +203,7 @@ class ClaimService(
 
     /** Version-checked update of claim fields and/or status (see [ClaimStateMachine]). The version comes from the body (or `If-Match`, merged by the controller). */
     fun update(id: UUID, req: ClaimUpdateRequest): ClaimView {
-        val actor = CurrentActor.require(*UPDATERS)
+        val actor = CurrentActor.requireStaffPerm(org.bocw.platform.common.Perms.WORK_CASES, *UPDATERS)
         val version = req.version ?: throw PiiAccess.validation("version", "version.required")
         if (req.status != null && req.status !in ClaimStateMachine.STATUSES) throw PiiAccess.validation("status", "status.invalid")
         validateAmount(req.amountInr)
@@ -263,7 +263,7 @@ class ClaimService(
     // ================================================================== follow-ups
 
     fun addFollowup(id: UUID, req: FollowupRequest): FollowupResponse {
-        val actor = CurrentActor.require(*STAFF)
+        val actor = CurrentActor.requireStaffPerm(org.bocw.platform.common.Perms.WORK_CASES, *STAFF)
         val note = req.note?.trim()?.takeIf { it.isNotEmpty() }
         if (note != null && note.length > 1000) throw PiiAccess.validation("note", "note.too_long")
         if (req.outcome != null && req.outcome !in ClaimStateMachine.OUTCOMES) throw PiiAccess.validation("outcome", "outcome.invalid")

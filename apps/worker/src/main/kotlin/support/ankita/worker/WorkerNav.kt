@@ -35,6 +35,7 @@ import support.ankita.worker.screens.ClaimStartScreen
 import support.ankita.worker.screens.ClaimsScreen
 import support.ankita.worker.screens.ConsentsScreen
 import support.ankita.worker.screens.DetailsScreen
+import support.ankita.worker.screens.EraseScreen
 import support.ankita.worker.screens.FamilyScreen
 import support.ankita.worker.screens.ForgotPinScreen
 import support.ankita.worker.screens.HelpScreen
@@ -71,6 +72,7 @@ object Routes {
     const val CLAIM_START = "claim_start?code={code}"
     const val DETAILS = "details"
     const val CONSENTS = "consents"
+    const val ERASE = "erase"
     const val HELP = "help"
     const val ASK = "ask"
 
@@ -199,6 +201,7 @@ fun WorkerRoot(app: WorkerApp, onLanguageChanged: () -> Unit) {
                 }
                 composable(Routes.DETAILS) { DetailsScreen(onBack = { nav.popBackStack() }) }
                 composable(Routes.CONSENTS) { ConsentsScreen(onBack = { nav.popBackStack() }) }
+                composable(Routes.ERASE) { EraseScreen(onBack = { nav.popBackStack() }) }
                 composable(Routes.HELP) { HelpScreen() }
                 composable(Routes.ASK) {
                     AskScreen(onBack = { nav.popBackStack() }, onNavigate = { nav.navigate(it) { popUpTo(Routes.HOME) } })

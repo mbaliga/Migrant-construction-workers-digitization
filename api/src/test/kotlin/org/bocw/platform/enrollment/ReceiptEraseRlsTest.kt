@@ -140,6 +140,8 @@ class ReceiptEraseRlsTest : EnrollmentTestBase() {
         post("/v1/admin/workers/$id/erase", tech.token, mapOf("reason" to "request")).expect(403)
         post("/v1/admin/workers/$id/erase", hydToken(), mapOf("reason" to "request")).expect(403)
         post("/v1/admin/workers/$id/erase", superToken(), mapOf("reason" to "")).expect(422)
+        assertEquals("checks_missing", post("/v1/admin/workers/$id/erase", superToken(), mapOf("reason" to "request")).expect(409).body()["code"].asText())
+        twoChecks(id)
         val res = post("/v1/admin/workers/$id/erase", superToken(), mapOf("reason" to "DPDP erasure request 42")).expect(200).body()
         assertTrue(res["keys_destroyed"].asInt() >= 3)   // worker_data, aadhaar, social_category
 
@@ -170,7 +172,7 @@ class ReceiptEraseRlsTest : EnrollmentTestBase() {
     fun `an erased worker cannot log in`() {
         val tech = newTechIn(); val phone = randomPhone(); val id = workerId(createWorker(tech, workerBody(phone = phone)))
         giveConsents(tech, id); activate(tech, id).expect(200)
-        workerLogin(phone)
+        workerLogin(phone); twoChecks(id)
         post("/v1/admin/workers/$id/erase", superToken(), mapOf("reason" to "request")).expect(200)
         sms.clear()
         mvc.perform(postJson("/v1/auth/worker/otp/request", mapOf("phone" to phone))).andReturn()

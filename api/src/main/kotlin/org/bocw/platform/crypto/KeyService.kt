@@ -21,7 +21,7 @@ enum class KeyPurpose(val wire: String) {
 
 /** Matches data_key.owner_type. Dependants and nominees are encrypted under their WORKER's key so one shred erases the family. */
 enum class OwnerType(val wire: String) {
-    WORKER("worker"), DEPENDANT("dependant"), NOMINEE("nominee"), FIELD_TECH("field_tech"), SYSTEM("system"), BUNDLE("bundle");
+    WORKER("worker"), DEPENDANT("dependant"), NOMINEE("nominee"), FIELD_TECH("field_tech"), SYSTEM("system"), BUNDLE("bundle"), ADMIN_USER("admin_user");
 
     companion object {
         fun fromWire(v: String): OwnerType = entries.first { it.wire == v }
@@ -33,6 +33,7 @@ data class KeyOwner(val type: OwnerType, val id: UUID) {
         fun worker(id: UUID) = KeyOwner(OwnerType.WORKER, id)
         fun bundle(id: UUID) = KeyOwner(OwnerType.BUNDLE, id)
         fun fieldTech(id: UUID) = KeyOwner(OwnerType.FIELD_TECH, id)
+        fun adminUser(id: UUID) = KeyOwner(OwnerType.ADMIN_USER, id)
     }
 }
 

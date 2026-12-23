@@ -60,3 +60,13 @@ button.btn { font: inherit; font-weight: 700; border: 0; cursor: pointer } butto
 @media (prefers-reduced-motion: no-preference) { .metrics, .old { transition: opacity .15s } }
 [data-in="admin"] .checking, [data-in="admin"] .listen { display: none }
 main bdi { white-space: nowrap }
+
+/* deleting: brick is only on the button that cannot be taken back; hiding and keeping stay peacock */
+.btn.danger { background: var(--brick); color: #fff } .row { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 20px }
+.erase { border-top: 5px solid var(--line) } .erase.asked { background: var(--mist); border-color: var(--brick) } #erase > p + p { margin-top: .7em }
+.step { margin-top: 14px } .step summary { cursor: pointer; color: var(--peacock); font-weight: 600; min-height: 48px; display: flex; align-items: center; text-decoration: underline; text-underline-offset: .2em; list-style: none } .step summary::-webkit-details-marker { display: none } .step form { padding: 10px 0 20px; gap: 16px }
+.office-head .wrap > div:first-child { flex: 1 1 320px } .office-head .views { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px 34px; margin-top: 18px } .views button { font: inherit; font-weight: 600; min-height: 52px; padding: 6px 0; border: 0; border-bottom: 6px solid transparent; background: none; color: var(--peacock); cursor: pointer } .views [aria-current] { color: var(--ink); border-color: var(--marigold) }
+.office fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 2px 26px } .search fieldset.wide, .search .wrong.wide { flex: 1 1 100% } .search .tick input { flex: none } .office legend { font-weight: 600; margin-bottom: 4px } .search .wrong.wide { margin: 0 } .search .tick { font-weight: 500 }
+.roles { display: grid; gap: 30px 44px; margin-top: 22px } .roles > li { border-top: 5px solid var(--peacock); padding-top: 14px } .roles h3 { font-size: 1.25rem } .roles ul { list-style: disc; padding-inline-start: 1.2em; margin: 10px 0 14px } .roles .btn.small { margin-top: 6px } .off { opacity: .6 } #person:focus, #role:focus { outline: 0 }
+.checks { display: grid; grid-template-columns: max-content 1fr; gap: 6px 22px; margin: 14px 0 } .checks dt { color: var(--soft) } .checks dd { margin: 0; font-weight: 600 } .checks .yes { color: var(--peacock) }
+@media (min-width: 800px) { .roles { grid-template-columns: 1fr 1fr } }

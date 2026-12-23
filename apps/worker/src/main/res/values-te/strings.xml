@@ -167,4 +167,15 @@
     <string name="w_camps">మేము మిమ్మల్ని కలిసిన క్యాంపులు</string>
     <string name="w_camp_no_date">తేదీ రాయలేదు</string>
     <string name="w_phone_use">నా మొబైల్ నంబర్ తో</string>
+    <string name="w_erase_h">అంకిత దగ్గర ఉన్న నా వివరాలు తీసేయండి</string>
+    <string name="w_erase_p">అవి శాశ్వతంగా పోతాయి. ఎవరూ తిరిగి తేలేరు.</string>
+    <string name="w_erase_card">లేబర్ ఆఫీసులో ఉన్న మీ లేబర్ కార్డు మారదు.</string>
+    <string name="w_erase_who">ముందు మీరు సరే అనాలి. తర్వాత మా ఫీల్డ్ టీమ్ మనిషి, అడ్మిన్ కూడా సరే అనాలి.</string>
+    <string name="w_erase_b">నేను తీసేయాలి అనుకుంటున్నాను</string>
+    <string name="w_erase_yes">అవును, శాశ్వతంగా తీసేయండి</string>
+    <string name="w_erase_no">వద్దు, ఉండనివ్వండి</string>
+    <string name="w_erase_asked">వీటిని తీసేయమని మా స్టాఫ్ అడిగారు. మీ తరఫున మీరు మాత్రమే సరే అనగలరు.</string>
+    <string name="w_erase_wait">మీరు సరే అన్నారు. మా స్టాఫ్ కూడా సరే అనాలి. అప్పటివరకు మీరు ఉంచుకోవచ్చు.</string>
+    <string name="w_erase_kept">ఏదీ తీసేయలేదు. అన్నీ అలాగే ఉన్నాయి.</string>
+    <string name="w_staff_number">ఇది మా స్టాఫ్ నంబర్. దీని మీద కార్మికుల కార్డు లేదు.</string>
 </resources>

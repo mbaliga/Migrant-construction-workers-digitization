@@ -116,7 +116,7 @@ class WorkerController(private val workers: WorkerService, private val conflicts
 
     @DeleteMapping("/v1/workers/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Operation(summary = "Soft delete a worker (reason required)", description = "A field tech may delete only `draft` workers. The row is kept (encrypted); the phone number is released. For erasure use the admin endpoint.")
+    @Operation(summary = "Soft delete a worker (reason required)", description = "Hides the record: nothing is destroyed, the mobile is released, and the office can bring it back (POST /v1/admin/workers/{id}/restore). Needs `hide_worker`. Deleting for good is another matter: see \"Deleting a record\".")
     fun delete(@PathVariable id: UUID, @RequestParam("reason", required = false) reason: String?) = workers.softDelete(id, reason)
 
     @GetMapping("/v1/workers/{id}/social-category")
@@ -285,8 +285,8 @@ class EnrollmentController(
 class AdminWorkerController(private val workers: WorkerService) {
     @PostMapping("/v1/admin/workers/{id}/erase")
     @Operation(
-        summary = "Erase a worker (super_admin): soft delete + crypto-shred + audit",
-        description = "Soft deletes the worker, dependants and nominees, removes blind indexes and clear-text identifiers, revokes sessions and destroys the worker's data keys " +
+        summary = "The admin's check, the last of three: erase a worker for good",
+        description = "409 `checks_missing` with `missing` until the worker (POST /v1/me/erasure) and a field tech (POST /v1/workers/{id}/erasure/confirm) have agreed; 409 `same_person`. Then soft deletes the worker, dependants and nominees, removes blind indexes and clear-text identifiers, revokes sessions and destroys the worker's data keys " +
             "(all purposes): the remaining ciphertext can never be decrypted again. Needs a `reason`. Idempotent.",
     )
     fun erase(@PathVariable id: UUID, @RequestBody req: EraseRequest): EraseResponse = workers.erase(id, req.reason)

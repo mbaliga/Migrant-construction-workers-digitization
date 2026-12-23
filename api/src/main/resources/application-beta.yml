@@ -5,8 +5,10 @@ bocw:
     tester-otp: ${BETA_TESTER_OTP:}
     dev-admin-login:
       enabled: true
+      staff-pin: "${BETA_STAFF_PIN:}"   # the sample staff numbers below: code, then this PIN
+      tech-phone: "6000009111"
       admins:
-        - { email: super@demo.bocw.example,  password: "${BETA_ADMIN_SUPER_PASSWORD:}",  role: super_admin }
-        - { email: state@demo.bocw.example,  password: "${BETA_ADMIN_STATE_PASSWORD:}",  role: state_admin }
-        - { email: hyd@demo.bocw.example,    password: "${BETA_ADMIN_HYD_PASSWORD:}",    role: district_coordinator, districts: [Hyderabad] }
-        - { email: wgl@demo.bocw.example,    password: "${BETA_ADMIN_WGL_PASSWORD:}",    role: district_coordinator, districts: [Warangal] }
+        - { email: super@demo.bocw.example,  phone: "6000009101", password: "${BETA_ADMIN_SUPER_PASSWORD:}",  role: super_admin }
+        - { email: state@demo.bocw.example,  phone: "6000009102", password: "${BETA_ADMIN_STATE_PASSWORD:}",  role: state_admin }
+        - { email: hyd@demo.bocw.example,    phone: "6000009103", password: "${BETA_ADMIN_HYD_PASSWORD:}",    role: district_coordinator, districts: [Hyderabad] }
+        - { email: wgl@demo.bocw.example,    phone: "6000009104", password: "${BETA_ADMIN_WGL_PASSWORD:}",    role: district_coordinator, districts: [Warangal] }

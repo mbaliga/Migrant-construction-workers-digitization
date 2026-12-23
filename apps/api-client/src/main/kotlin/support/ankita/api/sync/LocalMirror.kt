@@ -81,6 +81,15 @@ class LocalMirror(private val store: MirrorStore) {
         store.save(snapshot)
     }
 
+    /** A record that was hidden from this phone; the next sync brings the server's word for it. */
+    fun removeLocal(entity: String, id: String) = synchronized(lock) {
+        val rows = snapshot.entities[entity] ?: return@synchronized
+        if (id in rows) {
+            snapshot = snapshot.copy(entities = snapshot.entities + (entity to rows - id))
+            store.save(snapshot)
+        }
+    }
+
     fun reset() = synchronized(lock) {
         snapshot = MirrorSnapshot()
         building = null

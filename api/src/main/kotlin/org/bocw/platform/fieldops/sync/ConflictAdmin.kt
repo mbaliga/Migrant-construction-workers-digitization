@@ -110,7 +110,7 @@ class ConflictAdminService(
     }
 
     fun resolve(id: UUID, req: ResolveRequest): ResolveResponse {
-        val actor = CurrentActor.require(*ADMINS)
+        val actor = CurrentActor.requireStaffPerm(org.bocw.platform.common.Perms.WORK_CASES, *ADMINS)
         val resolution = req.resolution ?: throw PiiAccess.validation("resolution", "resolution.required")
         if (resolution !in RESOLUTIONS) throw PiiAccess.validation("resolution", "resolution.invalid")
         if (resolution == "merge" && (req.mergedPatch == null || req.mergedPatch.size() == 0)) throw PiiAccess.validation("merged_patch", "merged_patch.required")

@@ -561,6 +561,8 @@ class BundleService(
             named.query("SELECT worker_id FROM capture_bundle WHERE id = :b", mapOf("b" to id)) { rs, _ -> listOf(rs.getObject(1, UUID::class.java)) }.firstOrNull()
         } ?: throw NotFoundException("Bundle not found", "bundle_not_found")
         if (worker.single() != null) throw ConflictException("The bundle belongs to a worker: erase the worker", "bundle_linked_to_worker")
+        // no worker can agree here, and deleting for good takes three checks: off until the owner of the rule has decided about this case
+        if (!app.unlinkedBundleErasure) throw ConflictException("Nobody can give the worker's check for a form without a worker", "checks_missing", mapOf("missing" to listOf("worker", "field_tech")))
         audit.record("bundle.erase", "capture_bundle", id, why)
         val destroyed = keys.destroyKeys(id)
         var objectsQueued = 0

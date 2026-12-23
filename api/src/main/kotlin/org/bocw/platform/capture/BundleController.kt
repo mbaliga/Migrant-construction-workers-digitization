@@ -81,7 +81,7 @@ class BundleController(private val bundles: BundleService) {
         summary = "Erase a bundle that has no worker (super_admin)",
         description = "For capture data that was never linked to a worker (worker erasure covers linked bundles). Destroys the bundle's data keys first, so " +
             "its values, scans and audio are unreadable at once, then soft deletes the rows and queues the deletion of the stored objects (a retried " +
-            "background job). Needs a `reason`. 409 `bundle_linked_to_worker` when a worker is attached; 404 `bundle_not_found`. Idempotent.",
+            "background job). Needs a `reason`. 409 `bundle_linked_to_worker` when a worker is attached, 409 `checks_missing` unless the server allows it (`bocw.unlinked-bundle-erasure`: a form without a worker has nobody to give the worker's check); 404 `bundle_not_found`. Idempotent.",
     )
     fun eraseBundle(@PathVariable id: UUID, @RequestBody req: BundleEraseRequest): BundleEraseResponse = bundles.erase(id, req.reason)
 }

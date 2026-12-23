@@ -1,5 +1,5 @@
 // The office page: the period on top, then every measure with its trend and the change from the period before, the funnel, renewals, home states,
-// claims that wait, and the field team. English only for now. Figures come from /v1/admin/dashboard/*, which hides groups under 10.
+// claims that wait, and the field team. English only for now. An admin also gets people and roles, and the last yes before a record is deleted. Figures come from /v1/admin/dashboard/*, which hides groups under 10.
 window.AnkitaOffice = function (app) {
   'use strict';
   var d3 = window.d3, esc = app.esc, main = app.main, INK = '#12272c', PEACOCK = '#0b5563';
@@ -166,8 +166,8 @@ window.AnkitaOffice = function (app) {
       box.innerHTML = '<div class="record"><h3>' + esc(r.name) + '</h3><dl>' + row('Card', CARD[r.card_status] + (r.is_renewal && r.card_status !== 'renewal' ? ', a renewal' : '')) + row('Card received', GOT[r.card_received]) + row('Card number', esc(r.registration_no || '')) + row('Good until', r.valid_until ? nice(r.valid_until, true) : '') +
         row('Receipt number', esc(r.receipt_no || '')) + row('Phone', esc(r.phone || 'None')) + row('Village', esc(r.village || '')) + row('District', esc(r.district || '')) + row('E-Shram', yes(r.has_eshram)) + row('PMSBY', yes(r.has_pmsby)) + row('Health screening', yes(r.health_screened)) +
         row('Camps', r.camps.map(function (c) { return (c.date ? nice(c.date, true) : 'No date') + ', ' + esc([c.site, c.mandal, c.district].filter(Boolean).join(', ')) + (c.field_worker ? ' (' + esc(c.field_worker) + ')' : ''); }).join('<br>')) + row('To check', (r.needs_check || []).map(function (c) { return CHECK[c] || esc(c); }).join('<br>')) + '</dl>' +
-        (r.masked ? '<form id="why" class="search" novalidate data-id="' + esc(id) + '"><label class="wide">Why do you need the full details? This is logged with your name.<input name="reason" maxlength="200" autocomplete="off"></label><button class="btn" type="submit">Show full details</button></form>'
-          : '<p>For a worker without a phone, once you know who they are:</p><button class="btn quiet" type="button" data-signin="' + esc(id) + '">Give a sign-in code</button>') + '<div class="given" aria-live="polite"></div></div>'; box.focus();
+        (r.masked ? !may('view_pii') ? '' : '<form id="why" class="search" novalidate data-id="' + esc(id) + '"><label class="wide">Why do you need the full details? This is logged with your name.<input name="reason" maxlength="200" autocomplete="off"></label><button class="btn" type="submit">Show full details</button></form>'
+          : !may('manage_claims') ? '' : '<p>For a worker without a phone, once you know who they are:</p><button class="btn quiet" type="button" data-signin="' + esc(id) + '">Give a sign-in code</button>') + '<div class="given" aria-live="polite"></div>' + recordSteps(id) + '</div>'; box.focus();
     });
   }
   function signInCode(b) {
@@ -175,6 +175,136 @@ window.AnkitaOffice = function (app) {
     return app.api('POST', '/v1/workers/' + b.getAttribute('data-signin') + '/sign-in-code').then(function (c) { out.innerHTML = '<div class="once" role="status">Code for this worker<bdi>' + esc(c.code) + '</bdi>It works once, for 24 hours. The worker picks “I have a code from Ankita’s staff” and then makes a PIN. It is not shown again.</div>'; }).finally(function () { b.disabled = false; });
   }
   function hitch(e) { if (e.code !== 'ended') { var h = main.querySelector('#one .given') || main.querySelector('#hits'); h.innerHTML = '<p class="wrong" role="alert">' + esc(e.status === 422 ? 'Write a reason of at least 3 letters.' : e.status === 404 ? 'This worker is not in your districts.' : app.trouble(e)) + '</p>'; } }
+
+  /* ---------- people and roles: only the admin gets here ---------- */
+  var MAY = { view_pii: 'Open a worker’s full details, with a reason', work_cases: 'Work on forms and claims, and give sign-in codes', override_worker: 'Correct a worker’s details', hide_worker: 'Hide a record', manage_techs: 'Manage the field team', emulate_tech: 'See the app the way a field tech sees it',
+    export_data: 'Download data', view_social_category: 'See the social category', confirm_erase: 'Say yes for the field team when a record is deleted for good', manage_users: 'Manage people and roles, and finish deleting a record' };
+  var BASE = { super_admin: 'Everywhere, on the web', state_admin: 'A whole state, on the web', district_coordinator: 'Chosen districts, on the web', field_tech: 'One district, in the Field app and on the web' };
+  var PINS = { set: 'Made', open: 'Can make one now', closed: 'Ran out of time' };
+  var REFUSED = { duplicate_phone: 'Somebody with this mobile number is on the list already.', duplicate_name: 'There is a role with this name already.', role_in_use: 'Give the people with this role another one first.', own_access: 'Another admin has to change your own access.', last_admin: 'There has to be at least one admin.',
+    version_conflict: 'Somebody else changed this. Open it again.', checks_missing: 'The worker and a field tech have to say yes first.', same_person: 'Each yes has to come from a different person.', worker_hidden: 'This record is hidden. Bring it back first, so that the worker can sign in and say yes.', already_asked: 'Somebody has asked for this already.', person_off: 'Switch this person on first.', other_kind: 'Field and office access are kept apart. Switch this one off and add the person again.' };
+  var FIELDS = { name: 'Write a name.', phone: 'Write a mobile number with 10 digits.', region_ids: 'Choose where this person works.', role_id: 'Choose a role.', perms: 'This role cannot do that.' };
+  function refusal(e) { var f = e.more && e.more.errors && e.more.errors[0]; return REFUSED[e.code] || (f && FIELDS[f.field]) || (e.status === 422 ? 'Write a reason of at least 3 letters.' : e.status === 404 ? 'This is not in the list any more.' : app.trouble(e)); }
+  var option = function (v, text, on) { return '<option value="' + esc(v) + '"' + (on ? ' selected' : '') + '>' + esc(text) + '</option>'; };
+  var tickbox = function (name, v, text, on) { return '<label class="tick"><input type="checkbox" name="' + name + '" value="' + esc(v) + '"' + (on ? ' checked' : '') + '> ' + esc(text) + '</label>'; };
+  // One send at a time, and the answer in the form it belongs to.
+  function send(f, work) {
+    var out = f.querySelector('.wrong'), bs = [].slice.call(f.querySelectorAll('button')); out.textContent = ''; bs.forEach(function (b) { b.disabled = true; });
+    return work().catch(function (e) { if (e.code !== 'ended') out.textContent = refusal(e); }).then(function () { bs.forEach(function (b) { b.disabled = false; }); });
+  }
+  function people() {
+    return Promise.all([app.api('GET', '/v1/admin/access/people'), app.api('GET', '/v1/admin/access/roles'), app.api('GET', '/v1/me/regions')]).then(function (r) {
+      var list = r[0], roles = r[1].roles, choices = r[1].choices, regions = r[2], role = function (id) { return roles.filter(function (x) { return x.id === id; })[0]; };
+      var place = function (id) { var x = regions.filter(function (g) { return g.id === id; })[0]; return x ? x.district || x.state + ' (whole state)' : 'Another place'; };
+      var where = function (p) { return p.base_role === 'super_admin' ? 'Everywhere' : p.region_ids.map(place).join(', '); };
+      function personForm(p) {
+        var may = p ? roles.filter(function (x) { return (x.base_role === 'field_tech') === (p.kind === 'field'); }) : roles;
+        return '<form class="search person" novalidate' + (p ? ' data-id="' + esc(p.id) + '" data-kind="' + p.kind + '" data-version="' + p.version + '"' : '') + '><label class="wide">Name<input name="name" maxlength="200" autocomplete="off" value="' + esc(p ? p.name : '') + '"></label>' +
+          '<label class="wide">' + (p && p.phone ? 'New mobile number, or leave empty to keep the one that ends in ' + esc(p.phone) : 'Mobile number') + '<input name="phone" type="tel" inputmode="numeric" maxlength="16" autocomplete="off"></label>' +
+          '<label class="wide">Role<select name="role_id">' + (p ? '' : option('', 'Choose a role')) + may.map(function (x) { return option(x.id, x.name, p && p.role_id === x.id); }).join('') + '</select></label><fieldset class="wide where"></fieldset>' +
+          (p ? tickbox('active', '1', 'May sign in', p.active) : '') + '<p class="wrong wide" role="alert"></p><button class="btn" type="submit">' + (p ? 'Save' : 'Add') + '</button>' + (p && p.phone && p.active ? '<button class="btn quiet" type="button" data-newpin="' + esc(p.id) + '">Let them make a new PIN</button>' : '') + (p ? '<button class="btn quiet" type="button" data-shut>Close</button>' : '') + '</form>';
+      }
+      // Where: one district for the field, any number for the office, everywhere for an admin.
+      function whereFor(f, chosen) {
+        var x = role(f.elements.role_id.value), box = f.querySelector('.where'), base = x && x.base_role, had = chosen || [].map.call(f.querySelectorAll('[name=region]:checked'), function (i) { return i.value; });
+        box.innerHTML = !x ? '' : base === 'super_admin' ? '<p>An admin sees every district.</p>' : '<legend>' + (base === 'field_tech' ? 'Works in' : 'Sees') + '</legend>' + regions.filter(function (g) { return base !== 'field_tech' || g.district; }).map(function (g) {
+          return '<label class="tick"><input type="' + (base === 'field_tech' ? 'radio' : 'checkbox') + '" name="region" value="' + esc(g.id) + '"' + (had.indexOf(g.id) >= 0 ? ' checked' : '') + '> ' + esc(g.district || g.state + ' (whole state)') + '</label>';
+        }).join('');
+      }
+      function roleForm(x) {
+        var base = x ? x.base_role : 'district_coordinator';
+        return '<form class="search role" novalidate' + (x ? ' data-id="' + esc(x.id) + '" data-version="' + x.version + '"' : '') + '><label class="wide">Name of the role<input name="name" maxlength="60" autocomplete="off" value="' + esc(x ? x.name : '') + '"></label>' +
+          (x ? '<input type="hidden" name="base" value="' + base + '">' : '<label class="wide">Works in<select name="base">' + Object.keys(choices).map(function (k) { return option(k, BASE[k], k === base); }).join('') + '</select></label>') + '<fieldset class="wide perms"></fieldset><p class="wrong wide" role="alert"></p><button class="btn" type="submit">' + (x ? 'Save' : 'Make the role') + '</button>' + (x ? '<button class="btn quiet" type="button" data-unrole="' + esc(x.id) + '">Remove the role</button><button class="btn quiet" type="button" data-shut>Close</button>' : '') + '</form>';
+      }
+      function permsFor(f, x) { f.querySelector('.perms').innerHTML = '<legend>May do</legend>' + choices[f.elements.base.value].map(function (k) { return tickbox('perm', k, MAY[k] || k, x && x.perms.indexOf(k) >= 0); }).join(''); }
+      app.show(frame('people', 'People and roles', '<p>One mobile number is one sign-in. What it opens is what you give it here. People get a code by SMS and make a PIN the first time.</p>') +
+        '<section><div class="wrap"><h2>Everybody with access</h2><div class="scroll"><table class="hits people"><thead><tr><th scope="col">Name</th><th scope="col">Change</th><th scope="col">Role</th><th scope="col">Where</th><th scope="col">Mobile ends in</th><th scope="col">PIN</th><th scope="col">Last here</th></tr></thead><tbody>' +
+        list.map(function (p) { return '<tr' + (p.active ? '' : ' class="off"') + '><td>' + esc(p.name) + (p.you ? ' <small>(you)</small>' : '') + (p.active ? '' : '<br><small>Switched off</small>') + '</td><td><button class="btn quiet small" type="button" data-person="' + esc(p.id) + '" data-kind="' + p.kind + '">Change</button></td><td>' + esc(p.role_name) + '</td><td>' + esc(where(p)) + '</td><td>' + esc(p.phone || 'None yet') + '</td><td>' + (PINS[p.pin] || '-') + '</td><td>' + (p.last_seen_at ? nice(p.last_seen_at.slice(0, 10), true) : 'Never') + '</td></tr>'; }).join('') +
+        '</tbody></table></div><div id="person" tabindex="-1"></div></div></section><section class="mist"><div class="wrap"><h2>Add a person</h2><p>They can sign in at once, and have 7 days to make their PIN.</p><div id="add">' + personForm() + '</div></div></section>' +
+        '<section><div class="wrap"><h2>Roles</h2><p>The first four are fixed. Make others for people who need less, or something in between.</p><ul class="roles">' +
+        roles.map(function (x) { return '<li><h3>' + esc(x.name) + '</h3><p class="soft">' + BASE[x.base_role] + '. ' + (x.people === 1 ? '1 person' : x.people + ' people') + '.</p><ul>' + x.perms.filter(function (k) { return MAY[k]; }).map(function (k) { return '<li>' + esc(MAY[k]) + '</li>'; }).join('') + '</ul>' + (x.built_in ? '' : '<button class="btn quiet small" type="button" data-role="' + esc(x.id) + '">Change</button>') + '</li>'; }).join('') +
+        '</ul><div id="role" tabindex="-1"></div></div></section><section class="mist"><div class="wrap"><h2>Make a role</h2><div id="make">' + roleForm() + '</div></div></section></div>');
+      whereFor(main.querySelector('#add form')); permsFor(main.querySelector('#make form'));
+      var root = main.querySelector('.office'), again = function (note) { return people().then(function () { said2(note); }); };
+      root.addEventListener('change', function (e) { var f = e.target.form; if (e.target.name === 'role_id') whereFor(f); if (e.target.name === 'base') permsFor(f); });
+      root.addEventListener('click', function (e) {
+        var b = e.target.closest('button'); if (!b) return; var box, id;
+        if ((id = b.getAttribute('data-person'))) { box = main.querySelector('#person'); var p = list.filter(function (x) { return x.id === id && x.kind === b.getAttribute('data-kind'); })[0]; box.innerHTML = '<div class="record"><h3>' + esc(p.name) + '</h3>' + personForm(p) + '</div>'; whereFor(box.querySelector('form'), p.region_ids); box.focus(); }
+        if ((id = b.getAttribute('data-role'))) { box = main.querySelector('#role'); box.innerHTML = '<div class="record"><h3>' + esc(role(id).name) + '</h3>' + roleForm(role(id)) + '</div>'; permsFor(box.querySelector('form'), role(id)); box.focus(); }
+        if (b.hasAttribute('data-shut')) b.closest('.record').remove();
+        if ((id = b.getAttribute('data-newpin'))) send(b.form, function () { return app.api('POST', '/v1/admin/access/people/' + b.form.getAttribute('data-kind') + '/' + id + '/setup').then(function () { return again('The old PIN has stopped working. They have 7 days to make a new one at the next sign-in.'); }); });
+        if ((id = b.getAttribute('data-unrole'))) send(b.form, function () { return app.api('DELETE', '/v1/admin/access/roles/' + id).then(function () { return again('The role is gone.'); }); });
+      });
+      root.addEventListener('submit', function (e) {
+        e.preventDefault(); var f = e.target, id = f.getAttribute('data-id'), v = f.elements, ticked = function (n) { return [].map.call(f.querySelectorAll('[name=' + n + ']:checked'), function (i) { return i.value; }); };
+        if (f.matches('.person')) send(f, function () {
+          var body = { name: v.name.value.trim(), role_id: v.role_id.value || null, region_ids: ticked('region') }; if (v.phone.value.trim() || !id) body.phone = v.phone.value.trim();
+          if (id) { body.version = +f.getAttribute('data-version'); body.active = v.active.checked; }
+          return app.api(id ? 'PATCH' : 'POST', '/v1/admin/access/people' + (id ? '/' + f.getAttribute('data-kind') + '/' + id : ''), body).then(function () { return again(id ? 'Saved. A change of access holds within 15 minutes.' : body.name + ' can sign in now, and makes a PIN the first time.'); });
+        });
+        if (f.matches('.role')) send(f, function () {
+          var body = { name: v.name.value.trim(), perms: ticked('perm') }; if (id) body.version = +f.getAttribute('data-version'); else body.base_role = v.base.value;
+          return app.api(id ? 'PATCH' : 'POST', '/v1/admin/access/roles' + (id ? '/' + id : ''), body).then(function () { return again(id ? 'Saved. A change holds within 15 minutes.' : 'The role is there. Give it to somebody above.'); });
+        });
+      });
+    });
+  }
+  function said2(text) { var n = main.querySelector('#note'); if (n && text) { n.innerHTML = '<p class="note">' + esc(text) + '</p>'; scrollTo(0, 0); } }
+
+  /* ---------- hidden records, and the last of the three yeses ---------- */
+  var ASKED = { worker: 'The worker', field_tech: 'A field tech', admin: 'An admin' }, WHO = { field_tech: 'a field tech', super_admin: 'an admin', state_admin: 'the state office', district_coordinator: 'the district office' };
+  function deleting() {
+    return Promise.all([may('erase_worker') ? app.api('GET', '/v1/erasures') : [], may('hide_worker') ? app.api('GET', '/v1/admin/workers/hidden') : []]).then(function (r) {
+      var yes = function (b) { return b ? '<b class="yes">Yes</b>' : 'Not yet'; };
+      app.show(frame('deleting', 'Hidden and deleted records', '<p>Hiding can be undone. Deleting for good needs three people: the worker, a field tech and an admin.</p>') +
+        (may('erase_worker') ? '<section><div class="wrap"><h2>To delete for good</h2><p>To start one, open the worker’s record. If the worker cannot say yes, the record can only be hidden.</p>' + (!r[0].length ? '<p class="empty">Nobody has asked for this.</p>' : '<ul class="roles">' + r[0].map(function (e) {
+          return '<li><h3>' + esc(e.name) + '</h3><p class="soft">' + esc(e.district || '') + '. ' + ASKED[e.asked_by] + ' asked on ' + nice(e.asked_at.slice(0, 10), true) + (e.reason ? ': ' + esc(e.reason) : '') + '</p><dl class="checks"><dt>The worker</dt><dd>' + yes(e.worker_confirmed) + '</dd><dt>A field tech</dt><dd>' + yes(e.tech_confirmed) + '</dd><dt>An admin</dt><dd>' + yes(false) + '</dd></dl>' +
+            (e.worker_used_staff_code ? '<p class="strong">This worker signed in with a code from our staff in the last 30 days, not only with their own phone. Make sure that it was them.</p>' : '') +
+            (e.missing.length ? '' : '<form class="search last" novalidate data-id="' + esc(e.worker_id) + '"><label class="wide">You are the last of the three. After this nobody can bring the record back. Why is it deleted?<input name="reason" maxlength="200" autocomplete="off"></label><p class="wrong wide" role="alert"></p><button class="btn danger" type="submit">Delete for good</button></form>') +
+            '<form class="stop" novalidate data-id="' + esc(e.worker_id) + '"><p class="wrong" role="alert"></p><button class="btn quiet small" type="submit">No, keep the record</button></form></li>';
+        }).join('') + '</ul>') + '</div></section>' : '') +
+        (may('hide_worker') ? '<section class="mist"><div class="wrap"><h2>Hidden</h2>' + (!r[1].length ? '<p class="empty">No hidden records in your districts.</p>' : '<div class="scroll"><table class="hits"><thead><tr><th scope="col">Name</th><th scope="col">Bring back</th><th scope="col">District</th><th scope="col">Hidden on</th><th scope="col">By</th><th scope="col">Why</th></tr></thead><tbody>' + r[1].map(function (h) {
+          return '<tr><td>' + esc(h.name) + '</td><td><form class="back" novalidate data-id="' + esc(h.worker_id) + '"><button class="btn quiet small" type="submit">Bring back</button><p class="wrong" role="alert"></p></form></td><td>' + esc(h.district || '') + '</td><td>' + nice(h.hidden_at.slice(0, 10), true) + '</td><td>' + (WHO[h.hidden_by] || '-') + '</td><td>' + esc(h.reason || '') + '</td></tr>';
+        }).join('') + '</tbody></table></div>') + '</div></section>' : '') + '</div>');
+      main.querySelector('.office').addEventListener('submit', function (e) {
+        e.preventDefault(); var f = e.target, id = f.getAttribute('data-id'), done = function (note) { return function () { return deleting().then(function () { said2(note); }); }; };
+        if (f.matches('.back')) send(f, function () { return app.api('POST', '/v1/admin/workers/' + id + '/restore').then(done('The record is back.')); });
+        if (f.matches('.stop')) send(f, function () { return app.api('DELETE', '/v1/workers/' + id + '/erasure').then(done('The record stays. Nothing was deleted.')); });
+        if (f.matches('.last')) send(f, function () { return app.api('POST', '/v1/admin/workers/' + id + '/erase', { reason: f.elements.reason.value.trim() }).then(done('The record is deleted for good.')); });
+      });
+    });
+  }
+  // On an open record: hide it, or ask for it to be deleted for good.
+  var recordSteps = function (id) {
+    var one = function (what, title, text, go, cls) { return '<details class="step"><summary>' + title + '</summary><form class="search act" novalidate data-what="' + what + '" data-id="' + esc(id) + '"><label class="wide">' + text + '<input name="reason" maxlength="200" autocomplete="off"></label><p class="wrong wide" role="alert"></p><button class="btn ' + cls + '" type="submit">' + go + '</button></form></details>'; };
+    return (may('hide_worker') ? one('hide', 'Hide this record', 'Nothing is deleted, and you can bring it back. Why is it hidden?', 'Hide', '') : '') +
+      (may('erase_worker') ? one('ask', 'Ask to delete this record for good', 'The worker and a field tech have to say yes first, then an admin finishes it. Why?', 'Ask', 'danger') : '');
+  };
+  function act(f) {
+    var id = f.getAttribute('data-id'), reason = f.elements.reason.value.trim(), hide = f.getAttribute('data-what') === 'hide';
+    return send(f, function () {
+      if (reason.length < 3) return Promise.reject({ status: 422 });
+      return (hide ? app.api('DELETE', '/v1/workers/' + id + '?reason=' + encodeURIComponent(reason)) : app.api('POST', '/v1/workers/' + id + '/erasure', { reason: reason })).then(function () {
+        if (hide) main.querySelector('#one').innerHTML = '<p class="note" role="status">The record is hidden. You find it under “Hidden and deleted records”.</p>'; else f.closest('details').outerHTML = '<p class="note" role="status">Asked. The worker says yes on their own page, and a field tech in the Field app.</p>';
+      });
+    });
+  }
+
+  /* ---------- the way round the office page ---------- */
+  var may = function (c) { return app.me.capabilities.indexOf(c) >= 0; }, VIEWS = [['figures', 'Figures and workers', true], ['people', 'People and roles', may('manage_users')], ['deleting', 'Hidden and deleted records', may('hide_worker') || may('erase_worker')]].filter(function (v) { return v[2]; });
+  var frame = function (view, title, text) {
+    return '<div class="office" lang="en" dir="ltr"><section class="office-head"><div class="wrap"><div><h1>' + title + '</h1>' + text + '</div>' + app.leave + '</div>' +
+      (VIEWS.length > 1 ? '<nav class="views wrap" aria-label="Office pages">' + VIEWS.map(function (v) { return '<button type="button" data-view="' + v[0] + '"' + (v[0] === view ? ' aria-current="page"' : '') + '>' + v[1] + '</button>'; }).join('') + '</nav>' : '') + '</section><div id="note" class="wrap" role="status"></div>';
+  };
+  // One listener for as long as the page lives, because the pages below replace each other.
+  if (!main.hasAttribute('data-views')) {
+    main.setAttribute('data-views', '');
+    main.addEventListener('click', function (e) { var b = e.target.closest('[data-view]'); if (b) main.dispatchEvent(new CustomEvent('ankita:view', { detail: b.getAttribute('data-view') })); });
+  }
+  main.onview && main.removeEventListener('ankita:view', main.onview);
+  main.onview = function (e) { [].forEach.call(main.querySelectorAll('.views button'), function (b) { b.disabled = true; }); go(e.detail).catch(function (x) { if (x.code !== 'ended') { [].forEach.call(main.querySelectorAll('.views button'), function (b) { b.disabled = false; }); said2(app.trouble(x)); } }); };
+  main.addEventListener('ankita:view', main.onview);
+  var go = function (view) { return { figures: figures, people: people, deleting: deleting }[view](); };
 
   /* ---------- the page ---------- */
   var SCHEME = { DEATH_NATURAL: 'When a worker dies', DEATH_ACCIDENTAL: 'Death in an accident', FUNERAL_EXPENSES: 'Last rites', EDU_SCHOLARSHIP: 'Children’s education', MATERNITY: 'Childbirth', MARRIAGE_ASSISTANCE: 'Marriage', PENSION: 'Pension' };
@@ -191,9 +321,9 @@ window.AnkitaOffice = function (app) {
   }
   function said(e) { if (e.code !== 'ended') { main.querySelector('.metrics').innerHTML = '<p class="wrong" role="alert">' + esc(app.trouble(e)) + '</p>'; main.querySelector('.metrics').classList.remove('old'); } }
 
-  return Promise.all([app.api('GET', '/v1/admin/dashboard/overview'), app.api('GET', '/v1/admin/dashboard/workers'), app.api('GET', '/v1/admin/dashboard/field-team'), app.me.capabilities.indexOf('manage_techs') >= 0 ? app.api('GET', '/v1/admin/techs?limit=50') : null, app.api('GET', '/v1/me/regions'), app.api('GET', '/v1/records/summary')]).then(function (r) {
+  function figures() { return Promise.all([app.api('GET', '/v1/admin/dashboard/overview'), app.api('GET', '/v1/admin/dashboard/workers'), app.api('GET', '/v1/admin/dashboard/field-team'), app.me.capabilities.indexOf('manage_techs') >= 0 ? app.api('GET', '/v1/admin/techs?limit=50') : null, app.api('GET', '/v1/me/regions'), app.api('GET', '/v1/records/summary')]).then(function (r) {
     var over = r[0], people = r[1], cat = tile(over, 'category_totals');
-    app.show('<div class="office" lang="en" dir="ltr"><section class="office-head"><div class="wrap"><div><h1>How the work is going</h1><p>' + esc(app.me.display_name || 'Office') + ' · ' + esc(where) + '</p></div>' + app.leave + '</div></section>' +
+    app.show(frame('figures', 'How the work is going', '<p>' + esc(app.me.display_name || 'Office') + ' · ' + esc(where) + '</p>') +
       '<div class="periods" role="group" aria-label="Period"><div class="wrap">' + QUICK.map(function (q, i) { return '<button type="button" aria-pressed="false" data-quick="' + i + '">' + q[0] + '</button>'; }).join('') + options() + '</div></div>' +
       '<section><div class="wrap"><p id="span" class="soft" role="status"></p><br><div class="metrics"></div></div></section>' +
       '<section class="mist"><div class="wrap pair-of"><div class="figure"><h2>From the first meeting to money paid</h2><p>All registered workers so far. The percentage is how many went on from the step before.</p><div id="funnel" class="plot"></div></div>' +
@@ -210,8 +340,9 @@ window.AnkitaOffice = function (app) {
     if (r[3]) team(r[3], r[2], r[4]);
     main.querySelector('.office').addEventListener('click', function (e) { var b = e.target.closest('[data-quick]'), c = e.target.closest('[data-code]'); if (b) choose(QUICK[+b.getAttribute('data-quick')][1](), b).catch(said); if (c) giveCode(c);
       var o = e.target.closest('[data-open]'), m = e.target.closest('[data-more]'), s = e.target.closest('[data-signin]'); if (o) openRecord(o.getAttribute('data-open')).catch(hitch); if (m) searchFor(main.querySelector('#search'), m.getAttribute('data-more')).catch(hitch); if (s) signInCode(s).catch(hitch); });
-    main.querySelector('.office').addEventListener('submit', function (e) { e.preventDefault(); if (e.target.id === 'search') searchFor(e.target).catch(hitch); if (e.target.id === 'why') { var why = e.target.elements.reason.value.trim(); (why.length < 3 ? Promise.reject({ status: 422 }) : openRecord(e.target.getAttribute('data-id'), why)).catch(hitch); } });
+    main.querySelector('.office').addEventListener('submit', function (e) { e.preventDefault(); if (e.target.matches('.act')) act(e.target); if (e.target.id === 'search') searchFor(e.target).catch(hitch); if (e.target.id === 'why') { var why = e.target.elements.reason.value.trim(); (why.length < 3 ? Promise.reject({ status: 422 }) : openRecord(e.target.getAttribute('data-id'), why)).catch(hitch); } });
     main.querySelector('.office').addEventListener('change', function (e) { var s = e.target.closest('.periods select'); if (s && s.value) choose((s.getAttribute('data-kind') === 'week' ? week : month)(s.value), s).catch(said); });
     return choose(QUICK[4][1](), main.querySelector('[data-quick="4"]')).catch(said);
-  });
+  }); }
+  return figures();
 };

@@ -23,7 +23,7 @@ import org.springframework.test.web.servlet.MvcResult
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 
 /** Spring + Testcontainers base for identity flows: `dev` profile (demo admins), cheap bcrypt, helpers to create test subjects. */
-@SpringBootTest(properties = ["bocw.identity.pin-bcrypt-strength=4"])
+@SpringBootTest(properties = ["bocw.identity.pin-bcrypt-strength=4", "bocw.unlinked-bundle-erasure=true"])
 @AutoConfigureMockMvc
 @ActiveProfiles("dev")
 abstract class IdentityTestBase : PostgresTestBase() {
@@ -31,6 +31,20 @@ abstract class IdentityTestBase : PostgresTestBase() {
     @Autowired lateinit var mapper: ObjectMapper
     @Autowired lateinit var columns: EncryptedColumns
     @Autowired lateinit var sms: MockOtpSender
+
+    /** The worker's and a field tech's checks for deleting [worker] for good, straight into the database; the admin's own is the erase call. */
+    fun twoChecks(worker: UUID) {
+        owner.update(
+            "INSERT INTO erase_request (id, worker_id, asked_by, asked_by_role, worker_confirmed_at, tech_id, tech_confirmed_at, expires_at) VALUES (?, ?, ?, 'worker', now(), ?, now(), now() + interval '30 days')",
+            UUID.randomUUID(), worker, worker, newTech().first,
+        )
+    }
+
+    /** All three, for tests that destroy a worker's keys without going through the API. */
+    fun allChecks(worker: UUID) {
+        twoChecks(worker)
+        owner.update("UPDATE erase_request SET status = 'done', ended_at = now(), admin_id = (SELECT id FROM admin_user WHERE role = 'super_admin' LIMIT 1) WHERE worker_id = ? AND status = 'open'", worker)
+    }
 
     val owner: JdbcTemplate by lazy { JdbcTemplate(ownerDataSource()) }
     private val workers by lazy { WorkerPiiTestRepository(owner, columns) }

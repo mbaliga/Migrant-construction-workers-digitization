@@ -20,6 +20,18 @@ data class AuthTokens(
 @Serializable data class WorkerChoiceBody(val choiceTicket: String, val lastDigits: String)
 @Serializable data class WorkerCodeLoginBody(val code: String)
 @Serializable data class PinResetBody(val phone: String, val code: String, val newPin: String)
+/** Staff: the number and code everybody uses, then a six-digit PIN. [app] `field` is this app. */
+@Serializable data class StaffVerifyBody(val phone: String, val code: String, val app: String = "field")
+/** [pin] is `create` at the first sign-in, else `enter`. With [needsKey] this phone's own key goes along with the PIN. */
+@Serializable data class StaffTicket(val ticket: String, val expiresIn: Long, val pin: String, val needsKey: Boolean)
+@Serializable data class StaffLoginBody(val ticket: String, val pin: String, val publicKey: String? = null, val model: String? = null, val androidVersion: String? = null)
+
+@Serializable
+data class StaffSession(
+    val accessToken: String, val refreshToken: String, val expiresIn: Long, val tokenType: String = "Bearer", val role: String,
+    val deviceId: String? = null, val employeeCode: String? = null,
+)
+
 @Serializable data class RefreshBody(val refreshToken: String)
 @Serializable data class TechChallengeBody(val employeeCode: String)
 @Serializable data class TechChallengeResponse(val challengeId: String, val nonce: String, val expiresInSeconds: Long)

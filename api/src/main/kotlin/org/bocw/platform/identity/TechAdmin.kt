@@ -157,8 +157,12 @@ class TechAdminService(
     private val audit: AuditService,
     private val clock: Clock,
     private val props: AppProperties,
+    private val pins: StaffPins,
 ) {
     private val named = NamedParameterJdbcTemplate(jdbc)
+
+    /** Somebody new makes a PIN at the first sign-in. A PIN that is there already stays: only the Admin replaces it. */
+    private fun openSetup(phone: String, by: UUID) { pins.open(blind.phone(phone)!!, by, replace = false) }
 
     private fun admin(): AuthenticatedPrincipal = CurrentActor.requirePerm(Perms.MANAGE_TECHS).also {
         if (it.role !in RolePermissions.ADMIN_ROLES) throw ForbiddenException("Role not permitted")
@@ -206,6 +210,7 @@ class TechAdminService(
                 }
             }
         }
+        openSetup(phone, admin.subject)
         audit.record("tech.create", "field_tech", id, detail = mapOf("region_id" to region.toString(), "role" to role))
         return rls.runAs(admin) { detail(id) } ?: throw NotFoundException()
     }
@@ -285,6 +290,7 @@ class TechAdminService(
             if (e.message.orEmpty().contains("phone_bidx")) throw ConflictException("A field tech with this phone number already exists", "duplicate_phone")
             throw e
         }
+        if (phone != null) openSetup(phone, admin.subject)
         audit.record("tech.update", "field_tech", id, detail = mapOf("fields" to changed.joinToString(",")))
         return rls.runAs(admin) { detail(id) } ?: throw NotFoundException()
     }
@@ -370,6 +376,9 @@ class TechAdminService(
             }
             Out(code, t.code, status)
         }
+        // the same invitation opens the PIN set-up of their number, if nobody made a PIN in time
+        rls.runAs(admin) { named.query("SELECT phone_bidx FROM field_tech WHERE id = :id", mapOf("id" to id)) { rs, _ -> rs.getBytes(1) }.firstOrNull() }
+            ?.let { pins.open(it, admin.subject, replace = false) }
         audit.record("tech.invite", "field_tech", id, detail = mapOf("channel" to channel, "invite_id" to inviteId.toString()))
         return TechInviteResponse(
             inviteId.toString(), id.toString(), channel, out.status, out.code.expiresAt,
