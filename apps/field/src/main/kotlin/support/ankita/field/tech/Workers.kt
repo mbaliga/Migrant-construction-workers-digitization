@@ -94,7 +94,7 @@ private fun FindOnServer() {
     var codes by remember { mutableStateOf(mapOf<String, String>()) }
     var error by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
-    fun run(block: suspend () -> Unit) {
+    fun ask(block: suspend () -> Unit) {
         busy = true
         error = null
         scope.launch {
@@ -110,7 +110,7 @@ private fun FindOnServer() {
     Text(stringResource(R.string.f_find_title), style = MaterialTheme.typography.titleMedium)
     InputField(number, { number = it.uppercase().take(40); found = null }, stringResource(R.string.f_find_label))
     BigButton(stringResource(R.string.f_find), enabled = !busy && number.length >= 4, onClick = {
-        run {
+        ask {
             val phone = FormRules.phoneE164(number)
             val page = if (phone != null) app.core.api.findRecords(phone = phone) else app.core.api.findRecords(registrationNo = number.trim())
             found = page.items.map { app.core.api.workerRecord(it.workerId) }
@@ -127,7 +127,7 @@ private fun FindOnServer() {
         val code = codes[w.workerId]
         if (code == null) {
             Text(stringResource(R.string.f_signin_code_note), style = MaterialTheme.typography.bodyMedium)
-            QuietButton(stringResource(R.string.f_signin_code), onClick = { run { codes = codes + (w.workerId to app.core.api.signInCode(w.workerId).code) } })
+            QuietButton(stringResource(R.string.f_signin_code), onClick = { ask { codes = codes + (w.workerId to app.core.api.signInCode(w.workerId).code) } })
         } else {
             Text(code, style = MaterialTheme.typography.headlineMedium)
             Text(stringResource(R.string.f_signin_code_shown), style = MaterialTheme.typography.bodyMedium)
