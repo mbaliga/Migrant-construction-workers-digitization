@@ -187,7 +187,7 @@ private fun PhoneSignIn(onBack: () -> Unit, onSignedIn: () -> Unit) {
     when {
         phone == null -> FScreen(stringResource(R.string.f_phone_go), onBack = onBack, picture = support.ankita.core.R.drawable.pic_smsclear) {
             Text(stringResource(R.string.f_phone_hint), style = MaterialTheme.typography.bodyLarge)
-            InputField(number, { number = it.take(16) }, stringResource(R.string.f_phone_label), keyboard = KeyboardType.Phone)
+            InputField(number, { number = it.take(16) }, stringResource(R.string.f_phone_label), keyboard = KeyboardType.Phone, complete = FormRules.isWholePhone(number))
             BigButton(stringResource(R.string.f_code_send), icon = Icons.Filled.Phone, enabled = !busy && number.isNotBlank(), onClick = {
                 val e164 = FormRules.phoneE164(number)
                 if (e164 == null) error = badNumber else go { app.core.api.requestOtp(e164); sentTo = e164 }
@@ -196,7 +196,7 @@ private fun PhoneSignIn(onBack: () -> Unit, onSignedIn: () -> Unit) {
         }
         t == null -> FScreen(stringResource(R.string.f_code_title), onBack = { sentTo = null; code = ""; error = null }, picture = support.ankita.core.R.drawable.pic_codeclear) {
             Text(stringResource(if (BuildConfig.BETA || BuildConfig.DEBUG) R.string.f_code_beta else R.string.f_code_hint), style = MaterialTheme.typography.bodyLarge)
-            InputField(code, { code = it.filter(Char::isDigit).take(6) }, stringResource(R.string.f_code_label), keyboard = KeyboardType.NumberPassword)
+            InputField(code, { code = it.filter(Char::isDigit).take(6) }, stringResource(R.string.f_code_label), keyboard = KeyboardType.NumberPassword, complete = code.length == 6)
             BigButton(stringResource(R.string.f_continue), icon = Icons.Filled.Check, enabled = !busy && code.length == 6, onClick = { go { ticket = app.core.api.staffVerify(phone, code) } })
             QuietButton(stringResource(R.string.f_code_again), enabled = !busy, onClick = { go { app.core.api.requestOtp(phone); code = "" } })
             error?.let { Text("⚠ $it", color = MaterialTheme.colorScheme.error) }
@@ -205,8 +205,8 @@ private fun PhoneSignIn(onBack: () -> Unit, onSignedIn: () -> Unit) {
             val makes = t.pin == "create"
             FScreen(stringResource(if (makes) R.string.f_pin_make else R.string.f_pin_title), onBack = { ticket = null; sentTo = null; code = ""; pin = ""; again = ""; error = null }, picture = support.ankita.core.R.drawable.pic_secretclear) {
                 Text(stringResource(if (makes) R.string.f_pin_make_hint else R.string.f_pin_hint), style = MaterialTheme.typography.bodyLarge)
-                InputField(pin, { pin = it.filter(Char::isDigit).take(6) }, stringResource(if (makes) R.string.f_pin_new else R.string.f_pin_label), keyboard = KeyboardType.NumberPassword, secret = true)
-                if (makes) InputField(again, { again = it.filter(Char::isDigit).take(6) }, stringResource(R.string.f_pin_again), keyboard = KeyboardType.NumberPassword, secret = true)
+                InputField(pin, { pin = it.filter(Char::isDigit).take(6) }, stringResource(if (makes) R.string.f_pin_new else R.string.f_pin_label), keyboard = KeyboardType.NumberPassword, secret = true, complete = pin.length == 6)
+                if (makes) InputField(again, { again = it.filter(Char::isDigit).take(6) }, stringResource(R.string.f_pin_again), keyboard = KeyboardType.NumberPassword, secret = true, complete = again.length == 6)
                 BigButton(stringResource(R.string.f_pin_go), icon = Icons.Filled.Lock, enabled = !busy && pin.length == 6 && (!makes || again.length == 6), onClick = {
                     if (makes && pin != again) error = pinsDiffer
                     else go {
