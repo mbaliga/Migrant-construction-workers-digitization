@@ -80,7 +80,7 @@ actor SampleServer: Transport {
         case ("POST", "auth/worker/otp/choose"):
             let digits = field(r, "last_digits")
             guard let i = Self.sharedDigits.firstIndex(where: { digits.hasSuffix($0) }) else { return no(401, "wrong_digits") }
-            state = Self.person(6 + i, now(), card: "SAMPLE/HYD/" + Self.sharedDigits[i])
+            state = Self.person([6, 4][i], now(), card: "SAMPLE/HYD/" + Self.sharedDigits[i])
             return ok(tokensNow())
         case ("POST", "auth/worker/code/login"):
             guard plain(field(r, "code")) == plain(Self.staffCode) else { return no(401, "invalid_code") }

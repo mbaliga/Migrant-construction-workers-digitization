@@ -15,7 +15,8 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     }
 
     /// The best voice on this phone for the language, and the words it can read. Nil when there is none (Odia today): no button is shown then.
-    static func voice(for language: Language) -> (AVSpeechSynthesisVoice, Language)? {
+    /// Asking the phone for its voices can take a second, so AppModel does it once for each language and away from the screen.
+    nonisolated static func voice(for language: Language) -> (AVSpeechSynthesisVoice, Language)? {
         let all = AVSpeechSynthesisVoice.speechVoices()
         for way in language.spokenAs {
             let fits = all.filter { $0.language.hasPrefix(way.voice) && ($0.language == way.voice || way.voice.contains("-") || $0.language.dropFirst(way.voice.count).first == "-") }
@@ -26,7 +27,7 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         return nil
     }
 
-    private static func isJoke(_ v: AVSpeechSynthesisVoice) -> Bool {
+    nonisolated private static func isJoke(_ v: AVSpeechSynthesisVoice) -> Bool {
         if #available(iOS 17, *) { return v.voiceTraits.contains(.isNoveltyVoice) }
         return v.identifier.contains("speech.synthesis.voice")
     }

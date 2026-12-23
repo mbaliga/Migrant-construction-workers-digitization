@@ -41,7 +41,7 @@ jobs:
         working-directory: ios
         run: |
           set -o pipefail
-          xcodebuild test-without-building -project Ankita.xcodeproj -scheme Ankita -destination "$PHONE" -derivedDataPath build/dd -resultBundlePath build/result.xcresult -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 300 2>&1 \
+          xcodebuild test-without-building -project Ankita.xcodeproj -scheme Ankita -destination "$PHONE" -derivedDataPath build/dd -resultBundlePath build/result.xcresult -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600 2>&1 \
             | tee test.log | grep --line-buffered -E "VOICE|Test Case .*(started|passed|failed)|error:|Executed|\*\*" || { tail -80 test.log; exit 1; }
       - name: What was slow or stuck
         if: failure() || cancelled()

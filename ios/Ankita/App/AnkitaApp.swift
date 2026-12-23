@@ -15,6 +15,7 @@ struct AnkitaApp: App {
         }
         .onChange(of: phase) { now in
             if now == .background { app.speaker.stop() }
+            if now == .active { app.findVoice() }
         }
     }
 }

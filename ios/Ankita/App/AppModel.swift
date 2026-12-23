@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 /// Where a build points. The values come from Config/Base.xcconfig through Info.plist.
@@ -44,6 +45,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var words: Words
     @Published private(set) var hasLanguage: Bool
     @Published var isChoosingLanguage = false
+    /// The voice that reads the screens, and the words it can read. Nil until it is found, and where this phone has none.
+    @Published private(set) var voice: (AVSpeechSynthesisVoice, Language)?
     @Published private(set) var isSignedIn: Bool
     /// Set when the server ended the sign-in, so the first screen can say why the worker is back there.
     @Published var wasSignedOut = false
@@ -85,6 +88,15 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Also when the app comes back to the front, because a better voice may have been downloaded in Settings.
+    func findVoice() {
+        let language = language
+        Task.detached {
+            let found = Speaker.voice(for: language)
+            await MainActor.run { if self.language == language { self.voice = found } }
+        }
+    }
+
     /// Before anyone has chosen, the first screen's own words follow the phone.
     private static var phoneLanguage: Language {
         for id in Locale.preferredLanguages {
@@ -99,6 +111,8 @@ final class AppModel: ObservableObject {
         words = Words(language)
         hasLanguage = true
         isChoosingLanguage = false
+        voice = nil
+        findVoice()
         Task { await api.use(language) }
     }
 

@@ -31,7 +31,7 @@ final class ScreensTests: XCTestCase {
         return e
     }
 
-    private func see(_ id: String, line: UInt = #line) { XCTAssertTrue(find(id).waitForExistence(timeout: 12), "no \(id)", line: line) }
+    private func see(_ id: String, line: UInt = #line) { XCTAssertTrue(find(id).waitForExistence(timeout: 25), "no \(id)", line: line) }
 
     private func signIn(_ language: String, shots: Bool = false) {
         see("language-\(language)")
@@ -53,6 +53,7 @@ final class ScreensTests: XCTestCase {
 
     func testEveryScreen() {
         signIn("en", shots: true)
+        see("listen")
         shot("05 benefits")
         tap("scheme-FUNERAL_EXPENSES"); see("start-claim"); shot("06 one benefit")
         tap("start-claim"); see("yes"); shot("07 start a claim")

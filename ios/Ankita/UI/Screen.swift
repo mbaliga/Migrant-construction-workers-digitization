@@ -89,7 +89,7 @@ struct ListenButton: View {
     @State private var id = UUID()
 
     var body: some View {
-        if let (voice, spoken) = Speaker.voice(for: app.language) {
+        if let (voice, spoken) = app.voice {
             Inner(speaker: app.speaker, id: id, title: app.words("listen"), stop: app.words("stop")) {
                 app.speaker.toggle(id, read(spoken == app.language ? app.words : Words(spoken)), voice: voice)
             }
