@@ -11,3 +11,4 @@ node_modules/
 .kotlin/
 seed-output/
 loadtest/data/
+/web/dist/

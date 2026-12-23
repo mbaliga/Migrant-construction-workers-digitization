@@ -27,7 +27,9 @@ export function site(lang, t, c, hi) {
   const cheats = sect(`${h2('cheat_h')}<ul class="grid three">${[['secret', 'cheat1'], ['receipt', 'cheat2'], ['cheat', 'cheat3']].map(([p, k]) => `<li>${pic(p)}${say('span', k)}</li>`).join('')}</ul>`, 'cheats');
   const cardSteps = steps([['form', 's1', 's1p'], ['agree', 's2', 's2p'], ['board', 's3', 's3p'], ['card', 's4', 's4p']]);
   const fee = (list) => `<div class="fees">${list.map(([n, k]) => `<p>${say('span', k)}<strong data-say="${n}"><bdi>₹${n}</bdi></strong></p>`).join('')}</div>`;
-  const door = (d, p, h, w) => `<li>${pic(p)}${say('h2', h)}${say('p', w)}${c.doors[d].open && c.doors[d].url ? `<a class="btn" href="${esc(c.doors[d].url)}">${esc(t.m_signin)}</a>` : say('p', 'notopen', 'shut')}</li>`;
+  const opened = (d) => c.doors[d].open && c.doors[d].url;
+  // `w` tells how the app signs in; for field workers that is not how the web does it, so the line goes when the web door opens.
+  const door = (d, p, h, w) => `<li>${pic(p)}${say('h2', h)}${opened(d) && d === 'tech' ? '' : say('p', w)}${opened(d) ? `<a class="btn" href="${esc(c.doors[d].url.replace('{lang}', lang))}">${esc(t.m_signin)}</a>` : say('p', 'notopen', 'shut')}</li>`;
   const points = (keys) => `<ul class="points">${keys.map((k) => say('li', k)).join('')}</ul>`;
   const part = (p, h, body) => `<section class="part"><div class="wrap">${pic(p)}<div>${h2(h)}${body}</div></div></section>`;
 
@@ -94,8 +96,8 @@ ${sect(`<div class="two even"><div>${h2('do_h')}${rows([['form', 'do1'], ['calen
 ${sect(who, 'mist')}
 ${again()}` },
 
-    'sign-in': { title: 'sign_h', about: 'sign_wait', body: `
-${top('secret', 'sign_h', Object.values(c.doors).some((d) => d.open) ? '' : 'sign_wait')}
+    'sign-in': { title: 'sign_h', about: Object.keys(c.doors).some(opened) ? 'home_p' : 'sign_wait', body: `
+${top('secret', 'sign_h', Object.keys(c.doors).some(opened) ? '' : 'sign_wait')}
 ${sect(`<ul class="doors">${door('worker', 'worker', 'd_worker', 'd_worker_p')}${door('tech', 'field', 'd_field', 'd_field_p')}${door('admin', 'desk', 'd_office', 'd_office_p')}</ul>${say('p', 'sign_cheat', 'strong')}`)}
 ${again()}` },
 

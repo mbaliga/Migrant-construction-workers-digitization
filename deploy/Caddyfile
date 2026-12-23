@@ -1,4 +1,4 @@
-# The only public door. Certificates are automatic once the domain points at this server.
+# The only public door. Certificates are automatic once each name points at this server.
 {
 	servers {
 		timeouts {
@@ -8,7 +8,7 @@
 	}
 }
 
-{$API_DOMAIN} {
+(common) {
 	{$TLS_LINE}
 	encode gzip
 	header {
@@ -17,6 +17,19 @@
 		X-Robots-Tag "noindex, nofollow"
 		-Server
 	}
+}
+
+(api) {
+	request_body {
+		max_size 5MB
+	}
+	# Caddy replaces any X-Forwarded-For a client sends with the real address.
+	reverse_proxy api:8080
+}
+
+# The API, for the apps.
+{$API_DOMAIN} {
+	import common
 
 	# Uploads and audio clips use short-lived signed links; the store itself checks each signature.
 	@signed {
@@ -33,15 +46,41 @@
 
 	@api path /v1/* /actuator/health
 	handle @api {
-		request_body {
-			max_size 5MB
-		}
-		# Caddy replaces any X-Forwarded-For a client sends with the real address.
-		reverse_proxy api:8080
+		import api
 	}
 
 	# Everything else stays private: /internal (ml-worker jobs), /docs, /v3/api-docs, the rest of /actuator, the store's root.
 	handle {
 		respond "Not found" 404
+	}
+}
+
+# The sign-in pages (web/), with the API under the same name so that no other website can call it from a browser.
+{$APP_DOMAIN} {
+	import common
+	root * /srv/web
+
+	handle /v1/* {
+		import api
+	}
+	handle {
+		header {
+			Content-Security-Policy "default-src 'none'; connect-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+			Referrer-Policy no-referrer
+			Permissions-Policy "camera=(), microphone=(), geolocation=()"
+			Cross-Origin-Opener-Policy same-origin
+			Cache-Control no-cache
+		}
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		# one page per language holds every screen
+		@screen path_regexp screen ^/([a-z]{2,3})/(worker|field|office)$
+		rewrite @screen /{re.screen.1}/index.html
+		file_server
+	}
+	# a wrong address shows the language list
+	handle_errors {
+		rewrite * /index.html
+		file_server
 	}
 }

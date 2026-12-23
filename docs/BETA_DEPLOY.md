@@ -1,6 +1,7 @@
 # Beta server and beta apps
 
-One small server in India runs everything: `https://api.ankita.support`, **sample data only**. This page covers setting it up, the beta apps,
+One small server in India runs everything, **sample data only**: `https://api.ankita.support` for the apps and `https://app.ankita.support` for
+signing in on the web ([web/README.md](../web/README.md)). This page covers setting it up, the beta apps,
 Google Play internal testing, and what has to be true before a real worker's details go in.
 
 ## 1. Server
@@ -20,7 +21,8 @@ On AWS Lightsail (the account holder does steps 1 to 5):
 4. **Networking** tab: attach a static IP, then add a firewall rule: Custom, TCP, port 443. Port 80 must be open too.
 5. **Connect using SSH** in the browser. `sudo tail -f /var/log/cloud-init-output.log` shows the setup finishing with "ankita beta server ready".
    Then run `sudo ankita secrets` and `sudo ankita testers`, and save both in a password manager. Never paste the first one anywhere else.
-6. In Cloudflare DNS add an **A** record, name `api`, value the static IP, **DNS only** (grey cloud). The certificate then appears by itself.
+6. In Cloudflare DNS add two **A** records, names `api` and `app`, both with the static IP and **DNS only** (grey cloud). The certificates then appear
+   by themselves. Open `https://app.ankita.support` and sign in with a line from `sudo ankita testers`.
 
 Any other provider works the same way: the script only needs a fresh Ubuntu 24.04 machine and root.
 
@@ -36,7 +38,7 @@ Any other provider works the same way: the script only needs a fresh Ubuntu 24.0
 Backups stay on the same server, so also turn on the provider's automatic snapshots. A backup is useless without the two `BOCW_` keys from
 `ankita secrets`.
 
-What is exposed: only Caddy listens on the internet, and it passes on `/v1/*`, `/actuator/health` and signed file links. `/internal/*` (ml-worker
+What is exposed: only Caddy listens on the internet. It serves the sign-in pages, and passes on `/v1/*`, `/actuator/health` and signed file links. `/internal/*` (ml-worker
 jobs), `/docs`, the rest of `/actuator`, Postgres and the file store are not reachable. The `beta` profile refuses to start with any secret published
 in this repository, exactly like `prod`; unlike `prod` it allows the mock SMS sender, one shared tester code and the office password login.
 
@@ -47,9 +49,11 @@ them, no longer works on a clean machine). The beta uses [Versity S3 Gateway](ht
 
 No SMS is sent. `sudo ankita testers` prints the values for this server.
 
-- **Worker app:** a sample phone number, 6000000000 to 6000000019, then the shared 6-digit tester code (or the sample PIN).
-- **Field app, office staff:** the sample office address and its password.
-- **Field app, field techs:** office staff adds the tech, chooses *In person*, and reads out the one-time code. The tech picks *Join* on their phone.
+- **On the web:** `https://app.ankita.support`, with any of the sign-ins below.
+- **Worker:** a sample phone number, 6000000000 to 6000000019, then the shared 6-digit tester code (or the sample PIN).
+- **Office staff:** the sample office address and its password, in the Field app or on the web.
+- **Field techs:** office staff gives a one-time code: *Give a code* on the web, or *In person* when adding someone in the Field app. The tech types it once
+  on their phone or in their browser. Each phone and each browser needs its own code.
 
 Both apps show "Beta: sample data only" above every screen.
 

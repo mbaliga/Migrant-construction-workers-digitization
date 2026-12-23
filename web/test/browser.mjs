@@ -1,0 +1,64 @@
+// Signs in as a worker, office staff and a field tech in a real Chrome, against a running server. Needs Node 22 and Chrome, no packages.
+//   BASE=https://app.ankita.test OTP=… PIN=… STAFF=… PASSWORD=… node web/test/browser.mjs      (CHROME=/path/to/chrome if it is not google-chrome)
+// Fails on any missing page, script error or blocked resource. It gives one field tech a sign-in code, so never run it on a server with real people.
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const { BASE, OTP, PIN, STAFF, PASSWORD, CHROME = 'google-chrome' } = process.env;
+const home = mkdtempSync(join(tmpdir(), 'ankita-chrome-'));
+const chrome = spawn(CHROME, ['--headless=new', '--no-sandbox', '--disable-gpu', '--ignore-certificate-errors', '--remote-debugging-port=0', `--user-data-dir=${home}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+const endpoint = await new Promise((ok, no) => { let s = ''; chrome.stderr.on('data', (d) => { s += d; const m = s.match(/ws:\/\/\S+/); if (m) ok(m[0]); }); chrome.on('exit', () => no(new Error(`Chrome did not start\n${s}`))); });
+
+const ws = new WebSocket(endpoint); await new Promise((ok) => { ws.onopen = ok; });
+let n = 0; const waiting = new Map(), bad = [];
+ws.onmessage = ({ data }) => {
+  const m = JSON.parse(data);
+  if (m.id) { const [ok, no] = waiting.get(m.id); waiting.delete(m.id); m.error ? no(new Error(m.error.message)) : ok(m.result); return; }
+  if (m.method === 'Runtime.exceptionThrown') bad.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
+  if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !/status of 40[01]/.test(m.params.entry.text)) bad.push(m.params.entry.text);
+};
+const send = (method, params = {}, sessionId) => new Promise((ok, no) => { waiting.set(++n, [ok, no]); ws.send(JSON.stringify({ id: n, method, params, sessionId })); });
+
+async function tab(width = 390) {
+  const { targetId } = await send('Target.createTarget', { url: 'about:blank' }), { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+  const s = (m, p) => send(m, p, sessionId); await s('Page.enable'); await s('Runtime.enable'); await s('Log.enable'); await s('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: width < 700 });
+  const js = async (e) => { const r = await s('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || e); return r.result.value; };
+  const see = async (css, what = css) => { for (let i = 0; i < 100; i++) { if (await js(`document.readyState === 'complete' && !!document.querySelector(${JSON.stringify(css)})`)) return; await new Promise((r) => setTimeout(r, 150)); } throw new Error(`never saw ${what}. The page says: ${(await js('document.querySelector("main")?.innerText || document.body.innerText')).slice(0, 400)}`); };
+  return {
+    js, see,
+    go: async (path) => { await s('Page.navigate', { url: BASE + path }); await see('main *'); },
+    text: (css) => js(`[...document.querySelectorAll(${JSON.stringify(css)})].map((e) => (e.innerText ?? e.textContent).trim().replace(/\\s+/g, ' ')).join(' | ')`),
+    fill: (css, v) => js(`(() => { document.querySelector(${JSON.stringify(css)}).value = ${JSON.stringify(v)}; })()`),
+    click: async (css) => { await see(css); await js(`document.querySelector(${JSON.stringify(css)}).click()`); },
+    fits: async (name) => { const w = await js('document.documentElement.scrollWidth'); if (w > width) throw new Error(`${name} is ${w} px wide on a ${width} px screen`); },
+  };
+}
+const ok = (s) => console.log(`ok   ${s}`);
+
+try {
+  let t = await tab();
+  await t.go('/te/worker'); await t.fill('[name=phone]', '6000000001'); await t.click('#ask .btn'); await t.see('[name=code]');
+  await t.fill('[name=code]', '000000'); await t.click('#code .btn'); await t.see('.wrong:not(:empty)', 'a refusal of a wrong code'); ok('a wrong code is refused');
+  await t.fill('[name=code]', OTP); await t.click('#code .btn'); await t.see('.card-state'); await t.fits('the worker page');
+  ok(`worker, with a code: ${await t.text('.card-state h1, .card-state .lede')}`); ok(`benefits: ${await t.text('.group-h, .group .rows h3')}`);
+  await t.js('(() => { const s = JSON.parse(sessionStorage.ankita); s.until = 0; sessionStorage.ankita = JSON.stringify(s); })()'); await t.go('/hi/worker'); await t.see('.card-state'); ok('an old session is renewed once, in another language');
+  await t.click('[data-act=out]'); await t.see('#ask'); if (await t.js('sessionStorage.length')) throw new Error('something of the session is left after signing out'); ok('signed out');
+  await t.click('[data-act=pin]'); await t.fill('[name=phone]', '6000000002'); await t.fill('[name=pin]', PIN); await t.click('#pin .btn'); await t.see('.card-state'); ok('worker, with a PIN');
+
+  t = await tab(1280);
+  await t.go('/en/office'); await t.fill('[name=user]', STAFF); await t.fill('[name=pass]', 'wrong'); await t.click('#office .btn'); await t.see('.wrong:not(:empty)'); ok('a wrong password is refused');
+  await t.fill('[name=pass]', PASSWORD); await t.click('#office .btn'); await t.see('.metrics svg'); await t.see('#states rect');
+  ok(`office: ${await t.text('#span')}`); console.log(`     ${await t.text('.metrics > div > h3, .metrics .big, .metrics .change')}`); console.log(`     funnel ${await t.text('#funnel .strong')}\n     home states ${await t.text('#states svg text')}\n     renewals ${await t.text('#renew .strong')}`);
+  for (let i = 0; i < 5; i++) { const was = await t.text('#span'); await t.click(`[data-quick="${i}"]`); await t.js(`new Promise((r) => { const f = () => document.querySelector('.metrics.old') ? setTimeout(f, 50) : r(); setTimeout(f, 50); })`); const now = await t.text('#span'); if (now === was || await t.text('.metrics .wrong')) throw new Error(`period ${i} did not load: ${now}`); } ok('every period loads');
+  const who = await t.js('document.querySelector("[data-code]").dataset.who'); await t.click('[data-code]'); await t.see('.once bdi'); const code = await t.text('.once bdi'); ok('office gives a field tech a one-time code');
+
+  t = await tab();
+  await t.go('/ur/field'); await t.see('[name=once]'); await t.fill('[name=code]', who); await t.fill('[name=once]', 'WRONG-CODE2'); await t.click('#join .btn'); await t.see('.wrong:not(:empty)'); ok('a wrong one-time code is refused');
+  await t.fill('[name=once]', code); await t.click('#join .btn'); await t.see('.numbers'); await t.fits('the field page'); ok(`field tech, first time in this browser: ${await t.text('.numbers strong')}`);
+  await t.click('[data-act=out]'); await t.click('#known .btn'); await t.see('.numbers'); ok('field tech, again with the key this browser keeps');
+  if (bad.length) throw new Error(`the browser reported:\n${[...new Set(bad)].join('\n')}`);
+  console.log('WEB SIGN-IN OK');
+} catch (e) { console.log(`FAIL: ${e.message}${bad.length ? `\n${[...new Set(bad)].join('\n')}` : ''}`); process.exitCode = 1; }
+ws.close(); chrome.removeAllListeners('exit'); await new Promise((r) => { chrome.on('exit', r); chrome.kill(); }); rmSync(home, { recursive: true, force: true, maxRetries: 5 });

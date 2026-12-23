@@ -8,6 +8,7 @@ ENV_FILE="${ANKITA_STATE:?}/beta.env"
 get() { sed -n "s/^$1=//p" "$ENV_FILE"; }
 dc() { docker compose --env-file "$ENV_FILE" -f deploy/compose.yml "$@"; }
 URL="https://$(get API_DOMAIN)"
+APP="https://$(get APP_DOMAIN)"
 T="$(mktemp -d)"
 dc cp caddy:/data/caddy/pki/authorities/local/root.crt "$T/ca.crt"
 export CURL_CA_BUNDLE="$T/ca.crt"
@@ -32,6 +33,16 @@ published="$(docker ps --format '{{.Names}} {{.Ports}}' | grep -E '0\.0\.0\.0|\[
 if dc exec -T ml-worker python -c "import urllib.request as u; u.urlopen('https://example.com', timeout=5)" 2>/dev/null; then echo "FAIL: ml-worker reaches the internet"; exit 1; fi
 echo "ok   ml-worker cannot reach the internet"
 
+echo "== the web pages"
+for p in / /te/ /ur/worker /en/office /favicon.svg; do expect 200 "GET $p on the web" "$APP$p"; done
+for p in /internal/v1/jobs/claim /docs /v3/api-docs /actuator/env /actuator/health /bocw-capture/x /xx/worker /.env; do expect 404 "GET $p on the web" "$APP$p"; done
+curl -sI "$APP/te/worker" | tr -d '\r' > "$T/head"
+grep -qi "^content-security-policy: default-src 'none'; connect-src 'self'; script-src 'self'" "$T/head" || { echo "FAIL: no content security policy"; cat "$T/head"; exit 1; }
+grep -qi '^cache-control: no-cache' "$T/head" || { echo "FAIL: pages may be cached"; exit 1; }
+curl -sI "$APP$(curl -s "$APP/te/" | grep -o '/assets/app-[a-z0-9]*\.js')" | grep -qi 'immutable' || { echo "FAIL: assets are not cached"; exit 1; }
+curl -sI -H 'Origin: https://elsewhere.example' "$APP/v1/auth/me" | grep -qi '^access-control-allow' && { echo "FAIL: another website may call the API"; exit 1; }
+echo "ok   headers"
+
 echo "== sign-ins"
 expect 200 "health" "$URL/actuator/health"
 expect 401 "published dev admin password" -X POST "$URL/v1/auth/admin/login" "${json[@]}" -d '{"username":"super@demo.bocw.example","password":"dev-super-1234"}'
@@ -47,6 +58,9 @@ expect 200 "worker sees their schemes" "$URL/v1/me/schemes" -H "authorization: B
 expect 403 "worker is kept out of admin" "$URL/v1/admin/techs" -H "authorization: Bearer $WORKER"
 if dc logs 2>&1 | grep -qF -e "$(get BETA_TESTER_OTP)" -e "$(get BETA_ADMIN_HYD_PASSWORD)" -e "$(get BOCW_MASTER_KEY)"; then echo "FAIL: a secret is in the logs"; exit 1; fi
 echo "ok   no sign-in secret in the logs"
+
+echo "== in a real browser"
+BASE="$APP" OTP="$(get BETA_TESTER_OTP)" PIN="$(get SEED_DEMO_PIN)" STAFF=state@demo.bocw.example PASSWORD="$(get BETA_ADMIN_STATE_PASSWORD)" node web/test/browser.mjs
 
 echo "== full field flow: signed shift, scan upload, form reading (mock)"
 API_URL="$URL" ML_WORKER_URL=http://127.0.0.1:9 CREDS="${SEED_OUT_DIR:?}/demo-credentials.json" scripts/smoke.sh

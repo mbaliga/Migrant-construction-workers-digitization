@@ -11,8 +11,8 @@
   "grievance": { "name": null, "phone": null, "email": null },
   "privacy": { "approved": false, "updated": "22 December 2026" },
   "doors": {
-    "worker": { "open": false, "url": null },
-    "tech": { "open": false, "url": null },
-    "admin": { "open": false, "url": null }
+    "worker": { "open": false, "url": "https://app.ankita.support/{lang}/worker" },
+    "tech": { "open": false, "url": "https://app.ankita.support/{lang}/field" },
+    "admin": { "open": false, "url": "https://app.ankita.support/{lang}/office" }
   }
 }

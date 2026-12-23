@@ -4,6 +4,7 @@
     python3 site/tools/fonts.py <folder holding the unpacked @fontsource-variable packages>
 
 Writes src/assets/fonts/*.woff2 and covered.json, which the build uses to refuse a letter that has no font.
+Add the word `web` at the end to cut the fonts of the sign-in pages instead (web/src/text and web/src/fonts).
 """
 import glob, hashlib, io, json, os, re, sys
 import uharfbuzz as hb
@@ -13,6 +14,11 @@ from fontTools.varLib import instancer
 
 here = os.path.dirname(os.path.abspath(__file__)); src = os.path.join(here, '../src'); out = os.path.join(src, 'assets/fonts')
 text = {f[:-5]: json.load(open(os.path.join(src, 'text', f), encoding='utf-8')) for f in os.listdir(os.path.join(src, 'text')) if f.endswith('.json')}
+web = sys.argv[2:] == ['web']
+if web:  # its own words, and the lines it borrows from the site
+    top = os.path.join(here, '../../web/src'); out = os.path.join(top, 'fonts'); lent = json.load(open(os.path.join(top, 'site-lines.json')))
+    own = lambda l: os.path.join(top, 'text', l + '.json')
+    text = {l: {**{k: v[k] for k in lent}, **json.load(open(own(l), encoding='utf-8'))} for l, v in text.items()}
 names = json.load(open(os.path.join(src, 'languages.json'), encoding='utf-8'))
 SCRIPT = {  # file name: (package file, languages, weight range, first and last letter of the script)
     'latin': ('anek-latin-latin-wght-normal', list(text), (400, 700), (0x20, 0x2ff)),
@@ -57,8 +63,10 @@ for name, (pf, langs, weight, (a, z)) in SCRIPT.items():
         run = re.compile('[%s-%s\u0964\u0965\u200c\u200d]+' % (chr(a), chr(z)))
         words = {w for l in langs for v in [*text[l].values(), names[l]['name'], names[l]['brand']] for w in run.findall(v)}
         covered[name], size = cut(pf, sorted(words), weight, path)
+        if web: print(name, size, 'bytes'); continue
         _, small = cut(pf, sorted({names[l]['name'] for l in langs}), 500 if name == 'arab' else 600, os.path.join(out, f'name-{name}.woff2')); print('  its own name', small, 'bytes')
     print(name, len(covered[name]), 'letters', size, 'bytes')
 cut('anek-latin-latin-ext-wght-normal', ['₹'], (400, 700), os.path.join(out, 'rupee.woff2'), True)
-covered['texts'] = {l: hashlib.sha256(open(os.path.join(src, 'text', l + '.json'), 'rb').read()).hexdigest() for l in text}
+files = lambda l: [os.path.join(src, 'text', l + '.json')] + ([own(l)] if web else [])
+covered['texts'] = {l: hashlib.sha256(b''.join(open(f, 'rb').read() for f in files(l))).hexdigest() for l in text}
 json.dump(covered, open(os.path.join(out, 'covered.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=0)

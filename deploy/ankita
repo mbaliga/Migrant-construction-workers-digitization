@@ -37,6 +37,8 @@ pin() { # 4 digits that pass the apps' own "too simple" rule
   done
 }
 
+app_domain() { local d; d="$(get APP_DOMAIN)"; printf '%s' "${d:-app.ankita.support}"; }
+
 make_env() {
   [ -f "$ENV_FILE" ] && return
   # the volumes hold data encrypted with the old keys: new keys over old data can never work
@@ -48,6 +50,7 @@ make_env() {
   tmp="$(mktemp "$STATE/.env.XXXXXX")"
   {
     echo "API_DOMAIN=${API_DOMAIN:-api.ankita.support}"
+    echo "APP_DOMAIN=${APP_DOMAIN:-app.ankita.support}"
     echo "TLS_LINE=${TLS_LINE:-}"
     echo "DB_OWNER_PASSWORD=$(openssl rand -hex 24)"
     echo "DB_APP_PASSWORD=$(openssl rand -hex 24)"
@@ -68,7 +71,7 @@ make_env() {
 
 images() {
   say "Building the server on this machine. Slow the first time and when the code changed, quick otherwise."
-  dc build api ml-worker
+  dc build api ml-worker caddy
 }
 
 seeded() {
@@ -104,18 +107,19 @@ case "$cmd" in
     if seeded; then say "Sample data is already loaded."; else say "Loading sample data."; seed; fi
     dc up -d --remove-orphans
     wait_api
-    say "Running. Public address: https://$(get API_DOMAIN)"
-    say "The certificate appears by itself within a few minutes of that name pointing at this server."
+    say "Running. Apps use https://$(get API_DOMAIN), people sign in on the web at https://$(app_domain)"
+    say "Each certificate appears by itself within a few minutes of its name pointing at this server."
     ;;
   testers)
     cat <<T
-Beta sign-ins for https://$(get API_DOMAIN) (sample people only, never real details)
+Beta sign-ins (sample people only, never real details). On the web: https://$(app_domain)
 
-Worker app   phone 6000000000 to 6000000019
+Worker       phone 6000000000 to 6000000019
              code  $(get BETA_TESTER_OTP)   (type it when the app asks for the SMS code; no SMS is sent)
              PIN   $(get SEED_DEMO_PIN)     (for signing in with a PIN)
-Field app    office staff: hyd@demo.bocw.example / $(get BETA_ADMIN_HYD_PASSWORD)
-             field techs:  staff creates the tech and picks "In person"; the app shows a one-time code for the tech's phone
+Office       one district: hyd@demo.bocw.example    $(get BETA_ADMIN_HYD_PASSWORD)
+             whole state:  state@demo.bocw.example  $(get BETA_ADMIN_STATE_PASSWORD)
+Field tech   office staff gives a one-time code: "Give a code" on the web, or add the tech and pick "In person" in the Field app
 T
     ;;
   secrets)

@@ -4,11 +4,13 @@ name: ankita
 
 services:
   caddy:
-    image: caddy:2-alpine
+    image: ankita-web:local
+    build: { context: .., dockerfile: deploy/web.Dockerfile }
     restart: unless-stopped
     ports: ["80:80", "443:443", "443:443/udp"]
     environment:
       API_DOMAIN: ${API_DOMAIN:?run ./ankita up}
+      APP_DOMAIN: ${APP_DOMAIN:-app.ankita.support}
       TLS_LINE: ${TLS_LINE:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
