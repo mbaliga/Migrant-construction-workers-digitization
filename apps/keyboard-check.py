@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+"""On a small phone with large text, does the keyboard ever hide the button that comes next? Opens every sign-in screen of both apps on the
+running emulator, in every language the app has, puts the keyboard up and looks where the button is:
+
+  - with the keyboard up, the button is above it, or one can scroll to it;
+  - when a phone number, code or PIN is complete, the keyboard goes away and the button is in sight, without scrolling.
+
+The answers come from a small stand-in for the server in this file, so no server is needed and nothing real is typed in.
+Usage: keyboard-check.py DIR_WITH_DEBUG_APKS WIDTHxHEIGHT DENSITY FONT_SCALE
+"""
+import json, os, re, subprocess, sys, threading, time
+import xml.etree.ElementTree as ET
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+ADB = os.environ['ANDROID_HOME'] + '/platform-tools/adb'
+HERE = os.path.dirname(os.path.abspath(__file__))
+APKS, SIZE, DENSITY, FONT = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+WIDTH, HEIGHT = map(int, SIZE.split('x'))
+MANY, WHOLE, STAFF_NEW, STAFF_KNOWN, PHONE = '111111', '123456', '9876543211', '9876543212', '9876543210'
+bad = []
+
+
+class StandIn(BaseHTTPRequestHandler):
+    def answer(self, status, body):
+        raw = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header('content-type', 'application/json' if status < 400 else 'application/problem+json')
+        self.send_header('content-length', str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_POST(self):
+        sent = json.loads(self.rfile.read(int(self.headers.get('content-length') or 0)) or '{}')
+        tokens = {'access_token': 'made-up', 'refresh_token': 'made-up', 'expires_in': 900, 'token_type': 'Bearer', 'role': 'worker'}
+        path = self.path.removeprefix('/v1/auth/')
+        if path == 'worker/otp/request':
+            self.answer(202, {'status': 'sent', 'expires_in_seconds': 300})
+        elif path == 'worker/otp/verify' and sent.get('code') == MANY:
+            self.answer(409, {'status': 409, 'title': 'which', 'code': 'worker_choice_needed', 'choice_ticket': 'made-up'})
+        elif path in ('worker/otp/verify', 'worker/otp/choose', 'worker/pin/login', 'worker/code/login'):
+            self.answer(200, tokens)
+        elif path == 'staff/verify':
+            self.answer(200, {'ticket': 'made-up', 'expires_in': 300, 'pin': 'create' if sent['phone'].endswith(STAFF_NEW) else 'enter', 'needs_key': False})
+        else:
+            self.answer(404, {'status': 404, 'title': 'no', 'code': 'not_found'})
+
+    def do_GET(self):
+        if self.path == '/v1/auth/me':
+            self.answer(200, {'sub': '00000000-0000-4000-8000-000000000001', 'role': 'worker', 'region_ids': [], 'perms': []})
+        else:
+            self.answer(404, {'status': 404, 'title': 'no', 'code': 'not_found'})
+
+    def log_message(self, *a):
+        pass
+
+
+def adb(*a):
+    return subprocess.run([ADB, *a], capture_output=True, timeout=60).stdout
+
+
+def shell(*a):
+    return adb('shell', *a).decode(errors='replace')
+
+
+def texts(app, lang):
+    """The app's own words, read from its files, so that this check follows them when they change."""
+    out = {}
+    for folder in ('values', f'values-{lang}'):
+        path = f'{HERE}/{app}/src/main/res/{folder}/strings.xml'
+        if os.path.exists(path):
+            for s in ET.parse(path).getroot().iter('string'):
+                out[s.get('name')] = ''.join(s.itertext()).replace("\\'", "'").replace('\\"', '"').strip('"')
+    return out
+
+
+def tree():
+    for _ in range(8):
+        shell('uiautomator', 'dump', '/sdcard/ui.xml')
+        raw = adb('exec-out', 'cat', '/sdcard/ui.xml')
+        shell('rm', '-f', '/sdcard/ui.xml')
+        try:
+            return ET.fromstring(raw)
+        except ET.ParseError:
+            time.sleep(1)
+    raise SystemExit('FAIL: the screen could not be read')
+
+
+def box(n):
+    return tuple(map(int, re.findall(r'-?\d+', n.get('bounds'))))
+
+
+def find(text, root=None):
+    """The thing that can be pressed (or the words themselves) with exactly these words on it."""
+    root = tree() if root is None else root
+    parent = {c: p for p in root.iter() for c in p}
+    for n in root.iter('node'):
+        if text in (n.get('text'), n.get('content-desc')):
+            m = n
+            while m is not None and m.get('clickable') != 'true':
+                m = parent.get(m)
+            return n if m is None else m
+
+
+def boxes(root=None):
+    return [n for n in (tree() if root is None else root).iter('node') if n.get('class') == 'android.widget.EditText']
+
+
+def keyboard():
+    """The y where the keyboard begins, or None when it is away."""
+    if 'mInputShown=true' not in shell('dumpsys input_method | grep mInputShown'):
+        return None
+    said = shell('dumpsys', 'window', 'InputMethod')
+    tops = [int(y) for y in re.findall(r'mGivenContentInsets=\[\d+,(\d+)\]', said)]
+    return max(tops) if tops and 0 < max(tops) < HEIGHT else None
+
+
+def wait_keyboard(up, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        top = keyboard()
+        if (top is not None) == up:
+            time.sleep(.6)       # until it has stopped moving
+            return keyboard() if up else None
+        time.sleep(.3)
+    return keyboard()
+
+
+def press(n):
+    x1, y1, x2, y2 = box(n)
+    shell('input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2))
+
+
+def swipe(bottom, up=True):
+    """One finger's move in the part of the screen that the keyboard leaves free."""
+    low, high = bottom - 12 * DENSITY // 160, bottom - 12 * DENSITY // 160 - max(60 * DENSITY // 160, bottom // 4)
+    a, b = (low, high) if up else (high, low)
+    shell('input', 'swipe', str(WIDTH - 8 * DENSITY // 160), str(a), str(WIDTH - 8 * DENSITY // 160), str(b), '300')
+    time.sleep(.6)
+
+
+def tap(text):
+    for i in range(12):
+        n = find(text)
+        if n is not None and whole(n, HEIGHT):
+            press(n)
+            time.sleep(1)
+            return
+        swipe(HEIGHT * 9 // 10, up=i < 6)
+    shot('failed')
+    raise SystemExit(f'FAIL: never saw "{text}" to press; on screen: {[w for x in tree().iter("node") if (w := x.get("text"))]}')
+
+
+def whole(n, limit):
+    """All of the button is in sight: nothing of it cut off, and nothing of it below LIMIT."""
+    x1, y1, x2, y2 = box(n)
+    return y2 <= limit and y2 - y1 >= 40 * DENSITY // 160
+
+
+def reach(text, limit):
+    """'at once', 'after scrolling' or None."""
+    for i in range(7):
+        n = find(text)
+        if n is not None and whole(n, limit):
+            return 'at once' if i == 0 else 'after scrolling'
+        if i < 6:
+            swipe(limit)
+    return None
+
+
+def shot(name):
+    os.makedirs('shots', exist_ok=True)
+    open(f'shots/{name}.png', 'wb').write(adb('exec-out', 'screencap', '-p'))
+
+
+def look(where, button, *entries):
+    """Fills the boxes ENTRIES = (number of the box, what to type, does the keyboard have to go away by itself) and follows BUTTON."""
+    name = re.sub(r'\W+', '-', where)
+    said, wrong = [], []
+    for i, (which, value, closes) in enumerate(entries):
+        for k in range(8):
+            there = boxes()
+            if len(there) > which and whole(there[which], HEIGHT):
+                break
+            swipe(HEIGHT * 9 // 10, up=k < 5)
+        else:
+            raise SystemExit(f'FAIL: {where}: no box number {which + 1}')
+        press(there[which])
+        top = wait_keyboard(True, 8)
+        if top is None:
+            shot(name)
+            raise SystemExit(f'FAIL: {where}: the keyboard does not come up: {shell("dumpsys input_method | grep mInputShown")} {shell("dumpsys window InputMethod | grep -i inset")}')
+        last = i == len(entries) - 1
+        if last:
+            shot(name + '-keyboard')
+            up = reach(button, top)
+            said.append(f'keyboard from {100 * top // HEIGHT}% down, button {up or "HIDDEN"}')
+            if up is None:
+                wrong.append('the keyboard hides the button and one cannot scroll to it')
+        shell('input', 'text', value)
+        if closes:
+            if wait_keyboard(False, 4) is not None:
+                wrong.append(f'the keyboard stays up when box {which + 1} is complete')
+                said.append(f'stays up after box {which + 1}')
+                if last:
+                    shell('input', 'keyevent', '111')
+                    wait_keyboard(False, 4)
+        elif last:
+            shell('input', 'keyevent', '111')
+            wait_keyboard(False, 4)
+    after = reach(button, HEIGHT)
+    shot(name + '-done')
+    said.append(f'keyboard away: button {after or "NOT FOUND"}')
+    if after != 'at once' and all(c for _, _, c in entries):
+        wrong.append('with everything filled in, one has to scroll to the button')
+    print(f'{"BAD " if wrong else "ok  "} {where}: ' + '; '.join(said), flush=True)
+    bad.extend(f'{where}: {w}' for w in wrong)
+
+
+def fresh(app):
+    package = f'support.ankita.{app}.debug'
+    shell('input', 'keyevent', 'KEYCODE_HOME')
+    time.sleep(1)
+    shell('pm', 'clear', package)
+    time.sleep(2)
+    shell('am', 'start', '-W', '-n', f'{package}/support.ankita.{app}.MainActivity')
+    time.sleep(3)
+
+
+def worker(lang, own_name):
+    t = texts('worker', lang)
+    def begin():
+        fresh('worker')
+        tap(own_name)
+        time.sleep(2)
+    begin()
+    look(f'worker {lang} phone', t['w_send_code'], (0, PHONE, True))
+    tap(t['w_send_code'])
+    look(f'worker {lang} code', t['w_verify'], (0, WHOLE, True))
+    tap(t['w_verify'])
+    look(f'worker {lang} make a PIN', t['w_save'], (0, '4071', True), (1, '4071', True))
+    begin()
+    tap(t['w_use_pin'])
+    look(f'worker {lang} sign in with PIN', t['w_sign_in'], (0, PHONE, True), (1, '4071', True))
+    tap(t['w_forgot_pin'])
+    look(f'worker {lang} forgot PIN', t['w_send_code'], (0, PHONE, True))
+    tap(t['w_send_code'])
+    look(f'worker {lang} new PIN', t['w_save'], (1, WHOLE, True), (2, '4071', True))
+    begin()
+    tap(t['w_staff_use'])
+    look(f'worker {lang} code from staff', t['w_verify'], (0, 'ABCDE12345', False))
+    begin()
+    look(f'worker {lang} shared phone', t['w_send_code'], (0, PHONE, True))
+    tap(t['w_send_code'])
+    look(f'worker {lang} shared phone, code', t['w_verify'], (0, MANY, True))
+    tap(t['w_verify'])
+    look(f'worker {lang} which card is yours', t['w_verify'], (0, '1202', False))
+
+
+def field():
+    """English only: the staff app has no other words yet."""
+    t = texts('field', 'en')
+    for number in (STAFF_NEW, STAFF_KNOWN):
+        fresh('field')
+        tap(t['f_phone_go'])
+        look('field phone', t['f_code_send'], (0, number, True))
+        tap(t['f_code_send'])
+        look('field code', t['f_continue'], (0, WHOLE, True))
+        tap(t['f_continue'])
+        if number == STAFF_NEW:
+            look('field make a PIN', t['f_pin_go'], (0, '407193', True), (1, '407193', True))
+        else:
+            look('field PIN', t['f_pin_go'], (0, '407193', True))
+    fresh('field')
+    tap(t['f_join'])
+    look('field join with a code', t['f_join_go'], (0, 'T-1', False), (1, 'ABCDE12345', False))
+
+
+def main():
+    server = ThreadingHTTPServer(('127.0.0.1', 8080), StandIn)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    shell('wm', 'size', SIZE)
+    shell('wm', 'density', str(DENSITY))
+    shell('settings', 'put', 'system', 'font_scale', FONT)
+    shell('settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1')
+    for scale in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'):
+        shell('settings', 'put', 'global', scale, '0')
+    time.sleep(3)
+    print(f'{WIDTH * 160 // DENSITY} x {HEIGHT * 160 // DENSITY} dp, text at {FONT}, Android {shell("getprop ro.build.version.release").strip()}')
+    adb('logcat', '-c')
+    for app in ('worker', 'field'):
+        print(adb('install', '-r', f'{APKS}/{app}-debug.apk').decode().strip())
+    field()
+    for lang, name in (('en', 'English'), ('te', 'తెలుగు'), ('hi', 'हिंदी')):
+        worker(lang, name)
+    crash = adb('logcat', '-d', '-b', 'crash').decode(errors='replace')
+    if 'support.ankita' in crash:
+        raise SystemExit(crash[:3000] + '\nFAIL: an app crashed')
+    if bad:
+        raise SystemExit('FAIL:\n  ' + '\n  '.join(bad))
+    print('KEYBOARD OK')
+
+
+main()
