@@ -14,6 +14,8 @@ Sample numbers are 6000000000 to 6000000019, the code is 123456 and the PIN is 2
 Numbers that end in 3 or 7 have a new card that the board has not approved. The rest have a card in order. Any other number is refused.
 The number 6000009001 is a made-up phone that a whole family uses: after the code, the card ends in 1201 or 1202. For a worker without a phone, press
 "I have a code from Ankita's staff", type K7M2Q-9XH4P, and after that sign in with card number SAMPLE/HYD/0000 and the PIN.
+For 6000000002 our staff have already asked to delete the record, so the app asks that worker first of all. Everybody else finds it under My card, My
+permissions. Nothing is deleted in a trial. 6000009100 is a number of staff: it has no worker's card.
 
 ## TestFlight, in order
 

@@ -13,6 +13,7 @@ struct HomeScreen: View {
         Screen(title: { $0("ben_h") }, picture: "benefits", ground: .marigold, read: read) {
             Loaded(load: load, retry: { load = .waiting; tries += 1 }) { schemes in
                 SavedNotice(isSaved: schemes.isSaved)
+                if app.erasure?.isWaitingForWorker == true { ErasureRow() }
                 if mustRenew {
                     Row(picture: "renew", title: app.words("renew_h"), ground: .brick) { app.open(.renewal) } detail: {
                         if let day = chips.first?.validUntil { Text(app.words("renew_by", app.words.day(day))).style(.body).foregroundStyle(.white) }
@@ -30,6 +31,7 @@ struct HomeScreen: View {
             }
             BigButton(title: app.words("ask"), symbol: "questionmark.bubble.fill") { app.open(.ask) }.accessibilityIdentifier("ask")
         }
+        .task(id: tries) { await app.checkErasure() }
         .task(id: "\(tries)\(app.language)") {
             do { load = .ready(try await app.api.schemes()) } catch is CancellationError {} catch { load = .failed(error) }
         }
@@ -37,8 +39,9 @@ struct HomeScreen: View {
 
     private func read(_ w: Words) -> [String] {
         guard load.value != nil else { return [] }
-        if chips.isEmpty { return [w("home_none")] }
-        return chips.map { SchemeLook.name($0.schemeCode, w, server: $0.name) + ". " + SchemeState($0).text($0, w) }
+        let asked = app.erasure?.isWaitingForWorker == true ? [w("x_asked")] : []
+        if chips.isEmpty { return asked + [w("home_none")] }
+        return asked + chips.map { SchemeLook.name($0.schemeCode, w, server: $0.name) + ". " + SchemeState($0).text($0, w) }
     }
 }
 

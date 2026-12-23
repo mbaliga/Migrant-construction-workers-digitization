@@ -63,6 +63,7 @@ struct Main: View {
                     case .family: FamilyScreen()
                     case .details: DetailsScreen()
                     case .permissions: PermissionsScreen()
+                    case .erasure: ErasureScreen()
                     case .ask: AskScreen()
                     }
                 }

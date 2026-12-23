@@ -136,6 +136,31 @@ final class ScreensTests: XCTestCase {
         see("scheme-FUNERAL_EXPENSES")
     }
 
+    /// Asks twice, and keeping the record is there every time.
+    func testDeleteMyRecord() {
+        signIn("en")
+        tap("tab-card"); tap("permissions"); tap("erasure"); see("keep"); shot("30 delete everything")
+        tap("delete"); see("no"); shot("31 really delete"); tap("no")
+        see("notice"); shot("32 kept")
+        tap("delete"); tap("yes")
+        XCTAssertTrue(find("delete").waitForNonExistence(timeout: 60)) // said once, it cannot be said again, only taken back
+        see("keep"); shot("33 waiting for staff")
+        tap("keep"); see("delete")
+    }
+
+    /// Our staff asked, and the worker sees it first of all. In Tamil, whose words are the longest.
+    func testStaffAskedToDelete() {
+        tap("language-ta")
+        tap("phone").typeText("6000000002")
+        tap("send"); see("code"); tap("code").typeText("123456")
+        tap("next"); see("pin"); tap("later")
+        see("erasure-asked"); shot("34 staff asked ta")
+        tap("erasure-asked"); see("keep"); shot("35 staff asked, more ta")
+        tap("delete"); see("no"); shot("36 really delete ta"); tap("no")
+        see("delete"); tap("back"); see("scheme-FUNERAL_EXPENSES")
+        XCTAssertTrue(find("erasure-asked").waitForNonExistence(timeout: 60))
+    }
+
     private func walk(_ l: String) {
         signIn(l)
         shot("\(l) 1 benefits")

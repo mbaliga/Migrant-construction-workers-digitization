@@ -13,6 +13,7 @@ struct CardScreen: View {
             Screen(title: { $0("tab_card") }, picture: "register", read: lines) {
                 Loaded(load: load, retry: { load = .waiting; tries += 1 }) { found in
                     SavedNotice(isSaved: found.worker.isSaved)
+                    if app.erasure?.open == true { ErasureRow() }
                     face(facts(found.worker.value, found.card, found.record, app.words))
                     if let record = found.record, !record.camps.isEmpty { camps(record.camps) }
                 }
@@ -31,6 +32,7 @@ struct CardScreen: View {
                     onYes: { work.run { await app.signOut() } }, onNo: { isLeaving = false })
             }
         }
+        .task(id: tries) { await app.checkErasure() }
         .task(id: tries) {
             do {
                 let worker = try await app.api.worker()
@@ -93,7 +95,8 @@ struct CardScreen: View {
 
     private func lines(_ w: Words) -> [String] {
         guard let found = load.value else { return [] }
-        return facts(found.worker.value, found.card, found.record, w).filter { !$0.contains("XXXX") } // never say an Aadhaar number aloud, not even the end of it
+        let asked = app.erasure.flatMap { $0.open ? [w($0.line)] : nil } ?? []
+        return asked + facts(found.worker.value, found.card, found.record, w).filter { !$0.contains("XXXX") } // never say an Aadhaar number aloud, not even the end of it
     }
 }
 
@@ -317,6 +320,7 @@ struct PermissionsScreen: View {
                         }
                     }
                     Text(app.words("pv3")).style(.body).foregroundStyle(Color.ink)
+                    if app.erasure != nil { BigButton(title: app.words("x_h"), symbol: "trash", kind: .quiet) { app.open(.erasure) }.accessibilityIdentifier("erasure") }
                     BigButton(title: app.words("m_help"), symbol: "phone.fill", kind: .quiet) { app.go(.help) }
                 }
             }
@@ -330,6 +334,7 @@ struct PermissionsScreen: View {
                 }, onNo: { app.speaker.stop(); self.stopping = nil })
             }
         }
+        .task(id: tries) { await app.checkErasure() }
         .task(id: tries) {
             do { load = .ready(try await app.api.consents()) } catch is CancellationError {} catch { load = .failed(error) }
         }

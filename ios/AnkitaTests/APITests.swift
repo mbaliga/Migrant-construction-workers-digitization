@@ -105,6 +105,31 @@ final class APITests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
     }
 
+    /// Nothing is deleted without the worker's own yes, and they can take it back.
+    func testDeletingNeedsTheWorkersOwnYes() async throws {
+        let (api, _, _) = try await signedIn()
+        let quiet = try await api.erasure()
+        XCTAssertEqual(quiet, Erasure(open: false, youConfirmed: false, staffConfirmed: false))
+        let yes = try await api.answerErasure(yes: true)
+        XCTAssertTrue(yes.open && yes.youConfirmed && !yes.isWaitingForWorker)
+        _ = try await api.record() // still there: two more people have to agree
+        let no = try await api.answerErasure(yes: false)
+        XCTAssertEqual(no, quiet)
+
+        let other = client(SampleServer(delay: .zero))
+        _ = try await other.signIn(phone: "+91" + SampleServer.askedPhone, code: SampleServer.code)
+        let asked = try await other.erasure()
+        XCTAssertEqual(asked?.isWaitingForWorker, true)
+    }
+
+    func testNumberOfStaffHasNoWorkersCard() async throws {
+        let store = MemoryStore(), api = client(SampleServer(delay: .zero), store), phone = "+91" + SampleServer.staffPhone
+        await refused(401) { _ = try await api.signIn(phone: phone, code: "000000") } // a wrong code says nothing about the number
+        await refused(403) { _ = try await api.signIn(phone: phone, code: SampleServer.code) }
+        XCTAssertEqual(APIError.line(APIError.refused(status: 403, code: "no_worker_record")), "e_no_record")
+        XCTAssertNil(store.session)
+    }
+
     func testClaimNomineeConsentAndDetails() async throws {
         let (api, _, _) = try await signedIn()
         let claim = try await api.startClaim("FUNERAL_EXPENSES")
@@ -170,6 +195,19 @@ final class APITests: XCTestCase {
         wire.reply = #"{"status":401,"code":"wrong_digits"}"#
         do { _ = try await api.signIn(ticket: "t-9", lastDigits: "1234"); XCTFail("wrong") } catch {}
         XCTAssertEqual(String(data: wire.last!.httpBody!, encoding: .utf8), #"{"choice_ticket":"t-9","last_digits":"1234"}"#)
+        wire.status = 200
+
+        wire.reply = #"{"open":true,"you_confirmed":false,"staff_confirmed":true,"asked_at":"2026-12-23T00:00:00Z"}"#
+        let asked = try await api.erasure()
+        XCTAssertEqual(asked, Erasure(open: true, youConfirmed: false, staffConfirmed: true))
+        _ = try await api.answerErasure(yes: false)
+        XCTAssertEqual(wire.last?.httpMethod, "DELETE")
+        _ = try await api.answerErasure(yes: true)
+        XCTAssertEqual(wire.last?.httpMethod, "POST")
+        XCTAssertEqual(wire.last?.url?.path, "/v1/me/erasure")
+        wire.status = 404 // a server that does not know this yet
+        let none = try await api.erasure()
+        XCTAssertNil(none)
         wire.status = 200
 
         wire.reply = "" // 202 and 204 have no body

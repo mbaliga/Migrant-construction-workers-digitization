@@ -137,6 +137,14 @@ struct Camp: Codable, Hashable {
     var site: String?
 }
 
+/// Is the worker's record about to be deleted for good? Three people have to agree: the worker, a field tech and, last, an admin (docs/SIGN_IN.md).
+struct Erasure: Codable, Equatable {
+    /// Somebody has asked for it: the worker or our staff.
+    var open: Bool
+    var youConfirmed: Bool
+    var staffConfirmed: Bool?
+}
+
 struct Consent: Codable, Identifiable, Hashable {
     var id: String
     var purpose: String

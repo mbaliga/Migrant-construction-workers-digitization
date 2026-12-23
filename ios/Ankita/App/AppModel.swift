@@ -15,7 +15,7 @@ struct Build {
 }
 
 enum Page: Hashable {
-    case scheme(String), claim(Claim), startClaim(String?), renewal, nominee, family, details, permissions, ask
+    case scheme(String), claim(Claim), startClaim(String?), renewal, nominee, family, details, permissions, erasure, ask
 }
 
 enum Tab: CaseIterable, Hashable {
@@ -50,6 +50,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var isSignedIn: Bool
     /// Set when the server ended the sign-in, so the first screen can say why the worker is back there.
     @Published var wasSignedOut = false
+    /// Whether somebody has asked to delete this worker's record for good. Nil until it is known, and where the server has no such thing.
+    @Published private(set) var erasure: Erasure?
     @Published var tab = Tab.benefits { didSet { if tab != oldValue { path = [] } } }
     @Published var path: [Page] = []
 
@@ -125,6 +127,14 @@ final class AppModel: ObservableObject {
         isSignedIn = true
     }
 
+    /// Asked whenever a screen that shows it opens. Without signal, what was known stays.
+    func checkErasure() async {
+        guard isSignedIn, let found = try? await api.erasure(), isSignedIn else { return }
+        erasure = found
+    }
+
+    func answerErasure(yes: Bool) async throws { erasure = try await api.answerErasure(yes: yes) }
+
     func signOut() async {
         await api.signOut()
         leave(because: false)
@@ -136,6 +146,7 @@ final class AppModel: ObservableObject {
         path = []
         tab = .benefits
         wasSignedOut = ended
+        erasure = nil
         isSignedIn = false
     }
 

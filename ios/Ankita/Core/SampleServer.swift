@@ -11,6 +11,10 @@ actor SampleServer: Transport {
     static let sharedDigits = ["1201", "1202"]
     static let cardNumber = "SAMPLE/HYD/0000"
     static let staffCode = "K7M2Q-9XH4P"
+    /// A number that belongs to staff and to no worker.
+    static let staffPhone = "6000009100"
+    /// For this one, staff have already asked to delete the record.
+    static let askedPhone = "6000000002"
     static let base = URL(string: "https://sample.invalid")!
 
     private struct State {
@@ -23,6 +27,7 @@ actor SampleServer: Transport {
         var consents: [Consent]
         var claims: [Claim]
         var record: WorkerRecord
+        var erasure = Erasure(open: false, youConfirmed: false, staffConfirmed: false)
     }
 
     private let now: @Sendable () -> Date
@@ -93,6 +98,8 @@ actor SampleServer: Transport {
             return ok(tokensNow())
         case ("POST", "auth/worker/otp/verify") where phone.hasSuffix(Self.sharedPhone), ("POST", "auth/worker/pin/reset") where phone.hasSuffix(Self.sharedPhone):
             return field(r, "code") == Self.code ? choose() : no(401, "invalid_otp")
+        case ("POST", "auth/worker/otp/verify") where phone.hasSuffix(Self.staffPhone):
+            return field(r, "code") == Self.code ? no(403, "no_worker_record") : no(401, "invalid_otp")
         case ("POST", "auth/worker/otp/verify"):
             guard isSample(phone), field(r, "code") == Self.code else { return no(401, "invalid_credentials") }
             state = Self.person(Int(phone.suffix(1)) ?? 0, now())
@@ -123,6 +130,14 @@ actor SampleServer: Transport {
         case ("GET", "auth/me"): return ok(Me(sub: state.worker.id, role: "worker"))
         case ("GET", "me/schemes"): return ok(schemesNow())
         case ("GET", "me/record"): return ok(state.record)
+        case ("GET", "me/erasure"): return ok(state.erasure)
+        case ("POST", "me/erasure"): // nothing is ever deleted here: the admin's yes, the last of the three, does not come in a trial
+            state.erasure.open = true
+            state.erasure.youConfirmed = true
+            return ok(state.erasure)
+        case ("DELETE", "me/erasure"):
+            state.erasure = Erasure(open: false, youConfirmed: false, staffConfirmed: false)
+            return ok(state.erasure)
         case ("GET", record): return ok(state.worker)
         case ("PATCH", record):
             guard matches(r, state.worker.version) else { return no(409, "version_conflict") }
@@ -227,6 +242,7 @@ actor SampleServer: Transport {
             // Handed over, not handed over, and nobody wrote it down: the three things the NGO's list can say
             record: WorkerRecord(name: given + " Sample", registrationNo: number, receiptNo: new ? "SAMPLE-R-000\(n)" : nil, cardStatus: new ? "waiting" : "approved",
                                  cardReceived: new ? "no" : ["yes", "no", "unknown"][n % 3], validUntil: until,
-                                 camps: [Camp(date: day(-55), district: "Hyderabad", mandal: "Sample Mandal", site: "Sample Site"), Camp(district: "Vikarabad", mandal: "Sample Town")]))
+                                 camps: [Camp(date: day(-55), district: "Hyderabad", mandal: "Sample Mandal", site: "Sample Site"), Camp(district: "Vikarabad", mandal: "Sample Town")]),
+            erasure: Erasure(open: n == 2, youConfirmed: false, staffConfirmed: n == 2))
     }
 }

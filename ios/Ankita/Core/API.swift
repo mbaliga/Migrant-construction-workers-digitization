@@ -44,6 +44,7 @@ enum APIError: Error, Equatable {
             case (_, "wrong_digits"): "e_last"
             case (_, "more_digits_needed"): "e_whole"
             case (_, "invalid_code"): "e_staff"
+            case (_, "no_worker_record"): "e_no_record"
             case (401, _): "e_code"
             case (403, _): "e_forbidden"
             case (404, _): "e_missing"
@@ -202,6 +203,16 @@ actor AnkitaAPI {
     func stop(_ consent: Consent) async throws {
         let _: Nothing = try await call("POST", "workers/\(me())/consents/\(consent.id)/withdraw", json(Nothing()))
     }
+
+    // MARK: deleting the record for good
+
+    /// Nil when the server does not know this yet: the app then says nothing about it.
+    func erasure() async throws -> Erasure? {
+        do { return try await call("GET", "me/erasure") as Erasure } catch APIError.refused(404, _) { return nil }
+    }
+
+    /// Yes agrees to the open request, or makes one. No keeps the record and ends the request.
+    func answerErasure(yes: Bool) async throws -> Erasure { try await call(yes ? "POST" : "DELETE", "me/erasure") }
 
     // MARK: claims
 

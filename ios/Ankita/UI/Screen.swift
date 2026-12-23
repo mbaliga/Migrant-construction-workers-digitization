@@ -200,6 +200,8 @@ struct Ask: View {
     let question: (Words) -> String
     var detail: ((Words) -> String)?
     let yes: (Words) -> String
+    /// Its own words for no: then keeping things as they are comes first and is as big and as strong as the yes.
+    var no: ((Words) -> String)?
     var isWarning = false
     var isBusy = false
     let onYes: () -> Void
@@ -209,22 +211,37 @@ struct Ask: View {
         VStack(spacing: 0) {
             TrialStrip()
             VStack(spacing: 22) {
-                Spacer()
-                Picture(name: picture, size: 130)
-                Text(question(app.words)).style(.heading).multilineTextAlignment(.center)
-                if let detail { Text(detail(app.words)).style(.body).multilineTextAlignment(.center) }
-                Spacer()
-                BigButton(title: yes(app.words), kind: isWarning ? .warning : .main, isBusy: isBusy, action: onYes).accessibilityIdentifier("yes")
-                BigButton(title: app.words("no_back"), symbol: "arrow.uturn.backward", kind: .quiet, action: onNo)
+                ViewThatFits(in: .vertical) { // with large text on a small phone the words scroll and the buttons stay
+                    matter
+                    ScrollView { matter }
+                }
+                .padding(.top, 60) // room for the Listen button
+                .frame(maxHeight: .infinity)
+                if let no {
+                    BigButton(title: no(app.words), symbol: "checkmark", action: onNo).disabled(isBusy).accessibilityIdentifier("no")
+                    BigButton(title: yes(app.words), symbol: "trash.fill", kind: .warning, isBusy: isBusy, action: onYes).accessibilityIdentifier("yes")
+                } else {
+                    BigButton(title: yes(app.words), kind: isWarning ? .warning : .main, isBusy: isBusy, action: onYes).accessibilityIdentifier("yes")
+                    BigButton(title: app.words("no_back"), symbol: "arrow.uturn.backward", kind: .quiet, action: onNo).accessibilityIdentifier("no")
+                }
             }
             .foregroundStyle(Color.ink)
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .topTrailing) {
-                ListenButton { w in [question(w), detail?(w) ?? "", yes(w)] }.padding(20)
+                ListenButton { w in [question(w), detail?(w) ?? ""] + (no.map { [$0(w), yes(w)] } ?? [yes(w), w("no_back")]) }.padding(20)
             }
         }
         .background(Color.white.ignoresSafeArea())
         .environment(\.layoutDirection, app.language.isRightToLeft ? .rightToLeft : .leftToRight)
+    }
+
+    private var matter: some View {
+        VStack(spacing: 22) {
+            Picture(name: picture, size: 130)
+            Text(question(app.words)).style(.heading).multilineTextAlignment(.center)
+            if let detail { Text(detail(app.words)).style(.body).multilineTextAlignment(.center) }
+        }
+        .frame(maxWidth: .infinity)
     }
 }

@@ -208,5 +208,16 @@
 "receipt_no": "Receipt number",
 "checked": "The board is checking your form",
 "refused": "The board did not approve your form",
-"card_none": "You do not have a card yet"
+"card_none": "You do not have a card yet",
+"x_h": "Delete what Ankita has about me",
+"x_p": "It will be gone for good. No one can bring it back.",
+"x_card": "Your labour card at the labour office does not change.",
+"x_who": "First you say yes. Then a person from our field team and an admin must say yes too.",
+"x_b": "I want to delete it",
+"x_yes": "Yes, delete it for good",
+"x_no": "No, keep it",
+"x_asked": "Our staff have asked to delete it. Only you can say yes for yourself.",
+"x_wait": "You said yes. Our staff have to say yes too. Until then you can still keep it.",
+"x_kept": "Nothing is deleted. Everything stays.",
+"e_no_record": "This number belongs to our staff. It has no worker’s card."
 }
