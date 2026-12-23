@@ -118,6 +118,21 @@ section h2 { margin-bottom: .75em } .mist { background: var(--mist) }
 .quick { display: grid; gap: 14px } .quick a { display: grid; grid-template-columns: 72px 1fr; align-items: center; gap: 4px 16px; background: #fff; border-radius: 10px; padding: 14px 18px; min-height: 104px; text-decoration: none; font-weight: 600; line-height: 1.3 } .quick .pic { width: 72px; height: 72px; grid-row: 1 / 3 } .quick b { font: 700 2.25rem/1 Anek, sans-serif; color: var(--brick) } [lang="ur"] .quick a { line-height: 1.85 }
 .doors { display: grid; gap: 40px; margin-bottom: 40px } .doors li { display: grid; grid-template-columns: 104px 1fr; column-gap: 20px; align-content: start } .doors .pic { width: 104px; height: 104px; grid-row: 1 / 9; border-bottom: 9px solid var(--marigold) } .doors h2 { margin-bottom: .2em; font-size: 1.625rem } .shut { font-weight: 700; color: var(--brick) }
 
+/* our numbers: each figure stands on a tread, like the steps */
+.figures { display: grid; grid-template-columns: 1fr 1fr; gap: 38px 16px } .figures li { display: flex; flex-direction: column; gap: 12px } .figures .pic { width: 72px; height: 72px }
+.figures .big { display: block; font: 700 clamp(1.875rem, .9rem + 5vw, 5rem)/1 Anek, sans-serif; color: var(--peacock); padding-bottom: 10px; margin-bottom: 12px; border-bottom: 9px solid var(--marigold); white-space: nowrap } .figures p { font-weight: 600; line-height: 1.3 } [lang="ur"] .figures p { font-weight: 500; line-height: 1.85 } :is([lang="ta"], [lang="te"], [lang="kn"]) .figures p span { font-size: .85em; hyphens: manual }
+.figures + .btn { margin-top: 38px } .line { border-top: 2px solid var(--line) } .defs { position: absolute }
+.mid { display: block; font: 700 1.875rem/1.2 Anek, sans-serif; color: var(--peacock) }
+.strip-bar { display: block; width: 100%; height: 22px } [dir="rtl"] .strip-bar { transform: scaleX(-1) } .strip-bar .all, .key .all, .months .all { fill: #fff } .part-of { fill: var(--peacock) } .months rect:not([fill]):not(.all) { fill: #5f949c } .strip-bar .all, .key .all { stroke: var(--peacock); stroke-width: 2 }
+.path { display: grid; gap: 34px } .path li { display: grid; grid-template-columns: 84px 1fr; gap: 20px; align-items: start } .path .mid { margin: 4px 0 8px } .path p { margin-top: .5em }
+.months { margin: 0 0 20px; direction: ltr; cursor: pointer } .months > svg { display: block; width: 100%; height: 260px; overflow: visible; touch-action: pan-y } .months line { stroke: var(--line); stroke-width: 1 } .months .ground { stroke: var(--soft); stroke-width: 2 } .months text { font: 500 .9375rem/1 Anek, sans-serif; fill: var(--soft) }
+.months .on rect:not([fill]):not(.all) { fill: var(--deep) } .months .on .all { fill: var(--marigold) } .readout { display: flex; align-items: baseline; gap: 14px; font-weight: 600; margin-bottom: 14px } .readout strong { font: 700 2.25rem/1.1 Anek, sans-serif; color: var(--deep) } [dir="rtl"] .readout { direction: rtl }
+.ticks { display: grid; grid-template-columns: repeat(4, 1fr); font-size: 1rem; line-height: 1.3; color: var(--soft); margin-top: 8px } [lang="ur"] .ticks { line-height: 1.8; font-size: .9375rem }
+.keys { display: flex; flex-wrap: wrap; gap: 8px 30px; margin-top: 22px } .key { display: inline-flex; align-items: center; gap: 12px } .key svg { width: 34px; height: 20px; flex: none }
+.districts { display: grid; gap: 24px } .districts li { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 6px 16px } .districts .strip-bar { grid-column: 1 / -1 }
+.table { margin-top: 22px } .table summary { cursor: pointer; font-weight: 600; color: var(--peacock); min-height: 52px; display: flex; align-items: center; text-decoration: underline; text-underline-offset: .18em } .table table { border-collapse: collapse; width: 100%; max-width: 620px; font-size: 1.0625rem; line-height: 1.35 } [lang="ur"] .table table { line-height: 1.85 } .table :is(th, td) { text-align: start; padding: 9px 0; padding-inline-end: 14px; border-bottom: 1px solid var(--line); vertical-align: bottom; font-weight: 500 } .table thead th { font-weight: 700 } .table td { font: 600 1.125rem/1.3 Anek, sans-serif; font-variant-numeric: tabular-nums }
+@media (max-width: 480px) { .table table { font-size: .9375rem } .table :is(th, td) { padding-inline-end: 8px } .table thead th { font-size: .8125rem } [lang="ur"] .table thead th { font-size: .9375rem } }
+
 footer { background: var(--deep); color: #fff; padding: 38px 0 110px } footer .brand { color: #fff } footer .wrap { display: grid; gap: 20px } footer ul { display: flex; flex-wrap: wrap; gap: 4px 30px } footer li a { display: flex; align-items: center; min-height: 52px }
 
 /* listen */
@@ -143,6 +158,7 @@ footer { background: var(--deep); color: #fff; padding: 38px 0 110px } footer .b
   .quick { grid-template-columns: repeat(3, 1fr) } .quick a { grid-template-columns: 1fr; justify-items: start; align-content: space-between; gap: 14px; padding: 22px; height: 100% } .quick .pic { grid-row: auto }
 }
 @media (min-width: 1000px) {
+  .figures { grid-template-columns: repeat(4, 1fr); gap: 34px } .figures .big { font-size: 3.875rem } .path { grid-template-columns: repeat(3, 1fr); gap: 44px } .path li { grid-template-columns: 1fr; align-content: start } .path .pic { width: 104px; height: 104px } .months > svg { height: 340px } .districts li { grid-template-columns: 220px 1fr 130px; align-items: center } .districts .strip-bar { grid-column: 2; grid-row: 1 } .districts .mid { grid-column: 3 }
   body, [data-lang] { font-size: 1.25rem } [lang="ur"] { font-size: 1.1875rem } section { padding: 68px 0 }
   .menu { display: flex; font-size: 1.125rem } .bar { gap: 28px } .brand { font-size: 2.125rem } .bar { min-height: 92px }
   .names { padding-inline: max(20px, calc(50% - 560px)) }
