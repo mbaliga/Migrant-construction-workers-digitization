@@ -22,11 +22,11 @@ env:
   PHONE: platform=iOS Simulator,name=iPhone 17
 
 jobs:
-  # One job, because the free macOS machines are handed out one or two at a time.
+  # On an Intel Mac, because GitHub has too few of the newer ones: on 23 December 2026 a job waited half an hour and was then given up.
   test:
     name: rules, server calls and every screen
-    runs-on: macos-15
-    timeout-minutes: 60
+    runs-on: macos-15-intel
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Newest Xcode 26 # App Store Connect takes nothing older
