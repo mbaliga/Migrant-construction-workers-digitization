@@ -51,7 +51,8 @@ class LocalMirror(private val store: MirrorStore) {
     fun get(entity: String, id: String): MirrorRow? = synchronized(lock) { snapshot.entities[entity]?.get(id) }
 
     fun apply(page: SyncPage) = synchronized(lock) {
-        if (page.initial) {
+        // The server marks only the first page `initial` (no `since` was sent); the pages after it belong to the same snapshot.
+        if (page.initial || building != null) {
             val target = building ?: HashMap<String, MutableMap<String, MirrorRow>>().also { building = it }
             page.changes.forEach { applyChange(target, it) }
             if (!page.hasMore) {

@@ -6,7 +6,7 @@ import support.ankita.api.BocwApi
 class SyncRunner(private val api: BocwApi, private val queue: OpQueue, private val mirror: LocalMirror) {
     data class Result(val push: PushOutcome, val pagesPulled: Int, val changesPulled: Int)
 
-    suspend fun runOnce(maxPages: Int = 50): Result {
+    suspend fun runOnce(maxPages: Int = 500): Result {
         var outcome = PushOutcome(stillQueued = queue.size())
         while (true) {
             val batch = queue.nextBatch()
@@ -24,11 +24,12 @@ class SyncRunner(private val api: BocwApi, private val queue: OpQueue, private v
         var pages = 0
         var changes = 0
         while (pages < maxPages) {
-            val page = api.sync(mirror.cursor)
+            val from = mirror.cursor
+            val page = api.sync(from)
             mirror.apply(page)
             pages++
             changes += page.changes.size
-            if (!page.hasMore) break
+            if (!page.hasMore || mirror.cursor == from) break // never ask for the same page again and again
         }
         return Result(outcome, pages, changes)
     }
