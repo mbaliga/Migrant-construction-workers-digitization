@@ -286,7 +286,7 @@ class AdminWorkerController(private val workers: WorkerService) {
     @PostMapping("/v1/admin/workers/{id}/erase")
     @Operation(
         summary = "The admin's check, the last of three: erase a worker for good",
-        description = "409 `checks_missing` with `missing` until the worker (POST /v1/me/erasure) and a field tech (POST /v1/workers/{id}/erasure/confirm) have agreed; 409 `same_person`. Then soft deletes the worker, dependants and nominees, removes blind indexes and clear-text identifiers, revokes sessions and destroys the worker's data keys " +
+        description = "409 `checks_missing` with `missing` until the worker (POST /v1/me/erasure) and a field tech (POST /v1/workers/{id}/erasure/confirm) have agreed; 409 `same_person`. When the family answered for the worker (POST /v1/workers/{id}/erasure/family), another admin has to have approved before (`missing: [first_admin]`). Then soft deletes the worker, dependants and nominees, removes blind indexes and clear-text identifiers, revokes sessions and destroys the worker's data keys " +
             "(all purposes): the remaining ciphertext can never be decrypted again. Needs a `reason`. Idempotent.",
     )
     fun erase(@PathVariable id: UUID, @RequestBody req: EraseRequest): EraseResponse = workers.erase(id, req.reason)

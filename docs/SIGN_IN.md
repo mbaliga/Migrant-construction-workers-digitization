@@ -149,8 +149,20 @@ brings it back: `GET /v1/admin/workers/hidden`, `POST /v1/admin/workers/{id}/res
 
 Open requests: `GET /v1/erasures`. They run out after 30 days. `409 same_person` when two checks would come from one mobile number, or from the field tech who
 gave the worker their sign-in code. `409 worker_hidden`: bring the record back first. The database refuses too, whatever the server's code does.
-**When the worker cannot say yes (no phone, moved away, died) there is no way round it: the record can be hidden, not deleted.** The same holds for a
-photographed form that was never linked to a worker.
+A worker who is here but has no phone still answers for themselves, with a sign-in code from staff. A photographed form that was never linked to a worker
+has nobody to ask and cannot be deleted.
+
+**When the worker cannot answer any more** (died, or cannot be reached) it takes four steps in this order. While one is missing the record stays hidden:
+
+| Step | Call |
+|---|---|
+| 1. The record is hidden | `DELETE /v1/workers/{id}?reason=` |
+| 2. The family says yes, and a field tech looks at their papers | `POST /v1/workers/{id}/erasure/family {cannot, name, relation, papers}`. `cannot` is `died` or `cannot_reach`; `papers` always has `family_proof`, and `death_certificate` when the worker died. The tech finds the record with `GET /v1/erasures/hidden` |
+| 3. One admin approves | `POST /v1/admin/workers/{id}/erasure/approve`; deletes nothing |
+| 4. Another admin approves, which deletes | `POST /v1/admin/workers/{id}/erase {reason}`; `409 checks_missing {missing: [first_admin]}`, `409 same_person` for the admin of step 3 |
+
+Bringing the record back ends all of it, and a yes from the worker is never replaced by one from the family. The family's name is kept under the worker's key
+and wiped when the request ends. `GET /v1/erasures` marks these requests with `path: family`. The worker apps have nothing to show: a hidden worker cannot sign in.
 
 A client asks the worker twice, says that it cannot be undone and that the board's own card does not change (words: `x_…` in `web/src/text/`), and shows a
 request from staff where the worker cannot miss it.

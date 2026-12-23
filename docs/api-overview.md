@@ -145,6 +145,7 @@ Details and the proof that the cursor cannot skip rows: [`sync.md`](sync.md). **
 | `POST /v1/admin/workers/{id}/erase` | Erasure, the admin's check and the last of three (409 `checks_missing` until the worker and a field tech have agreed): crypto-shred first (worker keys and the keys of bundles linked to the worker), then soft delete and a queued, retried deletion of every stored object (`objects_queued`). |
 | `GET /v1/admin/workers/hidden`, `POST /v1/admin/workers/{id}/restore` | Hidden records and bringing one back (`hide_worker`). |
 | `GET/POST/DELETE /v1/me/erasure`; `POST/DELETE /v1/workers/{id}/erasure`, `POST .../erasure/confirm`; `GET /v1/erasures` | The worker's and the field tech's checks. See [SIGN_IN.md](SIGN_IN.md). |
+| `GET /v1/erasures/hidden`, `POST /v1/workers/{id}/erasure/family`, `POST /v1/admin/workers/{id}/erasure/approve` | For a worker who cannot answer any more: the family's yes with papers a field tech has seen, then the first of two admins. |
 | `/v1/admin/access/people`, `/v1/admin/access/roles` | Who may sign in as staff, with which role and where (Admin only). |
 | `POST /v1/admin/bundles/{id}/erase` | Erasure of a bundle never linked to a worker (super_admin, `reason`): bundle keys destroyed first, rows soft deleted, open jobs closed, objects queued for deletion. 409 `bundle_linked_to_worker`. Off by default (`bocw.unlinked-bundle-erasure`): such a form has no worker to agree. |
 | `GET /v1/admin/audit/verify` | Verify the audit hash chain (super_admin). |

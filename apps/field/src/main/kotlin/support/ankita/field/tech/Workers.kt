@@ -2,12 +2,18 @@ package support.ankita.field.tech
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -15,15 +21,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import support.ankita.api.http.ApiException
 import support.ankita.api.model.ErasureItem
+import support.ankita.api.model.FamilyYes
+import support.ankita.api.model.HiddenRecord
 import support.ankita.api.model.WorkerRecord
 import support.ankita.api.routing.Capabilities
 import support.ankita.api.schemes.ChipKind
@@ -81,8 +91,12 @@ fun WorkersScreen(onOpen: (String) -> Unit) {
             }
             HorizontalDivider()
         }
-        if (!readOnly) FindOnServer()
-        if (!readOnly && may(app, Capabilities.CONFIRM_ERASE)) ErasureRequests()
+        var changes by remember { mutableStateOf(0) }
+        if (!readOnly) FindOnServer(onHidden = { changes++ })
+        if (!readOnly && may(app, Capabilities.CONFIRM_ERASE)) {
+            ErasureRequests(changes, onChange = { changes++ })
+            HiddenRecords(changes, onChange = { changes++ })
+        }
     }
 }
 
@@ -151,10 +165,10 @@ private fun RecordSteps(id: String, onHidden: () -> Unit) {
 
 /** Open requests in this area. A field tech says yes only for a worker who told them so. */
 @Composable
-private fun ErasureRequests() {
+private fun ErasureRequests(changes: Int, onChange: () -> Unit) {
     val app = LocalFieldApp.current
     val scope = rememberCoroutineScope()
-    val load = rememberLoad(app) { app.core.api.erasures() }
+    val load = rememberLoad(app, changes) { app.core.api.erasures() }
     var error by remember { mutableStateOf<Pair<String, Int>?>(null) }
     val list = (load.state as? Load.Ready<List<ErasureItem>>)?.value.orEmpty()
     if (list.isEmpty()) return
@@ -163,7 +177,7 @@ private fun ErasureRequests() {
         scope.launch {
             try {
                 block()
-                load.reload()
+                onChange()
             } catch (e: Exception) {
                 error = id to stepError(e)
             }
@@ -174,12 +188,105 @@ private fun ErasureRequests() {
     list.forEach { r ->
         Text(r.name, style = MaterialTheme.typography.titleMedium)
         r.reason?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
-        Text(stringResource(if (r.workerConfirmed) R.string.f_erase_worker_yes else R.string.f_erase_worker_not), style = MaterialTheme.typography.bodyLarge)
-        Text(stringResource(if (r.techConfirmed) R.string.f_erase_team_yes else R.string.f_erase_check), style = MaterialTheme.typography.bodyLarge)
+        val kin = r.family
+        if (kin != null) {
+            Text(kin.name + " · " + stringResource(RELATIONS[kin.relation] ?: R.string.f_kin_other), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.f_kin_done), style = MaterialTheme.typography.bodyLarge)
+        } else {
+            Text(stringResource(if (r.workerConfirmed) R.string.f_erase_worker_yes else R.string.f_erase_worker_not), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(if (r.techConfirmed) R.string.f_erase_team_yes else R.string.f_erase_check), style = MaterialTheme.typography.bodyLarge)
+        }
         QuietButton(stringResource(R.string.f_erase_no), onClick = { answer(r.workerId) { app.core.api.refuseErasure(r.workerId) } })
         if (!r.techConfirmed) QuietButton(stringResource(R.string.f_erase_yes), onClick = { answer(r.workerId) { app.core.api.confirmErasure(r.workerId) } })
         error?.takeIf { it.first == r.workerId }?.let { Text("⚠ " + stringResource(it.second), color = MaterialTheme.colorScheme.error) }
         HorizontalDivider()
+    }
+}
+
+private val RELATIONS = linkedMapOf(
+    "spouse" to R.string.f_kin_spouse, "child" to R.string.f_kin_child, "parent" to R.string.f_kin_parent, "sibling" to R.string.f_kin_sibling, "other" to R.string.f_kin_other,
+)
+
+/**
+ * Hidden records in this area. When the worker cannot answer any more, somebody of the family says yes here, in front of a field tech who has
+ * looked at their papers. Two admins have to approve after that; until then the record stays hidden.
+ */
+@Composable
+private fun HiddenRecords(changes: Int, onChange: () -> Unit) {
+    val app = LocalFieldApp.current
+    val load = rememberLoad(app, changes) { app.core.api.hiddenRecords() }
+    val list = (load.state as? Load.Ready<List<HiddenRecord>>)?.value.orEmpty().filter { !it.asked }
+    var open by remember { mutableStateOf<String?>(null) }
+    if (list.isEmpty()) return
+    HorizontalDivider()
+    Text(stringResource(R.string.f_kin_title), style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.f_kin_note), style = MaterialTheme.typography.bodyLarge)
+    Text(stringResource(R.string.f_kin_self), style = MaterialTheme.typography.titleMedium)
+    list.forEach { r ->
+        HorizontalDivider()
+        Text(r.name, style = MaterialTheme.typography.titleMedium)
+        Text(listOfNotNull(r.district, r.reason).joinToString(" · "), style = MaterialTheme.typography.bodyLarge)
+        QuietButton(stringResource(R.string.f_kin_ask), onClick = { open = if (open == r.workerId) null else r.workerId })
+        if (open == r.workerId) FamilyForm(r.workerId, onDone = { open = null; onChange() })
+    }
+}
+
+@Composable
+private fun FamilyForm(id: String, onDone: () -> Unit) {
+    val app = LocalFieldApp.current
+    val scope = rememberCoroutineScope()
+    var cannot by remember(id) { mutableStateOf<String?>(null) }
+    var name by remember(id) { mutableStateOf("") }
+    var relation by remember(id) { mutableStateOf<String?>(null) }
+    var proof by remember(id) { mutableStateOf(false) }
+    var certificate by remember(id) { mutableStateOf(false) }
+    var error by remember(id) { mutableStateOf<Int?>(null) }
+    var busy by remember(id) { mutableStateOf(false) }
+    Text(stringResource(R.string.f_kin_why), style = MaterialTheme.typography.titleMedium)
+    Choice(cannot == "died", stringResource(R.string.f_kin_died)) { cannot = "died" }
+    Choice(cannot == "cannot_reach", stringResource(R.string.f_kin_away)) { cannot = "cannot_reach" }
+    InputField(name, { name = it.take(120) }, stringResource(R.string.f_kin_name))
+    Text(stringResource(R.string.f_kin_relation), style = MaterialTheme.typography.titleMedium)
+    RELATIONS.forEach { (code, word) -> Choice(relation == code, stringResource(word)) { relation = code } }
+    Text(stringResource(R.string.f_kin_papers), style = MaterialTheme.typography.titleMedium)
+    Tick(proof, stringResource(R.string.f_kin_proof)) { proof = it }
+    Tick(certificate, stringResource(R.string.f_kin_certificate)) { certificate = it }
+    error?.let { Text("⚠ " + stringResource(it), color = MaterialTheme.colorScheme.error) }
+    BigButton(stringResource(R.string.f_kin_yes), enabled = !busy, onClick = {
+        val why = cannot
+        val kin = relation
+        if (why == null || kin == null || name.trim().length < 2 || !proof || (why == "died" && !certificate)) {
+            error = R.string.f_kin_missing
+        } else {
+            busy = true
+            error = null
+            scope.launch {
+                try {
+                    app.core.api.familyErasure(id, FamilyYes(why, name.trim(), kin, listOfNotNull("family_proof", "death_certificate".takeIf { certificate })))
+                    onDone()
+                } catch (e: Exception) {
+                    error = stepError(e)
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    })
+}
+
+@Composable
+private fun Choice(on: Boolean, text: String, onPick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = on, role = Role.RadioButton, onClick = onPick), verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected = on, onClick = null)
+        Text(text, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
+private fun Tick(on: Boolean, text: String, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = on, role = Role.Checkbox, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = on, onCheckedChange = null)
+        Text(text, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
     }
 }
 
@@ -188,7 +295,7 @@ private fun ErasureRequests() {
  * and the server logs the look. A worker without a phone gets a one-time code here.
  */
 @Composable
-private fun FindOnServer() {
+private fun FindOnServer(onHidden: () -> Unit) {
     val app = LocalFieldApp.current
     val scope = rememberCoroutineScope()
     var number by remember { mutableStateOf("") }
@@ -236,7 +343,7 @@ private fun FindOnServer() {
             Text(code, style = MaterialTheme.typography.headlineMedium)
             Text(stringResource(R.string.f_signin_code_shown), style = MaterialTheme.typography.bodyMedium)
         }
-        RecordSteps(w.workerId, onHidden = { found = found?.filter { it.workerId != w.workerId }; hidden = true })
+        RecordSteps(w.workerId, onHidden = { found = found?.filter { it.workerId != w.workerId }; hidden = true; onHidden() })
         HorizontalDivider()
     }
 }
