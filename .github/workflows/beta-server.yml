@@ -21,6 +21,7 @@ jobs:
       APP_DOMAIN: app.ankita.test
       TLS_LINE: tls internal
       SEED_WORKERS: "400"
+      WEB_ADDRESS: "127.0.0.1:"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
