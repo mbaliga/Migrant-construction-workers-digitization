@@ -6,13 +6,13 @@ import Speech
 final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     /// Which screen is being read, so only its button turns into Stop.
     @Published private(set) var reading: UUID?
-    private let synth = AVSpeechSynthesizer()
+    /// Made when Listen is first pressed: starting the phone's voices takes a moment that opening the app should not wait for.
+    private lazy var synth: AVSpeechSynthesizer = {
+        let s = AVSpeechSynthesizer()
+        s.delegate = self
+        return s
+    }()
     private var last: AVSpeechUtterance?
-
-    override init() {
-        super.init()
-        synth.delegate = self
-    }
 
     /// The best voice on this phone for the language, and the words it can read. Nil when there is none (Odia today): no button is shown then.
     /// Asking the phone for its voices can take a second, so AppModel does it once for each language and away from the screen.
@@ -51,7 +51,9 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         }
     }
 
+    /// Every step through the app calls this. With nothing being read it must do nothing, because letting go of the sound holds up the screen.
     func stop() {
+        guard reading != nil else { return }
         last = nil
         reading = nil
         if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
