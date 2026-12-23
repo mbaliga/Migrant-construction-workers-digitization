@@ -79,6 +79,9 @@ Cloudflare adds no script of its own to the pages.
 ## Where the facts come from
 
 - Who can register, the benefit names, the office contacts and the renewal fee: the board's website, tbocwwb.telangana.gov.in.
+- The board's phone numbers: the two 040 numbers are on its contact page (`new_contact_us.html`). The free number is only in question 16 of
+  its two FAQ pages (`new_FAQs.html`, `modified_FAQS.html`), so the 040 numbers come first. Read on 23 December 2026 from stored, undated
+  copies; nobody has rung them yet.
 - Fees, papers and the nominee rule: Form XXVII, in `docs/forms`.
 - The helplines 112, 181 and 1930: the National Commission for Women's helpline list, ncw.gov.in.
 - What the apps collect and how deletion works: `docs/PLAY_RELEASE.md`, `docs/crypto.md`, `docs/DECISIONS.md`.

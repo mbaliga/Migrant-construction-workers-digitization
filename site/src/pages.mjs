@@ -73,7 +73,7 @@ ${cheats}${again('benefits')}` },
 ${top('accident', 'acc_h', '', 'brick', `<a class="call" href="tel:112">${pic('phonecall')}${say('span', 'acc_call')}</a>${say('p', 'acc_call_p', 'lede')}`)}
 ${sect(steps([['clinic', 'a1', 'a1p'], ['police', 'a2', 'a2p'], ['papers', 'a3', 'a3p'], ['board', 'a4', 'a4p']]))}
 ${part('nominee', 'acc_who', '')}
-${sect(`${h2('help_board')}<p>${say('span', 'help_free')} ${num(...BOARD.free)}</p>`, 'mist')}
+${sect(`${h2('help_board')}<p>${say('span', 'help_office')}</p>${BOARD.office.map((n) => num(...n)).join('')}<p>${say('span', 'help_free')}</p>${num(...BOARD.free)}`, 'mist')}
 ${again('accident')}` },
 
     help: { title: 'help_h', about: 'help_board_p', body: `
@@ -81,8 +81,8 @@ ${top('help', 'help_h')}
 ${sect(`<ul class="rows contacts">
 <li>${pic('worker')}<div>${say('h2', 'help_us')}${us}</div></li>
 <li>${pic('board')}<div>${say('h2', 'help_board')}${say('p', 'help_board_p')}
-<p>${say('span', 'help_free')}</p>${num(...BOARD.free)}${digits(BOARD.free[1])}
 <p>${say('span', 'help_office')}</p>${BOARD.office.map((n) => num(...n)).join('')}
+<p>${say('span', 'help_free')}</p>${num(...BOARD.free)}${digits(BOARD.free[1])}
 <address lang="en" dir="ltr">${BOARD.address.join('<br>')}</address>
 <a class="out" href="${BOARD.web}" rel="noopener">${pic('web')}${say('span', 'help_web')}</a></div></li>
 </ul>`)}
