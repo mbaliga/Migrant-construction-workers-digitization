@@ -157,6 +157,8 @@ def worker():
     fresh_start('worker')
     see('Active now|Unlocks on|Renewal due|Not yet eligible|Claimed|Claim in progress')
     done('worker: still signed in after closing the app')
+    for i in range(8):   # temporary: the step that sometimes failed
+        t = time.time(); fresh('worker'); see('^English$'); print(f'     opened after a wipe, {time.time() - t:.0f} s', flush=True)
     fresh('worker')
     tap('^English$')
     see('Your mobile number')
@@ -235,6 +237,7 @@ def tech():
 
 def main():
     shell('settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0')
+    print('screen goes off after', shell('settings', 'get', 'system', 'screen_off_timeout').strip(), 'ms')
     # with a PIN set, a phone that falls asleep between two steps is locked, and nothing can be opened or read any more
     shell('svc', 'power', 'stayon', 'true')
     shell('settings', 'put', 'system', 'screen_off_timeout', '1800000')
