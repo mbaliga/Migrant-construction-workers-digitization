@@ -10,9 +10,9 @@ node web/build.mjs      # writes web/dist. Node 20 or newer, no packages to inst
 
 | Who | How they sign in | What they see |
 |---|---|---|
-| Worker | Phone number and a code, or a PIN | Whether the card is good and until when, their claims, what they can ask for now and later, make a PIN |
-| Field tech | Employee code, plus a one-time code the first time in a browser | Their week, cards to renew soon in their area. Check-in and forms stay in the app. |
-| Office | Work address and password (beta only) | Every measure with its trend and the change from the period before, the funnel, renewals, waiting claims, home states, the field team, and one-time codes for field techs |
+| Worker | Phone number and a code, or a PIN. On a shared phone also the last digits of the card. Without a phone, a code from staff once, then card number and PIN | Whether the card is good and until when, where our team met them, their claims, what they can ask for now and later, make a PIN |
+| Field tech | Employee code, plus a one-time code the first time in a browser | Their week, cards to renew soon in their area, one worker at a time by card or phone number, and a sign-in code for a worker without a phone. Check-in and forms stay in the app. |
+| Office | Work address and password (beta only) | Every measure with its trend and the change from the period before, the funnel, renewals, waiting claims, home states, the field team, one-time codes for field techs, and each worker's record (shortened until a reason is given) |
 
 [`docs/SIGN_IN.md`](../docs/SIGN_IN.md) is the contract with the server. A session lives in one browser tab and ends when the tab closes.
 

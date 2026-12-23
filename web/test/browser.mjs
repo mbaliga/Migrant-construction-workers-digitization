@@ -17,7 +17,7 @@ ws.onmessage = ({ data }) => {
   const m = JSON.parse(data);
   if (m.id) { const [ok, no] = waiting.get(m.id); waiting.delete(m.id); m.error ? no(new Error(m.error.message)) : ok(m.result); return; }
   if (m.method === 'Runtime.exceptionThrown') bad.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
-  if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !/status of 40[01]/.test(m.params.entry.text)) bad.push(m.params.entry.text);
+  if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !/status of 40[019]/.test(m.params.entry.text)) bad.push(m.params.entry.text);
 };
 const send = (method, params = {}, sessionId) => new Promise((ok, no) => { waiting.set(++n, [ok, no]); ws.send(JSON.stringify({ id: n, method, params, sessionId })); });
 
@@ -47,16 +47,32 @@ try {
   await t.click('[data-act=out]'); await t.see('#ask'); if (await t.js('sessionStorage.length')) throw new Error('something of the session is left after signing out'); ok('signed out');
   await t.click('[data-act=pin]'); await t.fill('[name=phone]', '6000000002'); await t.fill('[name=pin]', PIN); await t.click('#pin .btn'); await t.see('.card-state'); ok('worker, with a PIN');
 
+  // the made-up workbook (records/SampleSheet.kt): three people on one mobile
+  t = await tab();
+  await t.go('/kn/worker'); await t.fill('[name=phone]', '6000009001'); await t.click('#ask .btn'); await t.see('[name=code]'); await t.fill('[name=code]', OTP); await t.click('#code .btn'); await t.see('#which', 'the question whose card it is');
+  if (/Yadamma|Mallesh|Srinu/.test(await t.js('document.body.innerText'))) throw new Error('the question names the others on this number');
+  await t.fill('[name=last]', '0000'); await t.click('#which .btn'); await t.see('.wrong:not(:empty)'); await t.fill('[name=last]', '1202'); await t.click('#which .btn'); await t.see('.card-state');
+  if (!(await t.text('.card-state .reg')).includes('ALOSMP/2025/01202')) throw new Error('not the record that was asked for'); await t.fits('a page from the workbook'); ok(`one of three on a shared mobile: ${await t.text('.card-state h1, .card-state .lede, .due li')}`);
+
   t = await tab(1280);
   await t.go('/en/office'); await t.fill('[name=user]', STAFF); await t.fill('[name=pass]', 'wrong'); await t.click('#office .btn'); await t.see('.wrong:not(:empty)'); ok('a wrong password is refused');
   await t.fill('[name=pass]', PASSWORD); await t.click('#office .btn'); await t.see('.metrics svg'); await t.see('#states rect');
   ok(`office: ${await t.text('#span')}`); console.log(`     ${await t.text('.metrics > div > h3, .metrics .big, .metrics .change')}`); console.log(`     funnel ${await t.text('#funnel .strong')}\n     home states ${await t.text('#states svg text')}\n     renewals ${await t.text('#renew .strong')}`);
   for (let i = 0; i < 5; i++) { const was = await t.text('#span'); await t.click(`[data-quick="${i}"]`); await t.js(`new Promise((r) => { const f = () => document.querySelector('.metrics.old') ? setTimeout(f, 50) : r(); setTimeout(f, 50); })`); const now = await t.text('#span'); if (now === was || await t.text('.metrics .wrong')) throw new Error(`period ${i} did not load: ${now}`); } ok('every period loads');
   const who = await t.js('document.querySelector("[data-code]").dataset.who'); await t.click('[data-code]'); await t.see('.once bdi'); const code = await t.text('.once bdi'); ok('office gives a field tech a one-time code');
+  await t.fill('#search [name=q]', 'ALOSMP/2025/01205'); await t.click('#search .btn'); await t.see('[data-open]'); await t.click('[data-open]'); await t.see('#why');
+  if ((await t.text('.record')).includes('Balaiah')) throw new Error('a name is shown before a reason is given');
+  await t.fill('[name=reason]', 'browser test'); await t.click('#why .btn'); await t.see('[data-signin]'); if (!(await t.text('.record h3')).includes('Balaiah')) throw new Error('the full record did not open');
+  await t.click('[data-signin]'); await t.see('#one .once bdi'); const forWorker = await t.text('#one .once bdi'); ok('office opens a record with a reason, and gives a worker without a mobile a code');
+
+  t = await tab();
+  await t.go('/or/worker'); await t.click('[data-act=staff-code]'); await t.see('#staff'); await t.fill('[name=code]', forWorker); await t.click('#staff .btn'); await t.see('#newpin'); if (!(await t.text('.card-state .reg')).includes('ALOSMP/2025/01205')) throw new Error('the code opened another record');
+  await t.fill('#newpin [name=pin]', '7391'); await t.click('#newpin .btn'); await t.see('.signin.done'); await t.click('[data-act=out]'); await t.click('[data-act=card-pin]'); await t.see('#card'); await t.fill('[name=card]', 'alosmp/2025/1205'); await t.fill('[name=pin]', '7391'); await t.click('#card .btn'); await t.see('.card-state');
+  ok('a worker without a mobile: staff code once, then card number and PIN');
 
   t = await tab();
   await t.go('/ur/field'); await t.see('[name=once]'); await t.fill('[name=code]', who); await t.fill('[name=once]', 'WRONG-CODE2'); await t.click('#join .btn'); await t.see('.wrong:not(:empty)'); ok('a wrong one-time code is refused');
-  await t.fill('[name=once]', code); await t.click('#join .btn'); await t.see('.numbers'); await t.fits('the field page'); ok(`field tech, first time in this browser: ${await t.text('.numbers strong')}`);
+  await t.fill('[name=once]', code); await t.click('#join .btn'); await t.see('.numbers'); await t.fits('the field page'); await t.fill('#find [name=q]', 'ALOSMP/2025/01201'); await t.click('#find .btn'); await t.see('#found *', 'an answer to the search'); ok(`field tech, first time in this browser: ${await t.text('.numbers strong')}`);
   await t.click('[data-act=out]'); await t.click('#known .btn'); await t.see('.numbers'); ok('field tech, again with the key this browser keeps');
   if (bad.length) throw new Error(`the browser reported:\n${[...new Set(bad)].join('\n')}`);
   console.log('WEB SIGN-IN OK');

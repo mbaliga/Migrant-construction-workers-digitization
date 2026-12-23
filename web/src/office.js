@@ -137,6 +137,45 @@ window.AnkitaOffice = function (app) {
     }).catch(function (e) { out.innerHTML = '<p class="wrong" role="alert">' + esc(e.status === 403 || e.status === 404 ? 'You cannot give a code to this person.' : app.trouble(e)) + '</p>'; }).then(function () { b.disabled = false; });
   }
 
+  /* ---------- workers and their cards: counts, search, and one record at a time ---------- */
+  var CARD = { approved: 'Approved', waiting: 'With the board', renewal: 'Being renewed', not_approved: 'Not approved', rejected: 'Rejected', not_applied: 'No form yet' };
+  var GOT = { yes: 'Yes', no: 'No', unknown: 'Not written down' }, CHECK = { registration_clash: 'The card number is also on somebody else', registration_odd: 'The card number is not written as usual', maybe_twice: 'Maybe listed twice' };
+  var pick = function (name, label, map) { return '<label>' + label + '<select name="' + name + '"><option value="">Any</option>' + Object.keys(map).map(function (k) { return '<option value="' + k + '">' + map[k] + '</option>'; }).join('') + '</select></label>'; };
+  function recordsPart(sum) {
+    var t = sum.total, line = function (r) { return '<tr><td>' + esc(r.district || 'Not written down') + '</td>' + [r.workers, r.approved, r.card_received, r.waiting, r.needs_check, r.without_phone].map(function (v) { return '<td>' + show(v) + '</td>'; }).join('') + '</tr>'; };
+    return '<section class="records"><div class="wrap"><h2>Workers and their cards</h2><p>' + show(t.workers) + ' workers. ' + show(t.approved) + ' cards approved, and ' + show(t.card_received) + ' written down as received.</p>' +
+      '<div class="scroll by-district"><table><thead><tr><th scope="col">District</th><th scope="col">Workers</th><th scope="col">Approved</th><th scope="col">Card received</th><th scope="col">With the board</th><th scope="col">To check</th><th scope="col">No mobile</th></tr></thead><tbody>' + sum.districts.map(line).join('') + '</tbody></table></div>' +
+      '<form id="search" class="search" novalidate><label class="wide">Card number, phone number or full name<input name="q" autocomplete="off" spellcheck="false" maxlength="80"></label>' + pick('card_status', 'Card', CARD) + pick('card_received', 'Received', GOT) +
+      '<label class="tick"><input type="checkbox" name="needs_check"> Only records to check</label><button class="btn" type="submit">Search</button></form><div id="hits" aria-live="polite"></div></div></section>';
+  }
+  function searchFor(f, after) {
+    var q = f.elements.q.value.trim(), digits = q.replace(/[\s-]/g, ''), p = new URLSearchParams({ limit: 25 }), hits = main.querySelector('#hits');
+    if (q) p.set(/^(\+?91|0)?[6-9]\d{9}$/.test(digits) ? 'phone' : /\d/.test(q) ? 'registration_no' : 'name', q);
+    ['card_status', 'card_received'].forEach(function (k) { if (f.elements[k].value) p.set(k, f.elements[k].value); }); if (f.elements.needs_check.checked) p.set('needs_check', 'true'); if (after) p.set('after', after);
+    return app.api('GET', '/v1/records?' + p).then(function (l) {
+      if (!l.items.length) { hits.innerHTML = '<p class="empty">No worker in your districts fits this.</p>'; return; }
+      hits.innerHTML = '<p class="soft">Names are shortened here. Every record you open is logged.</p><div class="scroll"><table class="hits"><thead><tr><th scope="col">Name</th><th scope="col">Record</th><th scope="col">District</th><th scope="col">Card</th><th scope="col">Received</th><th scope="col">Last camp</th><th scope="col">To check</th></tr></thead><tbody>' +
+        l.items.map(function (r) { return '<tr><td>' + esc(r.display_name) + '</td><td><button class="btn quiet small" type="button" data-open="' + esc(r.worker_id) + '">Open</button></td><td>' + esc(r.district || '') + '</td><td>' + CARD[r.card_status] + '</td><td>' + GOT[r.card_received] + '</td><td>' + (r.last_camp ? nice(r.last_camp, true) : '-') + '</td><td>' + (r.needs_check.map(function (c) { return CHECK[c] || esc(c); }).join('. ') || '-') + '</td></tr>'; }).join('') +
+        '</tbody></table></div>' + (l.has_more ? '<p><button class="btn quiet" type="button" data-more="' + esc(l.next_after) + '">Next 25</button></p>' : '') + '<div id="one" tabindex="-1"></div>';
+    });
+  }
+  function openRecord(id, reason) {
+    var box = main.querySelector('#one');
+    return app.api('GET', '/v1/workers/' + id + '/record' + (reason ? '?reason=' + encodeURIComponent(reason) : '')).then(function (r) {
+      var row = function (k, v) { return v ? '<dt>' + k + '</dt><dd>' + v + '</dd>' : ''; }, yes = function (v) { return v === undefined || v === null ? '' : v ? 'Yes' : 'No'; };
+      box.innerHTML = '<div class="record"><h3>' + esc(r.name) + '</h3><dl>' + row('Card', CARD[r.card_status] + (r.is_renewal && r.card_status !== 'renewal' ? ', a renewal' : '')) + row('Card received', GOT[r.card_received]) + row('Card number', esc(r.registration_no || '')) + row('Good until', r.valid_until ? nice(r.valid_until, true) : '') +
+        row('Receipt number', esc(r.receipt_no || '')) + row('Phone', esc(r.phone || 'None')) + row('Village', esc(r.village || '')) + row('District', esc(r.district || '')) + row('E-Shram', yes(r.has_eshram)) + row('PMSBY', yes(r.has_pmsby)) + row('Health screening', yes(r.health_screened)) +
+        row('Camps', r.camps.map(function (c) { return (c.date ? nice(c.date, true) : 'No date') + ', ' + esc([c.site, c.mandal, c.district].filter(Boolean).join(', ')) + (c.field_worker ? ' (' + esc(c.field_worker) + ')' : ''); }).join('<br>')) + row('To check', (r.needs_check || []).map(function (c) { return CHECK[c] || esc(c); }).join('<br>')) + '</dl>' +
+        (r.masked ? '<form id="why" class="search" novalidate data-id="' + esc(id) + '"><label class="wide">Why do you need the full details? This is logged with your name.<input name="reason" maxlength="200" autocomplete="off"></label><button class="btn" type="submit">Show full details</button></form>'
+          : '<p>For a worker without a phone, once you know who they are:</p><button class="btn quiet" type="button" data-signin="' + esc(id) + '">Give a sign-in code</button>') + '<div class="given" aria-live="polite"></div></div>'; box.focus();
+    });
+  }
+  function signInCode(b) {
+    var out = b.parentNode.querySelector('.given'); b.disabled = true;
+    return app.api('POST', '/v1/workers/' + b.getAttribute('data-signin') + '/sign-in-code').then(function (c) { out.innerHTML = '<div class="once" role="status">Code for this worker<bdi>' + esc(c.code) + '</bdi>It works once, for 24 hours. The worker picks “I have a code from Ankita’s staff” and then makes a PIN. It is not shown again.</div>'; }).finally(function () { b.disabled = false; });
+  }
+  function hitch(e) { if (e.code !== 'ended') { var h = main.querySelector('#one .given') || main.querySelector('#hits'); h.innerHTML = '<p class="wrong" role="alert">' + esc(e.status === 422 ? 'Write a reason of at least 3 letters.' : e.status === 404 ? 'This worker is not in your districts.' : app.trouble(e)) + '</p>'; } }
+
   /* ---------- the page ---------- */
   var SCHEME = { DEATH_NATURAL: 'When a worker dies', DEATH_ACCIDENTAL: 'Death in an accident', FUNERAL_EXPENSES: 'Last rites', EDU_SCHOLARSHIP: 'Children’s education', MATERNITY: 'Childbirth', MARRIAGE_ASSISTANCE: 'Marriage', PENSION: 'Pension' };
   var where = app.me.all_regions ? 'All districts' : app.me.regions.map(function (r) { return r.district || r.state; }).slice(0, 4).join(', ') + (app.me.regions.length > 4 ? ' and ' + (app.me.regions.length - 4) + ' more' : ''), turn = 0;
@@ -152,7 +191,7 @@ window.AnkitaOffice = function (app) {
   }
   function said(e) { if (e.code !== 'ended') { main.querySelector('.metrics').innerHTML = '<p class="wrong" role="alert">' + esc(app.trouble(e)) + '</p>'; main.querySelector('.metrics').classList.remove('old'); } }
 
-  return Promise.all([app.api('GET', '/v1/admin/dashboard/overview'), app.api('GET', '/v1/admin/dashboard/workers'), app.api('GET', '/v1/admin/dashboard/field-team'), app.me.capabilities.indexOf('manage_techs') >= 0 ? app.api('GET', '/v1/admin/techs?limit=50') : null, app.api('GET', '/v1/me/regions')]).then(function (r) {
+  return Promise.all([app.api('GET', '/v1/admin/dashboard/overview'), app.api('GET', '/v1/admin/dashboard/workers'), app.api('GET', '/v1/admin/dashboard/field-team'), app.me.capabilities.indexOf('manage_techs') >= 0 ? app.api('GET', '/v1/admin/techs?limit=50') : null, app.api('GET', '/v1/me/regions'), app.api('GET', '/v1/records/summary')]).then(function (r) {
     var over = r[0], people = r[1], cat = tile(over, 'category_totals');
     app.show('<div class="office" lang="en" dir="ltr"><section class="office-head"><div class="wrap"><div><h1>How the work is going</h1><p>' + esc(app.me.display_name || 'Office') + ' · ' + esc(where) + '</p></div>' + app.leave + '</div></section>' +
       '<div class="periods" role="group" aria-label="Period"><div class="wrap">' + QUICK.map(function (q, i) { return '<button type="button" aria-pressed="false" data-quick="' + i + '">' + q[0] + '</button>'; }).join('') + options() + '</div></div>' +
@@ -161,7 +200,7 @@ window.AnkitaOffice = function (app) {
       '<div class="figure"><h2>Cards to renew</h2><p>Approved cards by the time left to renew them.</p><div id="renew" class="plot"></div><br><h2>Claims waiting more than 30 days</h2><p>Sent to the board and not yet decided.</p><div id="stuck" class="plot"></div></div></div></section>' +
       '<section><div class="wrap pair-of"><div class="figure"><h2>Where workers come from</h2><p>Home state of every registered worker. One square is one state or territory. Telangana is their place of work.</p><div id="states" class="plot"></div></div>' + (cat ? '<div class="figure"><h2>Social category</h2><p>As recorded on the board’s form. Only state and head office can see this.</p><div id="category" class="plot"></div></div>' : '<div></div>') + '</div></section>' +
       (r[3] ? '<section class="mist"><div class="wrap"><h2>Field team</h2><p>Work in the last 7 days. “Give a code” lets someone join on a new phone or browser.</p><div id="code"></div><div id="team"></div></div></section>' : '') +
-      '<section><div class="wrap caveats"></div></section></div>');
+      recordsPart(r[5]) + '<section><div class="wrap caveats"></div></section></div>');
     main.querySelector('.caveats').innerHTML = Array.from(new Set(over.caveats.concat(people.caveats))).map(function (c) { return '<p>' + esc(c) + '</p>'; }).join('');
     funnel(tile(people, 'funnel_total')); states(tile(people, 'origin_states'));
     var due = {}; tile(over, 'renewals_due').rows.forEach(function (x) { due[x[0]] = x[1]; });
@@ -169,8 +208,10 @@ window.AnkitaOffice = function (app) {
     bars(main.querySelector('#stuck'), tile(people, 'claims_stuck_total').rows.map(function (x) { return [SCHEME[x[0]] || x[0], x[1]]; }).sort(function (a, b) { return (num(b[1]) || 0) - (num(a[1]) || 0); }), 'claims');
     if (cat) bars(main.querySelector('#category'), cat.rows.map(function (x) { return [{ MINORITIES: 'Minorities', OTHERS: 'Others' }[x[0]] || x[0], x[1]]; }), 'workers');
     if (r[3]) team(r[3], r[2], r[4]);
-    main.querySelector('.office').addEventListener('click', function (e) { var b = e.target.closest('[data-quick]'), c = e.target.closest('[data-code]'); if (b) choose(QUICK[+b.getAttribute('data-quick')][1](), b).catch(said); if (c) giveCode(c); });
-    main.querySelector('.office').addEventListener('change', function (e) { var s = e.target.closest('select'); if (s && s.value) choose((s.getAttribute('data-kind') === 'week' ? week : month)(s.value), s).catch(said); });
+    main.querySelector('.office').addEventListener('click', function (e) { var b = e.target.closest('[data-quick]'), c = e.target.closest('[data-code]'); if (b) choose(QUICK[+b.getAttribute('data-quick')][1](), b).catch(said); if (c) giveCode(c);
+      var o = e.target.closest('[data-open]'), m = e.target.closest('[data-more]'), s = e.target.closest('[data-signin]'); if (o) openRecord(o.getAttribute('data-open')).catch(hitch); if (m) searchFor(main.querySelector('#search'), m.getAttribute('data-more')).catch(hitch); if (s) signInCode(s).catch(hitch); });
+    main.querySelector('.office').addEventListener('submit', function (e) { e.preventDefault(); if (e.target.id === 'search') searchFor(e.target).catch(hitch); if (e.target.id === 'why') { var why = e.target.elements.reason.value.trim(); (why.length < 3 ? Promise.reject({ status: 422 }) : openRecord(e.target.getAttribute('data-id'), why)).catch(hitch); } });
+    main.querySelector('.office').addEventListener('change', function (e) { var s = e.target.closest('.periods select'); if (s && s.value) choose((s.getAttribute('data-kind') === 'week' ? week : month)(s.value), s).catch(said); });
     return choose(QUICK[4][1](), main.querySelector('[data-quick="4"]')).catch(said);
   });
 };
