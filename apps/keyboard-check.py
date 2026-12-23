@@ -101,8 +101,15 @@ def find(text, root=None):
             return n if m is None else m
 
 
-def boxes(root=None):
-    return [n for n in (tree() if root is None else root).iter('node') if n.get('class') == 'android.widget.EditText']
+def entry(label):
+    """The box with this label. Not by number: what has been scrolled away does not count any more."""
+    root = tree()
+    names = [box(n) for n in root.iter('node') if n.get('text') == label]
+    for n in root.iter('node'):
+        if n.get('class') == 'android.widget.EditText':
+            x1, y1, x2, y2 = box(n)
+            if any(x1 <= (a + c) / 2 <= x2 and y1 - 16 * DENSITY // 160 <= (b + d) / 2 <= y2 for a, b, c, d in names):
+                return n
 
 
 def keyboard():
@@ -194,18 +201,18 @@ def shot(name):
 
 
 def look(where, button, *entries):
-    """Fills the boxes ENTRIES = (number of the box, what to type, does the keyboard have to go away by itself) and follows BUTTON."""
+    """Fills the boxes ENTRIES = (label of the box, what to type, does the keyboard have to go away by itself) and follows BUTTON."""
     name = re.sub(r'\W+', '-', where)
     said, wrong = [], []
-    for i, (which, value, closes) in enumerate(entries):
+    for i, (label, value, closes) in enumerate(entries):
         for k in range(8):
-            there = boxes()
-            if len(there) > which and whole(there[which], HEIGHT):
+            there = entry(label)
+            if there is not None and whole(there, HEIGHT):
                 break
             swipe(HEIGHT * 9 // 10, up=k < 5)
         else:
-            raise SystemExit(f'FAIL: {where}: no box number {which + 1}')
-        press(there[which])
+            raise SystemExit(f'FAIL: {where}: no box "{label}"; on screen: {[w for x in tree().iter("node") if (w := x.get("text"))]}')
+        press(there)
         top = wait_keyboard(True, 8)
         if top is None:
             shot(name)
@@ -220,14 +227,14 @@ def look(where, button, *entries):
         shell('input', 'text', value)
         if closes:
             if wait_keyboard(False, 4) is not None:
-                wrong.append(f'the keyboard stays up when box {which + 1} is complete')
-                said.append(f'stays up after box {which + 1}')
+                wrong.append(f'the keyboard stays up when "{label}" is complete')
+                said.append(f'stays up after "{label}"')
                 put_away()
         else:
             put_away()
     after = reach(button, HEIGHT)
     shot(name + '-done')
-    said.append(f'keyboard away: button {after or "NOT FOUND"}')
+    said.append(f'keyboard away: button {after or "NOT FOUND, on screen: " + str([w for x in tree().iter("node") if (w := x.get("text"))])}')
     if after != 'at once' and all(c for _, _, c in entries):
         wrong.append('with everything filled in, one has to scroll to the button')
     print(f'{"BAD " if wrong else "ok  "} {where}: ' + '; '.join(said), flush=True)
@@ -251,27 +258,27 @@ def worker(lang, own_name):
         tap(own_name)
         time.sleep(2)
     begin()
-    look(f'worker {lang} phone', t['w_send_code'], (0, PHONE, True))
+    look(f'worker {lang} phone', t['w_send_code'], (t['w_phone_label'], PHONE, True))
     tap(t['w_send_code'])
-    look(f'worker {lang} code', t['w_verify'], (0, WHOLE, True))
+    look(f'worker {lang} code', t['w_verify'], (t['w_otp_label'], WHOLE, True))
     tap(t['w_verify'])
-    look(f'worker {lang} make a PIN', t['w_save'], (0, '4071', True), (1, '4071', True))
+    look(f'worker {lang} make a PIN', t['w_save'], (t['w_pin_label'], '4071', True), (t['w_pin_again'], '4071', True))
     begin()
     tap(t['w_use_pin'])
-    look(f'worker {lang} sign in with PIN', t['w_sign_in'], (0, PHONE, True), (1, '4071', True))
+    look(f'worker {lang} sign in with PIN', t['w_sign_in'], (t['w_phone_label'], PHONE, True), (t['w_pin_label'], '4071', True))
     tap(t['w_forgot_pin'])
-    look(f'worker {lang} forgot PIN', t['w_send_code'], (0, PHONE, True))
+    look(f'worker {lang} forgot PIN', t['w_send_code'], (t['w_phone_label'], PHONE, True))
     tap(t['w_send_code'])
-    look(f'worker {lang} new PIN', t['w_save'], (1, WHOLE, True), (2, '4071', True))
+    look(f'worker {lang} new PIN', t['w_save'], (t['w_otp_label'], WHOLE, True), (t['w_new_pin'], '4071', True))
     begin()
     tap(t['w_staff_use'])
-    look(f'worker {lang} code from staff', t['w_verify'], (0, 'ABCDE12345', False))
+    look(f'worker {lang} code from staff', t['w_verify'], (t['w_otp_label'], 'ABCDE12345', False))
     begin()
-    look(f'worker {lang} shared phone', t['w_send_code'], (0, PHONE, True))
+    look(f'worker {lang} shared phone', t['w_send_code'], (t['w_phone_label'], PHONE, True))
     tap(t['w_send_code'])
-    look(f'worker {lang} shared phone, code', t['w_verify'], (0, MANY, True))
+    look(f'worker {lang} shared phone, code', t['w_verify'], (t['w_otp_label'], MANY, True))
     tap(t['w_verify'])
-    look(f'worker {lang} which card is yours', t['w_verify'], (0, '1202', False))
+    look(f'worker {lang} which card is yours', t['w_verify'], (t['w_last_digits'], '1202', False))
 
 
 def field():
@@ -280,17 +287,17 @@ def field():
     for number in (STAFF_NEW, STAFF_KNOWN):
         fresh('field')
         tap(t['f_phone_go'])
-        look('field phone', t['f_code_send'], (0, number, True))
+        look('field phone', t['f_code_send'], (t['f_phone_label'], number, True))
         tap(t['f_code_send'])
-        look('field code', t['f_continue'], (0, WHOLE, True))
+        look('field code', t['f_continue'], (t['f_code_label'], WHOLE, True))
         tap(t['f_continue'])
         if number == STAFF_NEW:
-            look('field make a PIN', t['f_pin_go'], (0, '407193', True), (1, '407193', True))
+            look('field make a PIN', t['f_pin_go'], (t['f_pin_new'], '407193', True), (t['f_pin_again'], '407193', True))
         else:
-            look('field PIN', t['f_pin_go'], (0, '407193', True))
+            look('field PIN', t['f_pin_go'], (t['f_pin_label'], '407193', True))
     fresh('field')
     tap(t['f_join'])
-    look('field join with a code', t['f_join_go'], (0, 'T-1', False), (1, 'ABCDE12345', False))
+    look('field join with a code', t['f_join_go'], (t['f_employee_code'], 'T-1', False), (t['f_invite_code'], 'ABCDE12345', False))
 
 
 def main():
