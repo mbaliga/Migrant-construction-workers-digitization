@@ -4174,7 +4174,8 @@ paths:
     get:
       tags:
       - Analytics
-      summary: "Canned admin dashboard: overview | field-team | renewals"
+      summary: "Canned admin dashboard: overview | field-team | renewals | activity\
+        \ | origins"
       description: "Fixed queries over the de-identified analytics views, run through\
         \ the same guard, read-only role, region row-level security and small-cell\
         \ suppression as POST /v1/admin/ask: counts below 10 come back as \"<10\"\
@@ -4182,8 +4183,11 @@ paths:
         \ due 30/60/90, claims stuck over 30 days, and category totals (only with\
         \ `view_social_category`; otherwise listed in `omitted_tiles`). `field-team`:\
         \ per-tech and per-day metrics of the last 7 days (employee codes, never names).\
-        \ `renewals`: renewals due by bucket and district. Admin roles only. 404 `dashboard_not_found`.\
-        \ One `dashboard.read` audit row per call (optional `reason`)."
+        \ `renewals`: renewals due by bucket and district. `activity`: team totals\
+        \ per day from `from` to `to` (both included, India dates, default the last\
+        \ 30 days, at most 800 days; days without work are left out). `origins`: workers\
+        \ by home state. Admin roles only. 404 `dashboard_not_found`. One `dashboard.read`\
+        \ audit row per call (optional `reason`)."
       operationId: get_5
       parameters:
       - name: name
@@ -4195,11 +4199,27 @@ paths:
           - overview
           - field-team
           - renewals
+          - activity
+          - origins
       - name: reason
         in: query
         required: false
         schema:
           type: string
+      - name: from
+        in: query
+        description: "First day, `activity` only"
+        required: false
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        description: "Last day, `activity` only"
+        required: false
+        schema:
+          type: string
+          format: date
       responses:
         "200":
           description: OK

@@ -23,7 +23,7 @@ class AnalyticsViewsTest : AnalyticsTestBase() {
         val body = get("/v1/admin/analytics/catalog", coordinator(d)).expect(200).body()
         val relations = body["relations"].associateBy { it["name"].asText() }
         assertEquals(
-            setOf("enrollments_by_district_month", "claims_funnel", "tech_daily_metrics", "renewals_due", "claims_stuck_30d", "graph_edges_agg"), relations.keys,
+            setOf("enrollments_by_district_month", "claims_funnel", "tech_daily_metrics", "renewals_due", "claims_stuck_30d", "graph_edges_agg", "team_output_by_day", "origin_states"), relations.keys,
             "district coordinators do not see social_category_counts",
         )
         for (r in relations.values) {

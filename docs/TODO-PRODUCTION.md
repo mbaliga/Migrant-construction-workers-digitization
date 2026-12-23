@@ -24,7 +24,8 @@
 - [ ] Schedule monthly `audit_log_ensure_partition(next_month)`; partitions exist only through 2028-12, rows beyond land in the default partition
 - [ ] Audit hash-chain verification job and external anchoring (periodic head hash to WORM storage) so truncation of the tail is detectable
 - [ ] change_log pruning/compaction and a cursor-expiry policy for devices that stay offline for long
-- [ ] TLS is assumed to terminate at the edge; add HSTS, trusted-proxy configuration, CORS allow-list for the admin console, and rate limiting at the gateway
+- [ ] TLS is assumed to terminate at the edge; add HSTS, trusted-proxy configuration, and rate limiting at the gateway (the web sign-in is served from the same origin as its API, so it needs no CORS allow-list)
+- [ ] `analytics.team_output_by_day` and `analytics.origin_states` read the base tables on every call; move them into the nightly rollup before the worker table grows past about a million rows
 - [ ] API container: Dockerfile build was not verified in this environment (TLS interception blocked the Gradle download inside docker build); run `docker compose build` in CI and add an image scan
 - [ ] CI runs on GitHub-hosted runners with Docker for Testcontainers; add dependency/vulnerability scanning and SBOM
 

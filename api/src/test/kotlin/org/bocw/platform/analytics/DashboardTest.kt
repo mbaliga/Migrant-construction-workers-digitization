@@ -52,4 +52,41 @@ class DashboardTest : AnalyticsTestBase() {
         assertEquals("dashboard_not_found", get("/v1/admin/dashboard/secret", coordinator(d)).expect(404).body()["code"].asText())
         get("/v1/admin/dashboard/overview", newTechIn().token).expect(403)
     }
+
+    @Test
+    fun `activity counts the team's work per day inside the asked days and the caller's district only`() {
+        val d = newDistrict(); val other = newDistrict(); val today = todayInIndia()
+        val ws = seedEnrollments(d, 3); seedEnrollments(other, 5)
+        // one worker registered 5 days ago, with a claim filed 4 days ago and paid 3 days ago
+        val noon = { day: java.time.LocalDate -> java.sql.Timestamp.from(day.atTime(12, 0).atZone(java.time.ZoneId.of("Asia/Kolkata")).toInstant()) }
+        owner.update("UPDATE worker SET created_at = ? WHERE id = ?", noon(today.minusDays(5)), ws[0])
+        val scheme = owner.queryForObject("SELECT id FROM scheme WHERE code = 'MATERNITY'", java.util.UUID::class.java)
+        owner.update(
+            """INSERT INTO claim (id, worker_id, scheme_id, claimant_type, claimant_id, filed_on, status, amount_inr, board_ref_no, status_changed_at)
+               VALUES (?, ?, ?, 'worker', ?, ?, 'paid', 1000, 'REF-1', ?)""",
+            java.util.UUID.randomUUID(), ws[0], scheme, ws[0], today.minusDays(4), noon(today.minusDays(3)),
+        )
+        fun days(vararg q: Pair<String, String>): Map<String, List<Int>> =
+            tile(get("/v1/admin/dashboard/activity", coordinator(d), *q).expect(200).body(), "team_output_by_day")["rows"].associate { r -> r[0].asText() to r.drop(1).map { it.asInt() } }
+
+        val all = days()
+        assertEquals(listOf(2, 3, 0, 0), all[today.toString()], "small numbers of staff work are shown, other districts are not counted")
+        assertEquals(listOf(1, 0, 0, 0), all[today.minusDays(5).toString()])
+        assertEquals(listOf(0, 0, 1, 0), all[today.minusDays(4).toString()])
+        assertEquals(listOf(0, 0, 0, 1), all[today.minusDays(3).toString()])
+        assertEquals(setOf(today.minusDays(4).toString(), today.minusDays(3).toString()), days("from" to today.minusDays(4).toString(), "to" to today.minusDays(1).toString()).keys)
+        for ((from, to) in listOf(today to today.minusDays(1), today.minusDays(900) to today)) {
+            assertEquals("validation_failed", get("/v1/admin/dashboard/activity", coordinator(d), "from" to from.toString(), "to" to to.toString()).expect(422).body()["code"].asText())
+        }
+    }
+
+    @Test
+    fun `origins lists home states and hides small groups`() {
+        val d = newDistrict()
+        val ws = seedEnrollments(d, 16)
+        ws.take(12).forEach { owner.update("UPDATE worker SET is_migrant = true, origin_state = 'Odisha' WHERE id = ?", it) }
+        ws.drop(12).forEach { owner.update("UPDATE worker SET is_migrant = true, origin_state = 'Bihar' WHERE id = ?", it) }
+        val rows = tile(get("/v1/admin/dashboard/origins", coordinator(d)).expect(200).body(), "origin_states")["rows"].associate { it[0].asText() to it[1].asText() }
+        assertEquals(mapOf("Bihar" to "<10", "Odisha" to "12"), rows)
+    }
 }
