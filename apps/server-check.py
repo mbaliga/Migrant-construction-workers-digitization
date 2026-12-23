@@ -25,14 +25,23 @@ def shell(*a, check=True):
 
 def nodes():
     for _ in range(8):
-        shell('uiautomator', 'dump', '/sdcard/ui.xml', check=False)
+        said = shell('uiautomator', 'dump', '/sdcard/ui.xml', check=False)
         raw = adb('exec-out', 'cat', '/sdcard/ui.xml', check=False)
         shell('rm', '-f', '/sdcard/ui.xml', check=False)
         try:
             return list(ET.fromstring(raw).iter('node'))
         except ET.ParseError:
             time.sleep(1)
-    raise SystemExit('FAIL: the screen could not be read')
+    print('FAIL: the screen could not be read:', said.strip())
+    phone_state()
+    raise SystemExit(1)
+
+
+def phone_state():
+    """Is it the phone (asleep, locked, busy) or the app?"""
+    for what, words in (('power', 'mWakefulness=|mLastUserActivityTime=|mStayOn='), ('window', 'mCurrentFocus|mFocusedApp|isKeyguardShowing|mDreamingLockscreen')):
+        print(shell(f"dumpsys {what} | grep -E '{words}'", check=False))
+    print(adb('logcat', '-d', '-t', '400', 'AndroidRuntime:E', 'ActivityManager:W', 'ActivityTaskManager:I', 'keystore2:W', '*:S', check=False).decode(errors='replace')[-5000:])
 
 
 def words(ns=None):
@@ -42,7 +51,7 @@ def words(ns=None):
 def fail(why):
     shot('failed')
     print(f'FAIL: {why}\n  on screen: {words()}')
-    print(adb('logcat', '-d', '-t', '150', '*:W', check=False).decode(errors='replace')[-6000:])
+    phone_state()
     raise SystemExit(1)
 
 
@@ -226,6 +235,9 @@ def tech():
 
 def main():
     shell('settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0')
+    # with a PIN set, a phone that falls asleep between two steps is locked, and nothing can be opened or read any more
+    shell('svc', 'power', 'stayon', 'true')
+    shell('settings', 'put', 'system', 'screen_off_timeout', '1800000')
     shell('locksettings', 'set-pin', LOCK)
     for app in ('worker', 'field'):
         adb('install', '-r', f'{sys.argv[1]}/{app}-debug.apk')
