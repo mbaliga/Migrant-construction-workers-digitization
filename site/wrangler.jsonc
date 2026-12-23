@@ -1,0 +1,14 @@
+{
+  // ankita.support: static pages only, no Worker code, so nothing here can receive personal data.
+  "$schema": "https://unpkg.com/wrangler@4/config-schema.json",
+  "name": "ankita-support",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  // These attach only once the domain's nameservers point to Cloudflare. A deploy before that fails at this step.
+  "routes": [
+    { "pattern": "ankita.support", "custom_domain": true },
+    { "pattern": "www.ankita.support", "custom_domain": true }
+  ],
+  "assets": { "directory": "./dist", "html_handling": "auto-trailing-slash", "not_found_handling": "404-page" }
+}
