@@ -40,7 +40,9 @@ tags:
   description: Consent per purpose; required before a worker can be active.
 - name: Deleting a record
   description: "Hiding can be undone. Deleting for good needs the worker, a field\
-    \ tech and an admin, each from their own sign-in."
+    \ tech and an admin, each from their own sign-in. For a worker who cannot answer:\
+    \ the record is hidden, the family confirms and a field tech checks their papers,\
+    \ then two admins approve."
 - name: Dependants and nominees
   description: Item 5 (dependants) and item 6 (nominees) of Form XXVII.
 - name: Eligibility
@@ -675,6 +677,44 @@ paths:
       responses:
         "204":
           description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/erasure/family:
+    post:
+      tags:
+      - Deleting a record
+      summary: "The worker cannot answer: a field tech records the family's yes and\
+        \ the papers they have seen"
+      description: "Only for a hidden record (409 `not_hidden`). `family_proof` is\
+        \ always needed, `death_certificate` when the worker died (422 `papers`).\
+        \ 409 `already_asked`, `same_person`. Two admins have to approve after it."
+      operationId: family
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FamilyAsk"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ErasureItem"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -2098,6 +2138,37 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/admin/workers/{id}/erasure/approve:
+    post:
+      tags:
+      - Deleting a record
+      summary: "The first of two admins approves, on the family's way"
+      description: "Deletes nothing. A second admin finishes it with POST /v1/admin/workers/{id}/erase.\
+        \ 409 `approved_already` when another admin was first, `not_family` when the\
+        \ worker answers for themselves, `same_person`."
+      operationId: approve
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ErasureItem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/admin/workers/{id}/erase:
     post:
       tags:
@@ -2105,10 +2176,12 @@ paths:
       summary: "The admin's check, the last of three: erase a worker for good"
       description: "409 `checks_missing` with `missing` until the worker (POST /v1/me/erasure)\
         \ and a field tech (POST /v1/workers/{id}/erasure/confirm) have agreed; 409\
-        \ `same_person`. Then soft deletes the worker, dependants and nominees, removes\
-        \ blind indexes and clear-text identifiers, revokes sessions and destroys\
-        \ the worker's data keys (all purposes): the remaining ciphertext can never\
-        \ be decrypted again. Needs a `reason`. Idempotent."
+        \ `same_person`. When the family answered for the worker (POST /v1/workers/{id}/erasure/family),\
+        \ another admin has to have approved before (`missing: [first_admin]`). Then\
+        \ soft deletes the worker, dependants and nominees, removes blind indexes\
+        \ and clear-text identifiers, revokes sessions and destroys the worker's data\
+        \ keys (all purposes): the remaining ciphertext can never be decrypted again.\
+        \ Needs a `reason`. Idempotent."
       operationId: erase
       parameters:
       - name: id
@@ -4551,6 +4624,32 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/erasures/hidden:
+    get:
+      tags:
+      - Deleting a record
+      summary: "Hidden records in the field tech's area (`confirm_erase`), newest\
+        \ first"
+      description: "To find the record when the family comes. Names are in full, because\
+        \ the tech has to compare them with the papers. Audited."
+      operationId: hiddenForTech
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HiddenWorker"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/claims/stale:
     get:
       tags:
@@ -5923,14 +6022,30 @@ components:
           type: boolean
         missing:
           type: array
-          description: "Not yet given: `worker`, `field_tech`. Empty: an admin can\
-            \ finish it."
+          description: "Not yet given: `worker`, `field_tech`, or `first_admin` on\
+            \ the family's way. Empty: an admin can finish it, and on the family's\
+            \ way it has to be another admin."
           items:
             type: string
         worker_used_staff_code:
           type: boolean
           description: "The worker signed in with a code from staff around then, not\
             \ with their own phone: worth a second look"
+        path:
+          type: string
+          description: "`family`: the worker cannot answer, so the record is hidden,\
+            \ the family has confirmed, and two admins have to approve"
+          enum:
+          - worker
+          - family
+        family:
+          oneOf:
+          - $ref: "#/components/schemas/FamilyYes"
+          - type: "null"
+        you_approved:
+          type: boolean
+          description: "Family's way: the caller is the admin who approved first,\
+            \ so somebody else has to finish it"
       required:
       - asked_at
       - asked_by
@@ -5938,10 +6053,72 @@ components:
       - id
       - missing
       - name
+      - path
       - tech_confirmed
       - worker_confirmed
       - worker_id
       - worker_used_staff_code
+      - you_approved
+    FamilyYes:
+      type: object
+      properties:
+        cannot:
+          type: string
+          description: Why the worker cannot answer
+          enum:
+          - died
+          - cannot_reach
+        name:
+          type: string
+          description: "In full for a field tech, initials for the office"
+        relation:
+          type: string
+          enum:
+          - spouse
+          - child
+          - parent
+          - sibling
+          - other
+        papers:
+          type: array
+          description: "What the field tech has seen: `family_proof`, `death_certificate`"
+          items:
+            type: string
+      required:
+      - cannot
+      - name
+      - papers
+      - relation
+    FamilyAsk:
+      type: object
+      properties:
+        cannot:
+          type: string
+          enum:
+          - died
+          - cannot_reach
+        name:
+          type: string
+          description: Who of the family said yes
+        relation:
+          type: string
+          enum:
+          - spouse
+          - child
+          - parent
+          - sibling
+          - other
+        papers:
+          type: array
+          description: "`family_proof` always, `death_certificate` too when the worker\
+            \ died"
+          items:
+            type: string
+      required:
+      - cannot
+      - name
+      - papers
+      - relation
     EnrollmentCreateRequest:
       type: object
       properties:
@@ -9375,6 +9552,35 @@ components:
       - role
       - subject
       - ui_mode
+    HiddenWorker:
+      type: object
+      properties:
+        worker_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        district:
+          type:
+          - string
+          - "null"
+        hidden_at:
+          type: string
+          format: date-time
+        reason:
+          type:
+          - string
+          - "null"
+        hidden_by:
+          type: string
+        asked:
+          type: boolean
+          description: There is an open request to delete it for good
+      required:
+      - asked
+      - hidden_at
+      - name
+      - worker_id
     ClaimPage:
       type: object
       properties:
@@ -9769,31 +9975,6 @@ components:
       required:
       - as_of
       - schemes
-    HiddenWorker:
-      type: object
-      properties:
-        worker_id:
-          type: string
-          format: uuid
-        name:
-          type: string
-        district:
-          type:
-          - string
-          - "null"
-        hidden_at:
-          type: string
-          format: date-time
-        reason:
-          type:
-          - string
-          - "null"
-        hidden_by:
-          type: string
-      required:
-      - hidden_at
-      - name
-      - worker_id
     TechListItem:
       type: object
       description: "Field tech in lists: never the phone number."

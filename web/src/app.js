@@ -270,7 +270,7 @@
     if (reason.length < 3) { out.textContent = T.h_why; return; }
     b.disabled = true; out.textContent = '';
     (hide ? api('DELETE', '/v1/workers/' + id + '?reason=' + encodeURIComponent(reason)) : api('POST', '/v1/workers/' + id + '/erasure', { reason: reason })).then(function () {
-      if (hide) f.closest('.found').innerHTML = say('p', 'h_done', 'strong') + say('p', 'h_p'); else { f.closest('details').outerHTML = say('p', 'q_done', 'strong'); requests(); }
+      if (hide) { f.closest('.found').innerHTML = say('p', 'h_done', 'strong') + say('p', 'h_p'); if (may('confirm_erase')) hiddenOnes(); } else { f.closest('details').outerHTML = say('p', 'q_done', 'strong'); requests(); }
       dispatchEvent(new Event('ankita:page'));
     }).catch(function (e) { b.disabled = false; if (e.code !== 'ended') out.textContent = stepSays(e); });
   }
@@ -279,14 +279,40 @@
     var box = document.getElementById('requests');
     return get('/v1/erasures').then(function (list) {
       box.innerHTML = !list.length ? '' : '<section class="mist"><div class="wrap">' + say('h2', 'q_h') + list.map(function (e) {
-        return '<div class="found"><h3>' + esc(e.name) + (e.district ? ' <small>' + esc(e.district) + '</small>' : '') + '</h3>' + (e.reason ? '<p>' + esc(e.reason) + '</p>' : '') + say('p', e.worker_confirmed ? 'q_w1' : 'q_w0') + (e.tech_confirmed ? say('p', 'q_f1') : say('p', 'q_ask', 'strong')) +
+        return '<div class="found"><h3>' + esc(e.name) + (e.district ? ' <small>' + esc(e.district) + '</small>' : '') + '</h3>' + (e.reason ? '<p>' + esc(e.reason) + '</p>' : '') +
+          (e.family ? '<p>' + esc(e.family.name) + ' · ' + esc(T['k_' + e.family.relation]) + '</p>' + say('p', 'k_done') : say('p', e.worker_confirmed ? 'q_w1' : 'q_w0') + (e.tech_confirmed ? say('p', 'q_f1') : say('p', 'q_ask', 'strong'))) +
           '<div class="row"><button class="btn quiet" type="button" data-act="q-no" data-id="' + esc(e.worker_id) + '">' + esc(T.x_no) + '</button>' + (e.tech_confirmed ? '' : '<button class="btn danger" type="button" data-act="q-yes" data-id="' + esc(e.worker_id) + '">' + esc(T.q_yes) + '</button>') + '</div><p class="wrong" role="alert"></p></div>';
       }).join('') + '</div></section>';
     });
   }
   function answer(b, yes) {
     var id = b.getAttribute('data-id'), out = b.closest('.found').querySelector('.wrong'); b.disabled = true;
-    api(yes ? 'POST' : 'DELETE', '/v1/workers/' + id + '/erasure' + (yes ? '/confirm' : '')).then(requests).catch(function (e) { b.disabled = false; if (e.code !== 'ended') out.textContent = stepSays(e); });
+    api(yes ? 'POST' : 'DELETE', '/v1/workers/' + id + '/erasure' + (yes ? '/confirm' : '')).then(function () { return Promise.all([requests(), hiddenOnes()]); }).catch(function (e) { b.disabled = false; if (e.code !== 'ended') out.textContent = stepSays(e); });
+  }
+  // Hidden records in this area. When the worker cannot answer any more, the family says yes here, with a field tech who looks at their papers.
+  var KIN = ['spouse', 'child', 'parent', 'sibling', 'other'];
+  function hiddenOnes() {
+    var box = document.getElementById('hidden'), tick = function (type, name, v, k) { return '<label class="tick"><input type="' + type + '" name="' + name + '" value="' + v + '"> <span data-say>' + esc(T[k]) + '</span></label>'; };
+    return get('/v1/erasures/hidden').then(function (list) {
+      list = list.filter(function (w) { return !w.asked; });
+      box.innerHTML = !list.length ? '' : sect(say('h2', 'k_h') + say('p', 'k_p') + say('p', 'k_self', 'strong') + list.map(function (w) {
+        return '<div class="found"><h3>' + esc(w.name) + (w.district ? ' <small>' + esc(w.district) + '</small>' : '') + '</h3><p><bdi>' + day(w.hidden_at.slice(0, 10)) + '</bdi>' + (w.reason ? ' · ' + esc(w.reason) : '') + '</p>' +
+          '<details class="step"><summary>' + esc(T.k_b) + '</summary><form class="signin family" novalidate data-id="' + esc(w.worker_id) + '">' +
+          '<fieldset><legend data-say>' + esc(T.k_why) + '</legend>' + tick('radio', 'cannot', 'died', 'k_died') + tick('radio', 'cannot', 'cannot_reach', 'k_reach') + '</fieldset>' + field('k_name', 'name="name" autocomplete="off" maxlength="120" class="wide"') +
+          '<label class="field"><span data-say>' + esc(T.k_rel) + '</span><span class="box"><select name="relation"><option value=""></option>' + KIN.map(function (k) { return '<option value="' + k + '">' + esc(T['k_' + k]) + '</option>'; }).join('') + '</select></span></label>' +
+          '<fieldset><legend data-say>' + esc(T.k_seen) + '</legend>' + tick('checkbox', 'papers', 'family_proof', 'k_fam') + tick('checkbox', 'papers', 'death_certificate', 'k_cert') + '</fieldset>' +
+          '<p class="wrong" role="alert"></p><button class="btn danger" type="submit">' + esc(T.k_yes) + '</button></form></details></div>';
+      }).join(''));
+      dispatchEvent(new Event('ankita:page'));
+    });
+  }
+  function familySays(f) {
+    var picked = function (n) { return [].filter.call(f.elements[n], function (i) { return i.checked; }).map(function (i) { return i.value; }); }, out = f.querySelector('.wrong'), b = f.querySelector('button');
+    var body = { cannot: picked('cannot')[0], name: f.elements.name.value.trim(), relation: f.elements.relation.value, papers: picked('papers') };
+    if (!body.cannot || body.name.length < 2 || !body.relation || body.papers.indexOf('family_proof') < 0 || (body.cannot === 'died' && body.papers.length < 2)) { out.textContent = T.k_e; return; }
+    b.disabled = true; out.textContent = '';
+    api('POST', '/v1/workers/' + f.getAttribute('data-id') + '/erasure/family', body).then(function () { return Promise.all([requests(), hiddenOnes()]); })
+      .then(function () { var r = document.getElementById('requests'); r.scrollIntoView(); }).catch(function (e) { b.disabled = false; if (e.code !== 'ended') out.textContent = e.status === 422 ? T.k_e : stepSays(e); });
   }
   function foundOne(w) {
     var k = listState(w), got = k[1] && k[1].got;
@@ -306,7 +332,7 @@
       var s = r[0], n = function (v, k) { return '<li><strong data-say><bdi>' + esc(v) + '</bdi></strong>' + say('span', k) + '</li>'; }, list = r[1].items.filter(function (w) { return w.renewal_due_on; });
       show(head('field', 'f_week', '<p class="lede"><bdi>' + esc(me.display_name) + '</bdi> · ' + (me.regions || []).map(function (x) { return esc(x.district || x.state); }).join(', ') + '</p>' + (s.on_shift_now ? say('p', 'f_on', 'strong') : '')) +
         sect('<ul class="numbers">' + n(s.enrollments_this_week, 'f_forms') + n(s.workers_registered_this_week, 'f_workers') + n(Math.round(s.hours_on_site_this_week * 10) / 10, 'f_hours') + n(s.enrollments_total, 'f_total') + '</ul>' + '<p class="app-note">' + PIC.getappclear + '<span data-say>' + esc(T.f_app) + '</span></p>') +
-        sect('<form id="find" class="signin" novalidate>' + say('h2', 'f_find_h') + field('f_find', 'name="q" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" class="wide"') + '<p class="wrong" role="alert"></p><button class="btn" type="submit">' + esc(T.f_find_b) + '</button></form><div id="found" aria-live="polite"></div>') + '<div id="requests"></div>' +
+        sect('<form id="find" class="signin" novalidate>' + say('h2', 'f_find_h') + field('f_find', 'name="q" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" class="wide"') + '<p class="wrong" role="alert"></p><button class="btn" type="submit">' + esc(T.f_find_b) + '</button></form><div id="found" aria-live="polite"></div>') + '<div id="requests"></div><div id="hidden"></div>' +
         sect(say('h2', 'f_renew_h') + (list.length ? say('p', 'f_renew_p') + '<ul class="due">' + list.map(function (w) { return '<li><span>' + esc(w.display_name) + (w.present_district ? ' <small>' + esc(w.present_district) + '</small>' : '') + '</span><bdi>' + day(w.renewal_due_on) + '</bdi></li>'; }).join('') + '</ul>' : say('p', 'f_renew_none')), 'mist') + sect(leave()));
       onSubmit('find', function (f) {
         var q = value(f, 'q'), n = national(q), out = document.getElementById('found'); out.innerHTML = ''; if (!q) return;
@@ -315,7 +341,8 @@
           .then(function (list) { out.innerHTML = list.length ? list.map(foundOne).join('') : say('p', 'f_none', 'strong'); });
       });
       document.getElementById('found').addEventListener('submit', function (e) { e.preventDefault(); if (e.target.matches('.reason')) step(e.target); });
-      if (may('confirm_erase')) return requests();
+      document.getElementById('hidden').addEventListener('submit', function (e) { e.preventDefault(); if (e.target.matches('.family')) familySays(e.target); });
+      if (may('confirm_erase')) return Promise.all([requests(), hiddenOnes()]);
     });
   }
 

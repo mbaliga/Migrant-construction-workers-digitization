@@ -143,7 +143,7 @@ def call(method, path, token=None, body=None):
     if token:
         r.add_header('authorization', 'Bearer ' + token)
     with urllib.request.urlopen(r, timeout=20) as a:
-        return json.load(a)
+        return json.loads(a.read() or 'null')
 
 
 def done(what):
@@ -333,12 +333,49 @@ def three_checks():
     done('the admin finished it: worker, field tech and admin have each said yes')
 
 
-def refused(what, who):
+def family():
+    """The worker cannot answer any more: hidden, the family with a field tech who sees their papers, then two admins."""
+    admin = staff_token('6000009101')
+    call('POST', '/v1/admin/access/people', admin, {'name': 'Second Admin', 'phone': '6000009190', 'role_id': '0a000000-0000-4000-8000-000000000001'})
+    second = staff_token('6000009190')
+    rec = call('GET', '/v1/records?registration_no=ALOSMP/2025/01205', admin)['items'][0]['worker_id']
+    erase = lambda who: lambda: call('POST', f'/v1/admin/workers/{rec}/erase', who, {'reason': 'family test'})
+    call('DELETE', f'/v1/workers/{rec}?reason=died', admin)
+    refused(erase(admin), 'an admin, before the family has said yes,')
+    staff_in('6000009111')
+    see('Check in|Check out|On shift')
+    tap('^Workers$')
+    see('Search name')
+    fill(0, 'zzzz')
+    shell('input', 'keyevent', '111')
+    tap('The family wants it deleted for good', scroll=True)
+    tap('^The worker has died', scroll=True)
+    see('Name of the family member', scroll=True)
+    fill(len([n for n in nodes() if n.get('class') == 'android.widget.EditText']) - 1, 'Sample Laxmi')
+    shell('input', 'keyevent', '111')
+    tap('^Husband or wife', scroll=True)
+    tap('^A paper that shows they are family', scroll=True)
+    tap('^The family says yes, delete it', scroll=True)
+    see('Fill in everything')
+    tap('^The death certificate')
+    shot('field-family')
+    tap('^The family says yes, delete it', scroll=True)
+    see('Now two admins have to say yes', scroll=True)
+    shot('field-family-yes')
+    done('field tech: saw the papers and wrote down the yes of the family')
+    refused(erase(admin), 'one admin, after the family,')
+    call('POST', f'/v1/admin/workers/{rec}/erasure/approve', admin)
+    refused(erase(admin), 'the same admin twice', 'same_person')
+    erase(second)()
+    done('the second admin finished it: hidden, family, two admins')
+
+
+def refused(what, who, why='checks_missing'):
     try:
         what()
     except urllib.error.HTTPError as e:
         code = json.load(e).get('code')
-        if e.code == 409 and code == 'checks_missing':
+        if e.code == 409 and code == why:
             done(f'{who} cannot delete a record for good')
             return
         raise SystemExit(f'FAIL: {who}: {e.code} {code}')
@@ -361,6 +398,7 @@ def main():
     office()
     tech()
     three_checks()
+    family()
     crash = adb('logcat', '-d', '-b', 'crash').decode(errors='replace')
     if 'support.ankita' in crash:
         print(crash[:3000]); raise SystemExit('FAIL: an app crashed')

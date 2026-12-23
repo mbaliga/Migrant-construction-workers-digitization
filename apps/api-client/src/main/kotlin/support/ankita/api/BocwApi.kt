@@ -191,6 +191,12 @@ class BocwApi(
 
     suspend fun confirmErasure(workerId: String): ErasureItem = send("POST", "/v1/workers/${seg(workerId)}/erasure/confirm", "{}".toRequestBody(JSON))
 
+    /** Hidden records in this area: where the family of a worker who cannot answer is written down. */
+    suspend fun hiddenRecords(): List<HiddenRecord> = send("GET", "/v1/erasures/hidden", serializer = ListSerializer(HiddenRecord.serializer()))
+
+    /** The family's yes, with the papers this field tech has seen. Two admins have to approve after it. */
+    suspend fun familyErasure(workerId: String, yes: FamilyYes): ErasureItem = send("POST", "/v1/workers/${seg(workerId)}/erasure/family", body(yes))
+
     suspend fun refuseErasure(workerId: String) = sendUnit("DELETE", "/v1/workers/${seg(workerId)}/erasure", null)
 
     /** Takes the record out of sight. Nothing is deleted: the office can bring it back. */
