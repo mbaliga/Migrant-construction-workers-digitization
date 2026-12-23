@@ -99,6 +99,15 @@ sample_records() { # loads once, like the seed
   say "Loading the made-up camp records."; records "${IMPORTER[@]}" --sample
 }
 
+# another web server on this machine would keep Caddy from starting: say so before the long build, not after it
+ports_free() {
+  [ -n "$(dc ps -q --status running caddy 2>/dev/null)" ] && return
+  local taken
+  taken=$({ sudo -n ss -Hltnp '( sport = :80 or sport = :443 )' || ss -Hltnp '( sport = :80 or sport = :443 )'; } 2>/dev/null || true)
+  [ -z "$taken" ] || die "something else on this machine already uses the web ports (80 and 443). Stop it, then run this again:
+$taken"
+}
+
 wait_api() {
   for _ in $(seq 1 90); do
     [ "$(docker inspect -f '{{.State.Health.Status}}' "$(dc ps -q api)" 2>/dev/null)" = healthy ] && return
@@ -113,6 +122,7 @@ shift || true
 case "$cmd" in
   up)
     make_env
+    ports_free
     images
     dc up -d --wait postgres
     if seeded; then say "Sample data is already loaded."; else say "Loading sample data."; seed; fi
