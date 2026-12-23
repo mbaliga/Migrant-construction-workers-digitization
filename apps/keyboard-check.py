@@ -165,6 +165,8 @@ def tap(text):
     for i in range(12):
         n = find(text)
         if n is not None and whole(n, HEIGHT):
+            while i and (again := find(text)) is not None and box(again) != box(n):
+                n = again        # still gliding after the swipe: a tap would only stop it
             press(n)
             time.sleep(1)
             return
