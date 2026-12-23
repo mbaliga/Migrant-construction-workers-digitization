@@ -18,6 +18,8 @@ data class Problem(
     val errors: List<ProblemFieldError> = emptyList(),
     val currentVersion: Int? = null,
     val conflictId: String? = null,
+    /** With `worker_choice_needed`: several workers use this phone, say which one with this ticket. */
+    val choiceTicket: String? = null,
 ) {
     val statusCode: Int? get() = (status as? JsonPrimitive)?.intOrNull
 }

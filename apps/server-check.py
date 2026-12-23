@@ -86,7 +86,7 @@ def fill(which, text):
 
 def fresh(app):
     shell('pm', 'clear', f'support.ankita.{app}.debug')
-    shell('am', 'start', '-W', '-n', f'support.ankita.{app}.debug/support.ankita.{app}.MainActivity')
+    shell('am', 'start', '-n', f'support.ankita.{app}.debug/support.ankita.{app}.MainActivity')
 
 
 def unlock():
@@ -136,7 +136,7 @@ def worker():
     shot('worker-home')
     done('worker: signed in and sees the schemes: ' + ', '.join(words())[:300])
     tap('^My card$')
-    see('Valid until|Registration no|Status:')
+    see('Valid until|Registration no|The board|You do not have a card')
     shot('worker-card')
     done('worker: sees the labour card')
     tap('^Claims$')
@@ -148,11 +148,30 @@ def worker():
     fresh_start('worker')
     see('Active now|Unlocks on|Renewal due|Not yet eligible|Claimed|Claim in progress')
     done('worker: still signed in after closing the app')
+    fresh('worker')
+    tap('^English$')
+    see('Your mobile number')
+    fill(0, '6000009001')
+    tap('^Send code$')
+    see('Enter the code')
+    fill(0, SECRETS['BETA_TESTER_OTP'])
+    tap('^Continue$')
+    see('Which card is yours')
+    fill(0, '1202')
+    tap('^Continue$')
+    see('Set a 4-digit PIN')
+    tap('^Later$', scroll=True)
+    tap('^My card$')
+    see('ALOSMP/2025/01202')
+    see('The board approved your card')
+    see('Camps where we met you', scroll=True)
+    shot('worker-record')
+    done('worker: one of three on a shared mobile sees only their own record')
 
 
 def fresh_start(app):
     shell('am', 'force-stop', f'support.ankita.{app}.debug')
-    shell('am', 'start', '-W', '-n', f'support.ankita.{app}.debug/support.ankita.{app}.MainActivity')
+    shell('am', 'start', '-n', f'support.ankita.{app}.debug/support.ankita.{app}.MainActivity')
 
 
 def office():

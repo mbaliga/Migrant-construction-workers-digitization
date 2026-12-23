@@ -52,7 +52,6 @@
     <string name="w_aadhaar_last4">Aadhaar: XXXX XXXX %1$s</string>
     <string name="w_registration_no">Registration no. %1$s</string>
     <string name="w_valid_until">Valid until %1$s</string>
-    <string name="w_status">Status: %1$s</string>
     <string name="w_nominee">Nominee</string>
     <string name="w_family">Family</string>
     <string name="w_my_details">My details</string>
@@ -144,4 +143,27 @@
     <string name="w_ask_no_mic">Microphone permission is needed to ask by voice</string>
     <string name="w_voice_unavailable">This phone has no voice for your language yet</string>
     <string name="w_listen_home">You have %1$d schemes.</string>
+    <string name="w_staff_wrong_code">This code is wrong or too old.</string>
+    <string name="w_many_title">Which card is yours?</string>
+    <string name="w_many_hint">More than one person uses this phone number. Type the last 4 numbers of your card number or your receipt number.</string>
+    <string name="w_last_digits">Last 4 numbers</string>
+    <string name="w_last_wrong">These numbers do not match. Look at your card or receipt again.</string>
+    <string name="w_last_whole">Type the whole number.</string>
+    <string name="w_staff_use">I have a code from Ankita’s staff</string>
+    <string name="w_staff_title">Type the code our staff gave you</string>
+    <string name="w_staff_hint">It works once. After that, make a PIN.</string>
+    <string name="w_staff_wrong">This code is wrong or too old. Ask our staff for a new one.</string>
+    <string name="w_card_use">Use my card number</string>
+    <string name="w_card_label">Card number</string>
+    <string name="w_card_wrong">The card number or the PIN is wrong.</string>
+    <string name="w_card_approved">The board approved your card</string>
+    <string name="w_card_got">You have got the card.</string>
+    <string name="w_card_not_got">You have not got the card yet. Ask our staff.</string>
+    <string name="w_card_waiting">The board is checking your form</string>
+    <string name="w_card_renewing">Your card is being renewed</string>
+    <string name="w_card_refused">The board did not approve your form</string>
+    <string name="w_card_none">You do not have a card yet</string>
+    <string name="w_camps">Camps where we met you</string>
+    <string name="w_camp_no_date">Date not written down</string>
+    <string name="w_phone_use">Use my mobile number</string>
 </resources>

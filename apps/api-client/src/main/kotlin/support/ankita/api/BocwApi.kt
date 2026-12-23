@@ -82,7 +82,19 @@ class BocwApi(
         login(send("POST", "/v1/auth/worker/otp/verify", body(OtpVerifyBody(phoneE164, code)), auth = false))
 
     suspend fun pinLogin(phoneE164: String, pin: String): AuthTokens =
-        login(send("POST", "/v1/auth/worker/pin/login", body(PinLoginBody(phoneE164, pin)), auth = false))
+        login(send("POST", "/v1/auth/worker/pin/login", body(PinLoginBody(phone = phoneE164, pin = pin)), auth = false))
+
+    /** For a worker who shares a phone or has none: the number on the labour card and the PIN. */
+    suspend fun pinLoginWithCard(registrationNo: String, pin: String): AuthTokens =
+        login(send("POST", "/v1/auth/worker/pin/login", body(PinLoginBody(registrationNo = registrationNo, pin = pin)), auth = false))
+
+    /** After `worker_choice_needed`: the last digits of the worker's card or receipt say whose record it is. */
+    suspend fun chooseWorker(ticket: String, lastDigits: String): AuthTokens =
+        login(send("POST", "/v1/auth/worker/otp/choose", body(WorkerChoiceBody(ticket, lastDigits)), auth = false))
+
+    /** A one-time code handed over by staff, for a worker without a phone of their own. */
+    suspend fun codeLogin(code: String): AuthTokens =
+        login(send("POST", "/v1/auth/worker/code/login", body(WorkerCodeLoginBody(code)), auth = false))
 
     suspend fun setPin(pin: String) = sendUnit("POST", "/v1/auth/worker/pin/set", body(PinSetBody(pin)))
 
@@ -147,6 +159,9 @@ class BocwApi(
     /** Server-rendered "Listen" clips for one scheme: fallback when on-device text-to-speech lacks the language. */
     suspend fun listen(schemeCode: String, lang: String): ListenResponse =
         send("GET", url("/v1/me/schemes/${seg(schemeCode)}/listen") { addQueryParameter("lang", lang) })
+
+    /** The signed-in worker's own record; the server picks it from the sign-in. */
+    suspend fun myRecord(): Fetched<WorkerRecord> = cachedGet("me.record", "/v1/me/record", WorkerRecord.serializer())
 
     suspend fun worker(id: String): Fetched<WorkerDetail> = cachedGet("worker.$id", "/v1/workers/${seg(id)}", WorkerDetail.serializer())
 
@@ -232,6 +247,18 @@ class BocwApi(
             addQueryParameter("limit", limit.toString())
             addQueryParameter("offset", offset.toString())
         })
+
+    /** One worker by the exact phone or card number, in the tech's own region. The server logs the look. */
+    suspend fun findRecords(phone: String? = null, registrationNo: String? = null): RecordPage = send("GET", url("/v1/records") {
+        phone?.let { addQueryParameter("phone", it) }
+        registrationNo?.let { addQueryParameter("registration_no", it) }
+        addQueryParameter("limit", "10")
+    })
+
+    suspend fun workerRecord(id: String): WorkerRecord = send("GET", "/v1/workers/${seg(id)}/record")
+
+    /** For a worker without a phone, with the worker in front of the tech. Shown once, works once. */
+    suspend fun signInCode(workerId: String): SignInCode = send("POST", "/v1/workers/${seg(workerId)}/sign-in-code", body(JsonObject(emptyMap())))
 
     suspend fun workerSchemes(workerId: String): List<SchemeChip> =
         send("GET", "/v1/workers/${seg(workerId)}/schemes", serializer = ListSerializer(SchemeChip.serializer()))

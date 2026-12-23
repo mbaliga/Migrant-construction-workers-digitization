@@ -31,17 +31,29 @@ offer. Do not switch on `role`.
 
 ## Workers: phone number, then a code or a PIN
 
-A worker can sign in only after a field tech has registered them. The API never says whether a number is registered.
+A worker can sign in only after a field tech has registered them, or after the NGO's own records were loaded ([RECORDS.md](RECORDS.md)).
+The API never says whether a number is registered.
 
 1. `POST /v1/auth/worker/otp/request {phone}` answers `202 {status, expires_in_seconds}` for any well-formed number.
    Send the number with or without `+91`. `400 invalid_phone`; `429 otp_rate_limited` with `Retry-After` (5 an hour for a number, 30 for an address).
 2. `POST /v1/auth/worker/otp/verify {phone, code}` answers tokens. Six digits, 5 minutes, 5 tries. Everything wrong is `401 invalid_otp`.
+3. **`409 worker_choice_needed {choice_ticket, expires_in}`**: the code was right, and more than one worker uses this number. Ask for the last four or
+   more digits of the worker's card number or receipt number, then `POST /v1/auth/worker/otp/choose {choice_ticket, last_digits}` answers tokens.
+   `401 wrong_digits` (five tries), `401 invalid_choice_ticket` (over or used: ask for a new code), `409 more_digits_needed` (type the whole number).
+   Say that several people use the number. The API does not say who or how many, and neither should the screen.
 
 PIN, for when no SMS comes:
 
-- `POST /v1/auth/worker/pin/login {phone, pin}`. Everything wrong is `401 invalid_credentials`, also while the PIN is locked (5 misses, then 1, 2, 4 … 60 minutes).
+- `POST /v1/auth/worker/pin/login {phone, pin}`. Everything wrong is `401 invalid_credentials`, also for a shared number and while the PIN is locked (5 misses, then 1, 2, 4 … 60 minutes).
 - `POST /v1/auth/worker/pin/set {pin}` when signed in. Four digits; `400 weak_pin` for 1111, 1234 and the like.
+- `POST /v1/auth/worker/pin/login {registration_no, pin}`: with the number on the labour card instead of the phone. For workers who share a phone or have none.
+  Capitals, spaces and leading zeros do not matter.
 - Forgotten: `otp/request {phone, purpose: "pin_reset"}`, then `POST /v1/auth/worker/pin/reset {phone, code, new_pin}`. It ends every open session.
+  A shared number answers `409 worker_choice_needed` here too: after `otp/choose` the worker is signed in, so save the new PIN with `pin/set`.
+
+**No phone at all.** Staff look the worker up, check who they are and call `POST /v1/workers/{id}/sign-in-code`, which answers `{code, expires_at}`:
+ten letters and digits, one use, 24 hours, and a new one cancels the one before. The worker types it, `POST /v1/auth/worker/code/login {code}` answers
+tokens (`401 invalid_code`), and the app offers a PIN straight away. From then on it is card number and PIN.
 
 On the **beta** server no SMS is sent. Testers use a sample number and the shared code from `sudo ankita testers`. Say so on the screen.
 
@@ -87,6 +99,24 @@ Those stay in the apps.
 - **Real server:** the NGO's own identity provider, Authorization Code with PKCE. `POST /v1/auth/admin/oidc/start` answers `{nonce, login_binding, expires_in}`;
   put `nonce` in the authorization request, keep `login_binding`, then `POST /v1/auth/admin/oidc {id_token, nonce, login_binding}`.
   `501 oidc_not_configured` until the NGO has a provider.
+
+## The record each person sees
+
+One set of endpoints for the web, Android and iPhone. The server decides which rows and how much of each; a client never filters for safety.
+
+| Call | Who | Answer |
+|---|---|---|
+| `GET /v1/me/record` | a worker | their own record, in full. There is no id to pass. `403` for staff. |
+| `GET /v1/workers/{id}/record?reason=` | staff | field techs in full; office staff initials and last digits (`masked: true`) unless they give a `reason` of 3 to 200 characters. `404` outside their districts. Every call is logged. |
+| `GET /v1/records` | staff | a list with initials only. Filters `district`, `card_status`, `card_received`, `needs_check=true`; exact search by `phone`, `registration_no` or `name`. Follow `next_after` with `after=`. A field tech has to search for somebody (`422` with `search.required`). |
+| `GET /v1/records/summary` | office staff | counts for their districts |
+
+`card_status`: `not_applied`, `waiting`, `renewal`, `approved`, `not_approved`, `rejected`. `card_received`: `yes`, `no`, `unknown`.
+**`unknown` means that nobody wrote it down; never show it as no.** `valid_until` is there only when the board's date is known. Without it say
+"The board approved your card", never "Your card is good". `camps[].date` can be missing. The words in eight languages are in `web/src/text/`
+(`given`, `got_yes`, `got_no`, `renewing`, `camps_h`, `many_h`, `many_p`, `staff_h` and so on).
+
+On the beta server the made-up mobile `6000009001` is used by three workers (last digits `1201`, `1202`), and `ALOSMP/2025/01205` has no mobile.
 
 ## Languages
 

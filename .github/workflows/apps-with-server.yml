@@ -34,10 +34,10 @@ jobs:
           export ANKITA_STATE="$RUNNER_TEMP/ankita" SEED_OUT_DIR="$RUNNER_TEMP/seed"
           mkdir -p "$ANKITA_STATE" "$SEED_OUT_DIR" && chmod 777 "$SEED_OUT_DIR"
           echo "ANKITA_STATE=$ANKITA_STATE" >> "$GITHUB_ENV"; echo "BETA_ENV=$ANKITA_STATE/beta.env" >> "$GITHUB_ENV"
-          (deploy/ankita up > up.log 2>&1; echo $? > up.code) &
+          (set +e; deploy/ankita up > up.log 2>&1; echo $? > up.code) &
           ./gradlew -p apps -Papps.android=true --console=plain :worker:assembleDebug :field:assembleDebug
           wait
-          [ "$(cat up.code)" = 0 ] || { tail -80 up.log; exit 1; }
+          [ "$(cat up.code)" = 0 ] || { tail -80 up.log; sudo ss -ltnup '( sport = :80 or sport = :443 )'; exit 1; }
           mkdir -p apks && cp apps/*/build/outputs/apk/debug/*-debug.apk apks/ && ls -l apks
           # debug builds talk to this machine's port 8080; the server itself publishes only its web door
           docker run -d --name door --network ankita_edge -p 127.0.0.1:8080:8080 ankita-web:local caddy reverse-proxy --from :8080 --to api:8080

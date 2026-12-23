@@ -42,4 +42,6 @@ jobs:
         run: docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}'
       - name: Logs
         if: failure()
-        run: docker compose --env-file "$ANKITA_STATE/beta.env" -f deploy/compose.yml logs --tail 150 || true
+        run: |
+          sudo ss -ltnup '( sport = :80 or sport = :443 )' || true
+          docker compose --env-file "$ANKITA_STATE/beta.env" -f deploy/compose.yml logs --tail 150 || true

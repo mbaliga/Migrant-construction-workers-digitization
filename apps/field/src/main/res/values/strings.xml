@@ -123,4 +123,18 @@
     <string name="f_created">Worker added as a draft</string>
     <string name="f_more">More</string>
     <string name="f_load_more">Load more</string>
+    <string name="f_find_title">Not on this phone?</string>
+    <string name="f_find_label">Card number or phone number</string>
+    <string name="f_find">Find on the server</string>
+    <string name="f_find_none">No worker in your area has this number.</string>
+    <string name="f_signin_code">Give a sign-in code</string>
+    <string name="f_signin_code_note">For a worker without a phone. First check who they are.</string>
+    <string name="f_signin_code_shown">It works once, for 24 hours. In the worker app, pick “I have a code from Ankita’s staff”. It is not shown again.</string>
+    <string name="f_card_approved">The board approved the card.</string>
+    <string name="f_card_approved_got">The board approved the card, and the worker has it.</string>
+    <string name="f_card_approved_not_got">The board approved the card, but the worker has not got it yet.</string>
+    <string name="f_card_waiting">The board is checking the form.</string>
+    <string name="f_card_renewing">The card is being renewed.</string>
+    <string name="f_card_refused">The board did not approve the form.</string>
+    <string name="f_card_none">No card yet.</string>
 </resources>
