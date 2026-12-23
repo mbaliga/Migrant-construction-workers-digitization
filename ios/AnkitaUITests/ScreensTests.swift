@@ -72,7 +72,7 @@ final class ScreensTests: XCTestCase {
         tap("back"); see("start-claim"); sleep(1); shot("09 claims")
     }
 
-    func testCardAndHelp() {
+    func testCard() {
         signIn("en")
         tap("tab-card"); see("card"); shot("10 card")
         tap("nominee"); see("change"); shot("11 nominee")
@@ -84,6 +84,11 @@ final class ScreensTests: XCTestCase {
         tap("renewal"); sleep(1); shot("15 renewal"); tap("back")
         tap("details"); see("address"); shot("16 details"); tap("back")
         see("card"); shot("16b card menu")
+    }
+
+    func testPermissionsAndHelp() {
+        signIn("en")
+        tap("tab-card"); see("card")
         tap("permissions"); see("stop-benefit_tracking"); shot("17 permissions")
         tap("stop-benefit_tracking"); see("yes"); shot("18 stop"); tap("yes")
         see("allow-benefit_tracking"); tap("back")

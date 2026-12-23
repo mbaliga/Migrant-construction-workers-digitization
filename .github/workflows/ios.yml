@@ -32,7 +32,7 @@ jobs:
         part:
           - { name: rules and English, only: "-only-testing:AnkitaTests -only-testing:AnkitaUITests/ScreensTests/testEveryScreen -only-testing:AnkitaUITests/ScreensTests/testWrongCode" }
           - { name: ways to sign in, only: "-only-testing:AnkitaUITests/ScreensTests/testSharedPhone -only-testing:AnkitaUITests/ScreensTests/testWithoutAPhone -only-testing:AnkitaUITests/ScreensTests/testRenewalDueWorker -only-testing:AnkitaUITests/ScreensTests/testLargeText" }
-          - { name: card and help, only: "-only-testing:AnkitaUITests/ScreensTests/testCardAndHelp" }
+          - { name: card and help, only: "-only-testing:AnkitaUITests/ScreensTests/testCard -only-testing:AnkitaUITests/ScreensTests/testPermissionsAndHelp" }
           - { name: Telugu Hindi Urdu Odia, only: "-only-testing:AnkitaUITests/ScreensTests/testTelugu -only-testing:AnkitaUITests/ScreensTests/testHindi -only-testing:AnkitaUITests/ScreensTests/testUrdu -only-testing:AnkitaUITests/ScreensTests/testOdia" }
           - { name: Bhojpuri Kannada Tamil, only: "-only-testing:AnkitaUITests/ScreensTests/testBhojpuri -only-testing:AnkitaUITests/ScreensTests/testKannada -only-testing:AnkitaUITests/ScreensTests/testTamil" }
     name: ${{ matrix.part.name }}
