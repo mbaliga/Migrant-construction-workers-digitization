@@ -12,15 +12,9 @@ final class ScreensTests: XCTestCase {
         untilItAnswers()
     }
 
-    /// On a Mac that has just started, the simulated iPhone can take minutes to say what is on its first screen, and a plain look
-    /// would fail the test meanwhile. This asks again until it answers; what is on the screen is still checked by each test.
-    private func untilItAnswers() {
-        let end = Date().addingTimeInterval(360)
-        while Date() < end {
-            if (try? app.snapshot()) != nil { return }
-            sleep(5)
-        }
-    }
+    /// On a slow Mac the simulated iPhone can take minutes to say what is on its screen, and a plain look would fail the test meanwhile.
+    /// This asks again until it answers; what is on the screen is still checked by each test.
+    private func untilItAnswers() { app.untilItAnswers(within: 360) }
 
     private func shot(_ name: String) {
         let a = XCTAttachment(screenshot: app.screenshot(), quality: .medium)
@@ -32,6 +26,7 @@ final class ScreensTests: XCTestCase {
     private func find(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
 
     @discardableResult private func tap(_ id: String, line: UInt = #line) -> XCUIElement {
+        untilItAnswers()
         let e = find(id)
         // Tiles further down are made only when they come into view, so look further down after a while
         for i in 0..<20 where !e.waitForExistence(timeout: 1) { if i > 2 { app.swipeUp(velocity: .slow) } }
@@ -42,7 +37,10 @@ final class ScreensTests: XCTestCase {
         return e
     }
 
-    private func see(_ id: String, line: UInt = #line) { XCTAssertTrue(find(id).waitForExistence(timeout: 60), "no \(id)", line: line) }
+    private func see(_ id: String, line: UInt = #line) {
+        untilItAnswers()
+        XCTAssertTrue(find(id).waitForExistence(timeout: 60), "no \(id)", line: line)
+    }
 
     private func signIn(_ language: String, shots: Bool = false) {
         see("language-\(language)")
@@ -186,5 +184,27 @@ final class ScreensTests: XCTestCase {
         untilItAnswers()
         signIn("te"); shot("large text te")
         tap("tab-card"); see("card"); shot("large text te card")
+    }
+}
+
+/// Run by itself before the walks, and nothing is checked: the first test on a Mac that has just started is so slow that it would fail for that alone.
+final class WarmUp: XCTestCase {
+    func testOpenTheApp() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-fresh"]
+        for _ in 0..<2 {
+            app.launch()
+            app.untilItAnswers(within: 240)
+        }
+    }
+}
+
+private extension XCUIApplication {
+    func untilItAnswers(within seconds: TimeInterval) {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if (try? snapshot()) != nil { return }
+            sleep(5)
+        }
     }
 }

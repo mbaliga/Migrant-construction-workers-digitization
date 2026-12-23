@@ -57,7 +57,7 @@ jobs:
           set -o pipefail
           xcodebuild build-for-testing -project Ankita.xcodeproj -scheme Ankita -destination "$PHONE" -derivedDataPath build/dd 2>&1 | tee build.log | grep -E "error:|warning: |\*\*" | sort -u | tail -60 || { tail -60 build.log; exit 1; }
       - name: Start the simulated iPhone and open the app once # the first start takes minutes on these Macs, and would be blamed on the first test
-        timeout-minutes: 15
+        timeout-minutes: 20
         continue-on-error: true # only a warm-up: the walks wait by themselves until the phone answers
         working-directory: ios
         run: |
@@ -65,12 +65,11 @@ jobs:
           warm() {
             xcrun simctl boot "iPhone 17"
             xcrun simctl bootstatus "iPhone 17" -b | tail -1
-            xcrun simctl install "iPhone 17" build/dd/Build/Products/Debug-iphonesimulator/Ankita.app
-            for i in 1 2; do xcrun simctl launch "iPhone 17" support.ankita.worker -fresh; sleep 45; xcrun simctl terminate "iPhone 17" support.ankita.worker; done
+            xcodebuild test-without-building -project Ankita.xcodeproj -scheme Ankita -destination "$PHONE" -derivedDataPath build/dd -only-testing:AnkitaUITests/WarmUp 2>&1 | grep -E "Test Case|error"
           }
           warm & pid=$!
-          for i in $(seq 80); do kill -0 $pid 2>/dev/null || exit 0; sleep 10; done # it has hung once: then the phone is started afresh
-          pkill -9 simctl; kill -9 $pid; xcrun simctl shutdown all || true
+          for i in $(seq 110); do kill -0 $pid 2>/dev/null || exit 0; sleep 10; done # it has hung once: then the phone is started afresh
+          pkill -9 simctl; pkill -9 xcodebuild; kill -9 $pid; xcrun simctl shutdown all || true
       - name: Test
         working-directory: ios
         run: |
