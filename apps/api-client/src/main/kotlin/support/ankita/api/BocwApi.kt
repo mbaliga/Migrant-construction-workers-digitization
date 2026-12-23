@@ -118,6 +118,18 @@ class BocwApi(
         return login(send("POST", "/v1/auth/tech/login", body(TechLoginBody(employeeCode, deviceId, ch.challengeId, sig)), auth = false))
     }
 
+    /** The code sent to a staff number (asked for with [requestOtp]); what opens is what an admin has granted. */
+    suspend fun staffVerify(phoneE164: String, code: String): StaffTicket =
+        send("POST", "/v1/auth/staff/verify", body(StaffVerifyBody(phoneE164, code)), auth = false)
+
+    /** The PIN. For field work [signer]'s public key is registered here, and [techLogin] works with it from then on. */
+    suspend fun staffLogin(ticket: StaffTicket, pin: String, signer: Signer?, model: String?, androidVersion: String?): StaffSession {
+        val key = signer?.let { Base64.getEncoder().encodeToString(it.publicKeySpki) }
+        val s: StaffSession = send("POST", "/v1/auth/staff/login", body(StaffLoginBody(ticket.ticket, pin, key, model, androidVersion)), auth = false)
+        login(AuthTokens(s.accessToken, s.refreshToken, s.expiresIn, s.tokenType, s.role))
+        return s
+    }
+
     /** Step 1 of admin OIDC sign-in: a server-issued nonce (goes into the authorization request) and its binding (kept here). */
     suspend fun adminOidcStart(): OidcStartResponse = send("POST", "/v1/auth/admin/oidc/start", "{}".toRequestBody(JSON), auth = false)
 
@@ -162,6 +174,29 @@ class BocwApi(
 
     /** The signed-in worker's own record; the server picks it from the sign-in. */
     suspend fun myRecord(): Fetched<WorkerRecord> = cachedGet("me.record", "/v1/me/record", WorkerRecord.serializer())
+
+    // ---------------------------------------------------------------- hiding, and deleting for good
+
+    suspend fun myErasure(): MyErasure = send("GET", "/v1/me/erasure")
+
+    /** The worker's own yes. It can be taken back with [keepMyRecord] until an admin has finished. */
+    suspend fun confirmMyErasure(): MyErasure = send("POST", "/v1/me/erasure", "{}".toRequestBody(JSON))
+
+    suspend fun keepMyRecord(): MyErasure = send("DELETE", "/v1/me/erasure")
+
+    suspend fun erasures(): List<ErasureItem> = send("GET", "/v1/erasures", serializer = ListSerializer(ErasureItem.serializer()))
+
+    /** A field tech who asks has said yes for the field team with it. */
+    suspend fun askErasure(workerId: String, reason: String): ErasureItem = send("POST", "/v1/workers/${seg(workerId)}/erasure", body(ErasureAsk(reason)))
+
+    suspend fun confirmErasure(workerId: String): ErasureItem = send("POST", "/v1/workers/${seg(workerId)}/erasure/confirm", "{}".toRequestBody(JSON))
+
+    suspend fun refuseErasure(workerId: String) = sendUnit("DELETE", "/v1/workers/${seg(workerId)}/erasure", null)
+
+    /** Takes the record out of sight. Nothing is deleted: the office can bring it back. */
+    suspend fun hideWorker(workerId: String, reason: String) {
+        execute(request("DELETE", url("/v1/workers/${seg(workerId)}") { addQueryParameter("reason", reason) }, null, true, null)) { }
+    }
 
     suspend fun worker(id: String): Fetched<WorkerDetail> = cachedGet("worker.$id", "/v1/workers/${seg(id)}", WorkerDetail.serializer())
 

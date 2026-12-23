@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Uses both apps on the running emulator against a running beta server, the way a tester would: a worker signs in with a code, office
-staff sign in with a password, a field tech joins with a one-time code and signs a check-in with the phone's lock.
+"""Uses both apps on the running emulator against a running beta server, the way a tester would: a worker signs in with a code, staff with
+the same kind of number and code plus a PIN, a field tech joins with a one-time code and signs a check-in with the phone's lock. Then one
+made-up record is deleted for good: the field tech asks, the worker agrees in the worker app, the admin finishes it.
 
 Expects the debug APKs in DIR, the API on this machine's port 8080 (debug builds use 10.0.2.2:8080) and the server's secrets in BETA_ENV.
 Usage: server-check.py DIR
 """
-import json, os, re, subprocess, sys, time, urllib.request
+import json, os, re, subprocess, sys, time, urllib.error, urllib.request
 import xml.etree.ElementTree as ET
 
 ADB = os.environ['ANDROID_HOME'] + '/platform-tools/adb'
@@ -212,13 +213,30 @@ def fresh_start(app):
     launch(app)
 
 
-def office():
+def staff_code(number):
     fresh('field')
-    tap('Sign in as office staff')
-    see('Username')
-    fill(0, 'hyd@demo.bocw.example')
-    fill(1, SECRETS['BETA_ADMIN_HYD_PASSWORD'])
-    tap('Sign in as office staff', scroll=True)
+    tap('Sign in with your mobile number')
+    see('Mobile number')
+    fill(0, number)
+    tap('^Send code$')
+    see('Enter the code')
+    fill(0, SECRETS['BETA_TESTER_OTP'])
+    tap('^Continue$')
+
+
+def staff_in(number):
+    staff_code(number)
+    see('Enter your staff PIN')
+    fill(0, SECRETS['BETA_STAFF_PIN'])
+    tap('^Sign in$', scroll=True)
+
+
+def office():
+    staff_code('6000000002')
+    see('An admin has not given this number access')
+    shot('field-no-access')
+    done('a worker has the field app, but cannot sign in to it')
+    staff_in('6000009103')
     see('^Team$')
     time.sleep(3)
     shot('field-office-home')
@@ -262,6 +280,77 @@ def tech():
     done('field tech: signed check-in accepted')
 
 
+def three_checks():
+    """Nobody alone, and no two of them, can delete a record for good."""
+    admin = staff_token('6000009101')
+    rec = call('GET', '/v1/records?registration_no=ALOSMP/2025/01202', admin)['items'][0]['worker_id']
+    erase = lambda: call('POST', f'/v1/admin/workers/{rec}/erase', admin, {'reason': 'three checks test'})
+    refused(erase, 'an admin alone')
+    staff_in('6000009111')
+    see('Check in|Check out|On shift')
+    done('field tech: signed in with the mobile number and PIN')
+    tap('^Workers$')
+    see('Search name')
+    fill(0, 'zzzz')      # empties the list on the phone, so that the search on the server is in sight
+    shell('input', 'keyevent', '111')
+    see('Card number or phone number')
+    fill(1, 'ALOSMP/2025/01202')
+    shell('input', 'keyevent', '111')
+    tap('Find on the server')
+    tap('The worker wants it deleted for good', scroll=True)
+    see('Why\\? Write a few words', scroll=True)
+    fill(len([n for n in nodes() if n.get('class') == 'android.widget.EditText']) - 1, 'asked at the site')
+    shell('input', 'keyevent', '111')
+    shot('field-ask-delete')
+    tap('Yes, delete it', scroll=True)
+    see('You have said yes', scroll=True)
+    done('field tech: asked for a record to be deleted')
+    refused(erase, 'a field tech and an admin')
+    fresh('worker')
+    tap('^English$')
+    see('Your mobile number')
+    fill(0, '6000009001')
+    tap('^Send code$')
+    see('Enter the code')
+    fill(0, SECRETS['BETA_TESTER_OTP'])
+    tap('^Continue$')
+    see('Which card is yours')
+    fill(0, '1202')
+    tap('^Continue$')
+    see('Set a 4-digit PIN')
+    tap('^Later$', scroll=True)
+    tap('^My card$')
+    see('Our staff have asked to delete it', scroll=True)
+    tap('Delete what Ankita has about me', scroll=True)
+    see('It will be gone for good')
+    shot('worker-delete')
+    tap('I want to delete it', scroll=True)
+    tap('Yes, delete it for good')
+    see('You said yes')
+    shot('worker-deleted-yes')
+    done('worker: agreed in the worker app')
+    erase()
+    done('the admin finished it: worker, field tech and admin have each said yes')
+
+
+def refused(what, who):
+    try:
+        what()
+    except urllib.error.HTTPError as e:
+        code = json.load(e).get('code')
+        if e.code == 409 and code == 'checks_missing':
+            done(f'{who} cannot delete a record for good')
+            return
+        raise SystemExit(f'FAIL: {who}: {e.code} {code}')
+    raise SystemExit(f'FAIL: {who} deleted a record for good')
+
+
+def staff_token(number):
+    call('POST', '/v1/auth/worker/otp/request', body={'phone': number})
+    t = call('POST', '/v1/auth/staff/verify', body={'phone': number, 'code': SECRETS['BETA_TESTER_OTP'], 'app': 'office'})
+    return call('POST', '/v1/auth/staff/login', body={'ticket': t['ticket'], 'pin': SECRETS['BETA_STAFF_PIN']})['access_token']
+
+
 def main():
     shell('settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0')
     shell('locksettings', 'set-pin', LOCK)
@@ -271,6 +360,7 @@ def main():
     worker()
     office()
     tech()
+    three_checks()
     crash = adb('logcat', '-d', '-b', 'crash').decode(errors='replace')
     if 'support.ankita' in crash:
         print(crash[:3000]); raise SystemExit('FAIL: an app crashed')

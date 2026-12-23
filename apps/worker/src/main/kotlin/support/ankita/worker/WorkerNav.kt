@@ -71,6 +71,7 @@ object Routes {
     const val CLAIM_START = "claim_start?code={code}"
     const val DETAILS = "details"
     const val CONSENTS = "consents"
+    const val ERASE = "erase"
     const val HELP = "help"
     const val ASK = "ask"
 
@@ -199,6 +200,7 @@ fun WorkerRoot(app: WorkerApp, onLanguageChanged: () -> Unit) {
                 }
                 composable(Routes.DETAILS) { DetailsScreen(onBack = { nav.popBackStack() }) }
                 composable(Routes.CONSENTS) { ConsentsScreen(onBack = { nav.popBackStack() }) }
+                composable(Routes.ERASE) { EraseScreen(onBack = { nav.popBackStack() }) }
                 composable(Routes.HELP) { HelpScreen() }
                 composable(Routes.ASK) {
                     AskScreen(onBack = { nav.popBackStack() }, onNavigate = { nav.navigate(it) { popUpTo(Routes.HOME) } })

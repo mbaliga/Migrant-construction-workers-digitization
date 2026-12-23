@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Lock
@@ -40,6 +41,7 @@ import support.ankita.api.model.ConsentView
 import support.ankita.api.model.DependantView
 import support.ankita.api.model.EnrollmentView
 import support.ankita.api.model.WorkerDetail
+import support.ankita.api.model.MyErasure
 import support.ankita.api.model.WorkerRecord
 import support.ankita.api.model.WorkerFields
 import support.ankita.api.validation.FormRules
@@ -61,7 +63,7 @@ import support.ankita.worker.Routes
 import support.ankita.worker.ui.LocalWorkerApp
 import support.ankita.worker.ui.WScreen
 
-private data class RecordData(val worker: WorkerDetail, val enrollment: EnrollmentView?, val record: WorkerRecord?, val stale: Boolean)
+private data class RecordData(val worker: WorkerDetail, val enrollment: EnrollmentView?, val record: WorkerRecord?, val erasure: MyErasure?, val stale: Boolean)
 
 /** What the board has said, in words. A card without a known end date is "approved", never "good". */
 private fun cardWords(r: WorkerRecord): Int = when (r.cardStatus) {
@@ -85,7 +87,8 @@ fun RecordScreen(onOpen: (String) -> Unit, onSignedOut: () -> Unit) {
         val w = app.core.api.worker(id)
         val e = runCatching { app.core.api.enrollments(id) }.getOrNull()
         val r = runCatching { app.core.api.myRecord() }.getOrNull()
-        RecordData(w.value, e?.value?.let(::latest), r?.value, w.isStale)
+        val x = runCatching { app.core.api.myErasure() }.getOrNull()
+        RecordData(w.value, e?.value?.let(::latest), r?.value, x, w.isStale)
     }
     if (confirmSignOut) {
         FullSheetConfirm(stringResource(R.string.w_sign_out_confirm), stringResource(R.string.w_sign_out), onConfirm = {
@@ -122,6 +125,11 @@ fun RecordScreen(onOpen: (String) -> Unit, onSignedOut: () -> Unit) {
                         lines.forEachIndexed { i, l -> Text(l, style = if (i == 0) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge) }
                     }
                 }
+                // staff have asked for this record to be deleted: the worker's answer is needed, so it does not hide in the list below
+                if (s.value.erasure?.let { it.open && !it.youConfirmed } == true) {
+                    Text("⚠ " + stringResource(R.string.w_erase_asked), style = MaterialTheme.typography.titleMedium)
+                    BigButton(stringResource(R.string.w_erase_h), { onOpen(Routes.ERASE) }, icon = Icons.Filled.Delete)
+                }
                 val camps = s.value.record?.camps.orEmpty()
                 if (camps.isNotEmpty()) {
                     Text(stringResource(R.string.w_camps), style = MaterialTheme.typography.titleMedium)
@@ -138,7 +146,70 @@ fun RecordScreen(onOpen: (String) -> Unit, onSignedOut: () -> Unit) {
         QuietButton(stringResource(R.string.w_my_details), { onOpen(Routes.DETAILS) }, icon = Icons.Filled.Edit)
         QuietButton(stringResource(R.string.w_consents), { onOpen(Routes.CONSENTS) }, icon = Icons.Filled.Lock)
         QuietButton(stringResource(R.string.w_language), { onOpen(Routes.LANG) }, icon = Icons.Filled.Settings)
+        QuietButton(stringResource(R.string.w_erase_h), { onOpen(Routes.ERASE) }, icon = Icons.Filled.Delete)
         QuietButton(stringResource(R.string.w_sign_out), { confirmSignOut = true }, icon = Icons.AutoMirrored.Filled.ExitToApp)
+    }
+}
+
+/**
+ * Deleting everything Ankita has about the worker. Their own yes is the first of three; a field tech and an admin come after it, and until
+ * then it can be taken back here. Asked twice, because it cannot be undone.
+ */
+@Composable
+fun EraseScreen(onBack: () -> Unit) {
+    val app = LocalWorkerApp.current
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val load = rememberLoad(app) { app.core.api.myErasure() }
+    var now by remember { mutableStateOf<MyErasure?>(null) }
+    var sure by remember { mutableStateOf(false) }
+    var kept by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val state = now ?: (load.state as? Load.Ready<MyErasure>)?.value
+    fun answer(yes: Boolean) {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                now = if (yes) app.core.api.confirmMyErasure() else app.core.api.keepMyRecord()
+                kept = !yes
+                sure = false
+            } catch (e: Exception) {
+                error = context.getString(ErrorText.of(e))
+            } finally {
+                busy = false
+            }
+        }
+    }
+    val gone = stringResource(R.string.w_erase_p)
+    val card = stringResource(R.string.w_erase_card)
+    val who = stringResource(R.string.w_erase_who)
+    val lines = when {
+        state == null -> emptyList()
+        state.youConfirmed -> listOf(stringResource(R.string.w_erase_wait))
+        kept -> listOf(stringResource(R.string.w_erase_kept))
+        else -> listOfNotNull(if (state.open) stringResource(R.string.w_erase_asked) else null, gone, card, who)
+    }
+    if (sure) {
+        FullSheetConfirm(gone, stringResource(R.string.w_erase_yes), onConfirm = { if (!busy) answer(true) }, onBack = { sure = false })
+        return
+    }
+    WScreen(stringResource(R.string.w_erase_h), lines.joinToString(" "), onBack = onBack) {
+        when (val s = load.state) {
+            is Load.Loading -> Loading(Modifier.heightIn(min = 200.dp))
+            is Load.Failed -> ErrorPanel(stringResource(ErrorText.of(s.error)), load.reload)
+            is Load.Ready -> {
+                lines.forEachIndexed { i, l -> Text(l, style = if (i == 0) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge) }
+                if (state?.youConfirmed == true) {
+                    BigButton(stringResource(R.string.w_erase_no), { answer(false) }, enabled = !busy)
+                } else if (!kept) {
+                    BigButton(stringResource(R.string.w_erase_no), { if (state?.open == true) answer(false) else onBack() }, enabled = !busy)
+                    QuietButton(stringResource(R.string.w_erase_b), { sure = true }, icon = Icons.Filled.Delete, enabled = !busy)
+                }
+                error?.let { Text("⚠ $it", style = MaterialTheme.typography.bodyLarge) }
+            }
+        }
     }
 }
 

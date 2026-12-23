@@ -201,7 +201,10 @@ class DevAdminSeeder(private val jdbc: JdbcTemplate, private val rls: RlsTransac
             }?.let { access.samplePhone("office", it, a.phone, cfg.staffPin) }
         }
         if (cfg.techPhone.isNotEmpty()) rls.run(RlsContext.system()) {
-            jdbc.query("SELECT id FROM field_tech WHERE status = 'active' AND deleted_at IS NULL AND employee_code LIKE 'TS-FT-%' ORDER BY employee_code LIMIT 1") { rs, _ -> rs.getObject(1, UUID::class.java) }.firstOrNull()
+            jdbc.query(
+                """SELECT t.id FROM field_tech t LEFT JOIN region r ON r.id = t.assigned_region_id WHERE t.status = 'active' AND t.deleted_at IS NULL AND t.employee_code LIKE 'TS-FT-%'
+                    ORDER BY (r.district = 'Hyderabad') DESC NULLS LAST, t.employee_code LIMIT 1""",
+            ) { rs, _ -> rs.getObject(1, UUID::class.java) }.firstOrNull()
         }?.let { access.samplePhone("field", it, cfg.techPhone, cfg.staffPin) }
     }
 

@@ -167,4 +167,15 @@
     <string name="w_camps">कैंप जहां हम आपसे मिले</string>
     <string name="w_camp_no_date">तारीख नहीं लिखी है</string>
     <string name="w_phone_use">मेरे मोबाइल नंबर से</string>
+    <string name="w_erase_h">अंकिता के पास मेरी जो जानकारी है, उसे मिटाएं</string>
+    <string name="w_erase_p">यह हमेशा के लिए मिट जाएगी। कोई इसे वापस नहीं ला सकता।</string>
+    <string name="w_erase_card">श्रम दफ्तर वाला आपका लेबर कार्ड नहीं बदलेगा।</string>
+    <string name="w_erase_who">पहले आप हां कहेंगे। फिर हमारी फील्ड टीम के एक व्यक्ति और एडमिन को भी हां कहना होगा।</string>
+    <string name="w_erase_b">मैं इसे मिटाना चाहता या चाहती हूं</string>
+    <string name="w_erase_yes">हां, हमेशा के लिए मिटाएं</string>
+    <string name="w_erase_no">नहीं, रहने दें</string>
+    <string name="w_erase_asked">हमारे स्टाफ ने इसे मिटाने को कहा है। आपकी तरफ से हां सिर्फ आप कह सकते हैं।</string>
+    <string name="w_erase_wait">आपने हां कह दिया है। अब हमारे स्टाफ को भी हां कहना है। तब तक आप इसे रख सकते हैं।</string>
+    <string name="w_erase_kept">कुछ नहीं मिटा। सब वैसा ही है।</string>
+    <string name="w_staff_number">यह हमारे स्टाफ का नंबर है। इस पर किसी मज़दूर का कार्ड नहीं है।</string>
 </resources>

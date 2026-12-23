@@ -12,7 +12,7 @@ servers:
   description: Local development
 tags:
 - name: Admin
-  description: Back-office operations that do not belong to one entity.
+  description: Administrative worker operations.
 - name: "Admin: workers"
   description: "Office add / override of worker records (plan Â§6.3): reason required,\
     \ provenance recorded, conflicts reviewed."
@@ -24,6 +24,9 @@ tags:
     password login exists in the dev profile only.
 - name: "Auth: session"
   description: "Token refresh (rotating, single use), logout and caller introspection."
+- name: "Auth: staff"
+  description: "Field techs and office staff: mobile number, code by SMS, then a six-digit\
+    \ PIN. Access and role are what an admin granted."
 - name: "Auth: worker"
   description: Phone OTP login with a 4-digit PIN fallback. Workers must already exist
     (created by field techs during enrollment).
@@ -35,6 +38,9 @@ tags:
     \ list. Region scoped by row-level security."
 - name: Consent
   description: Consent per purpose; required before a worker can be active.
+- name: Deleting a record
+  description: "Hiding can be undone. Deleting for good needs the worker, a field\
+    \ tech and an admin, each from their own sign-in."
 - name: Dependants and nominees
   description: Item 5 (dependants) and item 6 (nominees) of Form XXVII.
 - name: Eligibility
@@ -61,6 +67,9 @@ tags:
 - name: Me
   description: "The caller's own profile and summaries: what the app should show after\
     \ login."
+- name: People and roles
+  description: "For the Admin: who may sign in as staff, with which role and in which\
+    \ districts. One mobile number is one sign-in, in both apps and on the web."
 - name: Records
   description: "The NGO's records: which camps a worker came to and what became of\
     \ the labour card. The same for the web and both apps."
@@ -613,6 +622,97 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/workers/{id}/erasure:
+    post:
+      tags:
+      - Deleting a record
+      summary: Ask for a record to be deleted for good (field tech or admin)
+      description: "Needs a `reason`. A field tech who asks has agreed with it. 409\
+        \ `already_asked`, `worker_hidden` (bring it back first, so that the worker\
+        \ can sign in and agree), `same_person`."
+      operationId: ask
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ErasureAsk"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ErasureItem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+    delete:
+      tags:
+      - Deleting a record
+      summary: "A field tech or an admin says no: the request ends and the record\
+        \ stays"
+      operationId: cancel
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/erasure/confirm:
+    post:
+      tags:
+      - Deleting a record
+      summary: A field tech agrees
+      description: "404 `erasure_not_found` when nobody has asked, 409 `same_person`\
+        \ for a tech who shares the worker's mobile or gave them their sign-in code."
+      operationId: confirm
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ErasureItem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/workers/{id}/enrollments:
     get:
       tags:
@@ -1126,6 +1226,71 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/ShiftEventResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/me/erasure:
+    get:
+      tags:
+      - Deleting a record
+      summary: "The worker: is my record about to be deleted?"
+      operationId: mine
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/MyErasure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Deleting a record
+      summary: "The worker: yes, delete my record for good"
+      description: "Agrees to the open request, or makes one. A field tech and an\
+        \ admin still have to agree. Say clearly that it cannot be undone, and ask\
+        \ twice."
+      operationId: confirmMine
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/MyErasure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+    delete:
+      tags:
+      - Deleting a record
+      summary: "The worker: keep my record"
+      description: "Ends the request, whoever made it."
+      operationId: withdrawMine
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/MyErasure"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1691,6 +1856,57 @@ paths:
                 $ref: "#/components/schemas/TechChallengeResponse"
         default:
           $ref: "#/components/responses/Error"
+  /v1/auth/staff/verify:
+    post:
+      tags:
+      - "Auth: staff"
+      summary: Check the code sent to a staff mobile
+      description: "Ask for the code with POST /v1/auth/worker/otp/request, the same\
+        \ for everybody. 401 `invalid_otp`. After a right code: 403 `no_access` when\
+        \ no admin gave this number access to that app, 403 `setup_closed` when there\
+        \ is no PIN yet and an admin has to open the set-up again. Otherwise a `ticket`\
+        \ for /login."
+      operationId: verify
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StaffVerifyBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/StaffTicket"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/auth/staff/login:
+    post:
+      tags:
+      - "Auth: staff"
+      summary: "PIN, and for field work this phone's own key: receive tokens"
+      description: "400 `invalid_pin` or `weak_pin` (a new PIN), 401 `wrong_pin`,\
+        \ 403 `pin_locked` (5 wrong ones, then 1, 2, 4 ... 60 minutes), 401 `invalid_ticket`\
+        \ after ten minutes or six tries. For field work the phone or browser is enrolled\
+        \ here, and signs in with its key (/v1/auth/tech/challenge) from then on."
+      operationId: login_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StaffLoginBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/StaffSession"
+        default:
+          $ref: "#/components/responses/Error"
   /v1/auth/refresh:
     post:
       tags:
@@ -1797,7 +2013,7 @@ paths:
       - "Auth: admin"
       summary: "DEV ONLY: username/password admin login"
       description: 404 unless the `dev` profile enabled `bocw.identity.dev-admin-login`.
-      operationId: login_1
+      operationId: login_2
       requestBody:
         content:
           application/json:
@@ -1856,15 +2072,43 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/admin/workers/{id}/restore:
+    post:
+      tags:
+      - Deleting a record
+      summary: Bring a hidden record back (office staff with `hide_worker`)
+      description: "The worker can sign in again. If somebody else has registered\
+        \ the mobile meanwhile, it becomes a shared number."
+      operationId: restore
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/admin/workers/{id}/erase:
     post:
       tags:
       - Admin
-      summary: "Erase a worker (super_admin): soft delete + crypto-shred + audit"
-      description: "Soft deletes the worker, dependants and nominees, removes blind\
-        \ indexes and clear-text identifiers, revokes sessions and destroys the worker's\
-        \ data keys (all purposes): the remaining ciphertext can never be decrypted\
-        \ again. Needs a `reason`. Idempotent."
+      summary: "The admin's check, the last of three: erase a worker for good"
+      description: "409 `checks_missing` with `missing` until the worker (POST /v1/me/erasure)\
+        \ and a field tech (POST /v1/workers/{id}/erasure/confirm) have agreed; 409\
+        \ `same_person`. Then soft deletes the worker, dependants and nominees, removes\
+        \ blind indexes and clear-text identifiers, revokes sessions and destroys\
+        \ the worker's data keys (all purposes): the remaining ciphertext can never\
+        \ be decrypted again. Needs a `reason`. Idempotent."
       operationId: erase
       parameters:
       - name: id
@@ -2452,7 +2696,9 @@ paths:
         \ covers linked bundles). Destroys the bundle's data keys first, so its values,\
         \ scans and audio are unreadable at once, then soft deletes the rows and queues\
         \ the deletion of the stored objects (a retried background job). Needs a `reason`.\
-        \ 409 `bundle_linked_to_worker` when a worker is attached; 404 `bundle_not_found`.\
+        \ 409 `bundle_linked_to_worker` when a worker is attached, 409 `checks_missing`\
+        \ unless the server allows it (`bocw.unlinked-bundle-erasure`: a form without\
+        \ a worker has nobody to give the worker's check); 404 `bundle_not_found`.\
         \ Idempotent."
       operationId: eraseBundle
       parameters:
@@ -2500,7 +2746,7 @@ paths:
         \ or rejected) writes an `ai_query` audit row. `analytics.social_category_counts`\
         \ needs the `view_social_category` permission (403 `permission_required`).\
         \ The response carries the executed `sql`, `caveats` and `duration_ms`."
-      operationId: ask
+      operationId: ask_1
       requestBody:
         content:
           application/json:
@@ -2514,6 +2760,141 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/AskResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/admin/access/roles:
+    get:
+      tags:
+      - People and roles
+      summary: "Roles, and what may be ticked for a new one"
+      operationId: roles
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AccessRoles"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - People and roles
+      summary: Make a role
+      description: "`base_role`: state_admin, district_coordinator or field_tech.\
+        \ `perms`: from `choices` for that base (422 `perms.not_allowed`). 409 `duplicate_name`."
+      operationId: createRole
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccessRoleRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AccessRoleView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/admin/access/people:
+    get:
+      tags:
+      - People and roles
+      summary: Everybody with staff access
+      description: Office and field in one list. Of a mobile only the last four digits.
+      operationId: people
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PersonView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - People and roles
+      summary: Give a mobile number access
+      description: "They sign in with the number, the code by SMS, and a PIN they\
+        \ make at the first sign-in within seven days. 409 `duplicate_phone`: this\
+        \ number has that kind of access already."
+      operationId: createPerson
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PersonCreate"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PersonView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/admin/access/people/{kind}/{id}/setup:
+    post:
+      tags:
+      - People and roles
+      summary: "Lost PIN: let this person make a new one within seven days"
+      operationId: openSetup
+      parameters:
+      - name: kind
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PersonView"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -2565,8 +2946,10 @@ paths:
       tags:
       - Workers
       summary: Soft delete a worker (reason required)
-      description: A field tech may delete only `draft` workers. The row is kept (encrypted);
-        the phone number is released. For erasure use the admin endpoint.
+      description: "Hides the record: nothing is destroyed, the mobile is released,\
+        \ and the office can bring it back (POST /v1/admin/workers/{id}/restore).\
+        \ Needs `hide_worker`. Deleting for good is another matter: see \"Deleting\
+        \ a record\"."
       operationId: delete_1
       parameters:
       - name: id
@@ -3320,6 +3703,108 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/admin/access/roles/{id}:
+    delete:
+      tags:
+      - People and roles
+      summary: Remove a role that nobody has
+      description: 409 `role_in_use` or `role_built_in`.
+      operationId: deleteRole
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+    patch:
+      tags:
+      - People and roles
+      summary: Change a role's name or permissions
+      description: '`version` is required (409 `version_conflict`). 409 `role_built_in`.
+        Ends the sessions of everybody with this role when the permissions change.'
+      operationId: updateRole
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccessRoleRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AccessRoleView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/admin/access/people/{kind}/{id}:
+    patch:
+      tags:
+      - People and roles
+      summary: "Change somebody's name, number, role or districts, or switch their\
+        \ access off or on"
+      description: "`version` is required. 409 `own_access` (another admin has to),\
+        \ `last_admin`, `other_kind` (field and office access are separate entries)."
+      operationId: updatePerson
+      parameters:
+      - name: kind
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PersonRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PersonView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/workers/{id}/social-category:
     get:
       tags:
@@ -3837,7 +4322,7 @@ paths:
         \ (name, relation, share) is present only for nominee benefits (death benefit)\
         \ and the read is audit logged. Cache-Control private, no-cache with an ETag;\
         \ send `If-None-Match` to get 304 with no body."
-      operationId: mine
+      operationId: mine_1
       parameters:
       - name: Accept-Language
         in: header
@@ -3929,7 +4414,7 @@ paths:
         \ Engine reason codes are also voice phrases `reason.<code>` (the ontology\
         \ binds them), so the app can play them. 404 `scheme_not_found` for an unknown\
         \ code."
-      operationId: mine_1
+      operationId: mine_2
       parameters:
       - name: code
         in: path
@@ -3995,7 +4480,7 @@ paths:
       summary: The signed-in worker's own record
       description: Workers only (403 for staff). The server picks the record from
         the sign-in; there is nothing to pass.
-      operationId: mine_2
+      operationId: mine_3
       responses:
         "200":
           description: OK
@@ -4034,6 +4519,30 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/MeProfile"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/erasures:
+    get:
+      tags:
+      - Deleting a record
+      summary: "Open requests in the caller's districts (field techs with `confirm_erase`,\
+        \ and admins)"
+      operationId: list_9
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ErasureItem"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -4213,6 +4722,30 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/admin/workers/hidden:
+    get:
+      tags:
+      - Deleting a record
+      summary: "Hidden records in the caller's districts (office staff with `hide_worker`),\
+        \ newest first, initials only"
+      operationId: hidden
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HiddenWorker"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/admin/shifts:
     get:
       tags:
@@ -4222,7 +4755,7 @@ paths:
         \ only shifts whose region is in their token. `from`/`to` filter on server\
         \ check-in time (from inclusive, to exclusive). `flagged=true` = at least\
         \ one integrity flag. Every call is audit logged."
-      operationId: list_9
+      operationId: list_10
       parameters:
       - name: tech_id
         in: query
@@ -4491,7 +5024,7 @@ paths:
         \ a stale `version`. Filters `status` (open | resolved), `entity`. The list\
         \ holds field NAMES of the rejected patch, never values. `limit` 1-200, `offset`,\
         \ `has_more`."
-      operationId: list_10
+      operationId: list_11
       parameters:
       - name: status
         in: query
@@ -4576,7 +5109,7 @@ paths:
         \ links. `ok=false` names the first broken row. The verification itself is\
         \ audited. Cost grows with the table: run it off-peak (see docs/TODO-PRODUCTION.md\
         \ for partition-wise verification)."
-      operationId: verify
+      operationId: verify_1
       responses:
         "200":
           description: OK
@@ -5345,6 +5878,70 @@ components:
       - errors
       - valid
       - warnings
+    ErasureAsk:
+      type: object
+      properties:
+        reason:
+          type: string
+      required:
+      - reason
+    ErasureItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        worker_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: "In full for a field tech, initials for the office"
+        district:
+          type:
+          - string
+          - "null"
+        asked_by:
+          type: string
+          enum:
+          - worker
+          - field_tech
+          - admin
+        reason:
+          type:
+          - string
+          - "null"
+        asked_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        worker_confirmed:
+          type: boolean
+        tech_confirmed:
+          type: boolean
+        missing:
+          type: array
+          description: "Not yet given: `worker`, `field_tech`. Empty: an admin can\
+            \ finish it."
+          items:
+            type: string
+        worker_used_staff_code:
+          type: boolean
+          description: "The worker signed in with a code from staff around then, not\
+            \ with their own phone: worth a second look"
+      required:
+      - asked_at
+      - asked_by
+      - expires_at
+      - id
+      - missing
+      - name
+      - tech_confirmed
+      - worker_confirmed
+      - worker_id
+      - worker_used_staff_code
     EnrollmentCreateRequest:
       type: object
       properties:
@@ -6055,6 +6652,30 @@ components:
       - kind
       - received_at
       - replayed
+    MyErasure:
+      type: object
+      description: Whether the signed-in worker's record is about to be deleted for
+        good
+      properties:
+        open:
+          type: boolean
+          description: "False: nobody has asked for it"
+        you_confirmed:
+          type: boolean
+          description: The worker has agreed
+        staff_confirmed:
+          type: boolean
+          description: A field tech has agreed; the admin comes last
+        asked_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+      required:
+      - open
+      - staff_confirmed
+      - you_confirmed
     ReceiptResult:
       type: object
       properties:
@@ -6708,6 +7329,109 @@ components:
       - challenge_id
       - expires_in_seconds
       - nonce
+    StaffVerifyBody:
+      type: object
+      properties:
+        phone:
+          type: string
+          maxLength: 20
+          minLength: 0
+        code:
+          type: string
+          maxLength: 6
+          minLength: 6
+        app:
+          type: string
+          description: "`field`: the Field app and the field page. `office`: the office\
+            \ page."
+          enum:
+          - field
+          - office
+          pattern: field|office
+      required:
+      - app
+      - code
+      - phone
+    StaffTicket:
+      type: object
+      properties:
+        ticket:
+          type: string
+        expires_in:
+          type: integer
+          format: int64
+        pin:
+          type: string
+          description: "`create`: first sign-in, ask for a new six-digit PIN twice.\
+            \ `enter`: ask for the PIN."
+          enum:
+          - enter
+          - create
+        needs_key:
+          type: boolean
+          description: "Send `public_key` with /login: this person works in the field"
+      required:
+      - expires_in
+      - needs_key
+      - pin
+      - ticket
+    StaffLoginBody:
+      type: object
+      properties:
+        ticket:
+          type: string
+          maxLength: 100
+          minLength: 0
+        pin:
+          type: string
+          example: "482150"
+          maxLength: 6
+          minLength: 0
+        public_key:
+          type: string
+          description: "When `needs_key`: base64 X.509 SubjectPublicKeyInfo of this\
+            \ phone's or browser's own ECDSA P-256 key"
+          maxLength: 400
+          minLength: 0
+        model:
+          type:
+          - string
+          - "null"
+          maxLength: 100
+          minLength: 0
+        android_version:
+          type: string
+          maxLength: 20
+          minLength: 0
+      required:
+      - pin
+      - ticket
+    StaffSession:
+      type: object
+      properties:
+        access_token:
+          type: string
+        expires_in:
+          type: integer
+          format: int64
+        refresh_token:
+          type: string
+        token_type:
+          type: string
+        role:
+          type: string
+        device_id:
+          type: string
+          description: "Field work only: keep it with the key and the employee code,\
+            \ for signing in with the key from now on"
+        employee_code:
+          type: string
+      required:
+      - access_token
+      - expires_in
+      - refresh_token
+      - role
+      - token_type
     RefreshBody:
       type: object
       properties:
@@ -7505,6 +8229,154 @@ components:
       required:
       - name
       - type
+    AccessRoleRequest:
+      type: object
+      properties:
+        name:
+          type:
+          - string
+          - "null"
+          maxLength: 60
+          minLength: 0
+        base_role:
+          type: string
+        perms:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+        version:
+          type:
+          - integer
+          - "null"
+          format: int32
+    AccessRoleView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        base_role:
+          type: string
+          description: Decides which records are in reach and which app opens
+          enum:
+          - super_admin
+          - state_admin
+          - district_coordinator
+          - field_tech
+        perms:
+          type: array
+          items:
+            type: string
+        built_in:
+          type: boolean
+          description: Cannot be changed or removed
+        people:
+          type: integer
+          format: int32
+        version:
+          type: integer
+          format: int32
+      required:
+      - base_role
+      - built_in
+      - id
+      - name
+      - people
+      - perms
+      - version
+    PersonCreate:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          minLength: 0
+        phone:
+          type: string
+          maxLength: 20
+          minLength: 0
+        role_id:
+          type: string
+          format: uuid
+        region_ids:
+          type: array
+          description: "Districts, or the state. A field tech has exactly one; an\
+            \ admin none."
+          items:
+            type: string
+            format: uuid
+          maxItems: 60
+          minItems: 0
+      required:
+      - name
+      - phone
+      - region_ids
+    PersonView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+          - field
+          - office
+        name:
+          type: string
+        phone:
+          type:
+          - string
+          - "null"
+          description: "Last four digits; null: signs in another way"
+        role_id:
+          type: string
+          format: uuid
+        role_name:
+          type: string
+        base_role:
+          type: string
+        region_ids:
+          type: array
+          description: "Empty for an admin: everywhere"
+          items:
+            type: string
+            format: uuid
+        active:
+          type: boolean
+        pin:
+          type:
+          - string
+          - "null"
+          description: "`open`: may make a PIN now. `closed`: the time ran out, open\
+            \ it again."
+          enum:
+          - set
+          - open
+          - closed
+        last_seen_at:
+          type: string
+          format: date-time
+        you:
+          type: boolean
+        version:
+          type: integer
+          format: int32
+      required:
+      - active
+      - base_role
+      - id
+      - kind
+      - name
+      - region_ids
+      - role_id
+      - role_name
+      - version
+      - you
     EnrollmentPatchRequest:
       type: object
       properties:
@@ -7746,6 +8618,40 @@ components:
           type: string
       required:
       - reason
+    PersonRequest:
+      type: object
+      properties:
+        name:
+          type:
+          - string
+          - "null"
+          maxLength: 200
+          minLength: 0
+        phone:
+          type:
+          - string
+          - "null"
+          maxLength: 20
+          minLength: 0
+        role_id:
+          type: string
+          format: uuid
+        region_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 60
+          minItems: 0
+        active:
+          type:
+          - boolean
+          - "null"
+        version:
+          type:
+          - integer
+          - "null"
+          format: int32
     WorkerListItem:
       type: object
       properties:
@@ -8863,6 +9769,31 @@ components:
       required:
       - as_of
       - schemes
+    HiddenWorker:
+      type: object
+      properties:
+        worker_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        district:
+          type:
+          - string
+          - "null"
+        hidden_at:
+          type: string
+          format: date-time
+        reason:
+          type:
+          - string
+          - "null"
+        hidden_by:
+          type: string
+      required:
+      - hidden_at
+      - name
+      - worker_id
     TechListItem:
       type: object
       description: "Field tech in lists: never the phone number."
@@ -9285,6 +10216,23 @@ components:
       - relations
       - rules
       - schema
+    AccessRoles:
+      type: object
+      properties:
+        roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccessRoleView"
+        choices:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+          description: "What may be ticked for a new role, by its base"
+      required:
+      - choices
+      - roles
     ProblemFieldError:
       type: object
       description: One invalid field. Never echoes the submitted value.

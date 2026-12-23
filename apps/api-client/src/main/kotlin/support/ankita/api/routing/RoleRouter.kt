@@ -26,6 +26,8 @@ object Capabilities {
     const val RUN_ANALYTICS = "run_analytics"
     const val MANAGE_DEVICES = "manage_devices"
     const val VIEW_PII = "view_pii"
+    const val HIDE_WORKER = "hide_worker"
+    const val CONFIRM_ERASE = "confirm_erase"
 
     /**
      * Fallback while `/v1/me/profile` is not deployed: derive capabilities from the JWT perms and role, mirroring the
@@ -37,6 +39,8 @@ object Capabilities {
         if ("manage_devices" in perms) c += MANAGE_DEVICES
         if ("run_analytics" in perms) c += RUN_ANALYTICS
         if ("view_pii" in perms) c += VIEW_PII
+        if ("hide_worker" in perms) c += HIDE_WORKER
+        if ("confirm_erase" in perms) c += CONFIRM_ERASE
         if (role == "super_admin" || role == "state_admin") { c += OVERRIDE_WORKER; c += REVIEW_CONFLICTS }
         if (role == "district_coordinator") c += REVIEW_CONFLICTS
         return c
