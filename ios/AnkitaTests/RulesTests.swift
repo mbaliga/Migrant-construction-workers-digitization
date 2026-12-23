@@ -106,17 +106,12 @@ final class WordsTests: XCTestCase {
     /// A letter with no shape in the brand's fonts would show as a system font in the middle of a word.
     func testFontsCoverEveryLetter() {
         for l in Language.allCases {
-            let font = Lettering.font(.body, l), bold = Lettering.font(.title, l), latin = Lettering.font(.body, .en)
+            let font = Lettering.font(.body, l)
             XCTAssertTrue(font.fontName.hasPrefix(l == .ur ? "AnkitaNastaliq" : "Anek"), "\(l): \(font.fontName)")
-            var missing = Set<Character>()
-            for line in Array(Words.load(l).values) + [l.name, l.brand] {
-                for ch in line where !ch.isWhitespace {
-                    for scalar in ch.unicodeScalars where scalar.value > 0x20 && ![0x200c, 0x200d].contains(scalar.value) {
-                        func has(_ f: UIFont) -> Bool { (CTFontCopyCharacterSet(f as CTFont) as CharacterSet).contains(scalar) }
-                        if !has(font) || !has(bold), !has(latin) { missing.insert(ch) }
-                    }
-                }
-            }
+            func shapes(_ f: UIFont) -> CharacterSet { CTFontCopyCharacterSet(f as CTFont) as CharacterSet }
+            let own = shapes(font).intersection(shapes(Lettering.font(.title, l))).union(shapes(Lettering.font(.body, .en)))
+            let letters = Set((Array(Words.load(l).values) + [l.name, l.brand]).joined().unicodeScalars)
+            let missing = letters.filter { $0.value > 0x20 && ![0x200c, 0x200d].contains($0.value) && !own.contains($0) }
             XCTAssertTrue(missing.isEmpty, "\(l) has no shape for \(missing)")
         }
     }
