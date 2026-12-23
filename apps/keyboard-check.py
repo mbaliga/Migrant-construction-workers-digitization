@@ -8,7 +8,7 @@ running emulator, in every language the app has, puts the keyboard up and looks 
 The answers come from a small stand-in for the server in this file, so no server is needed and nothing real is typed in.
 Usage: keyboard-check.py DIR_WITH_DEBUG_APKS WIDTHxHEIGHT DENSITY FONT_SCALE field|en|te|hi   (the field app, or the worker app in that language)
 """
-import json, os, re, subprocess, sys, threading, time
+import functools, json, os, re, subprocess, sys, threading, time
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -16,6 +16,7 @@ ADB = os.environ['ANDROID_HOME'] + '/platform-tools/adb'
 HERE = os.path.dirname(os.path.abspath(__file__))
 APKS, SIZE, DENSITY, FONT, PART = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
 WIDTH, HEIGHT = map(int, SIZE.split('x'))
+TOP = (24 + 64) * DENSITY // 160        # the clock and the app's strip
 MANY, WHOLE, STAFF_NEW, STAFF_KNOWN, PHONE = '111111', '123456', '9876543211', '9876543212', '9876543210'
 bad, pressed = [], []
 
@@ -137,6 +138,12 @@ def wait_keyboard(up, seconds):
     return keyboard()
 
 
+@functools.cache
+def own_bar():
+    """The phone's own bar at the bottom: a thin line where one swipes, else three buttons."""
+    return (24 if shell('settings', 'get', 'secure', 'navigation_mode').strip() == '2' else 48) * DENSITY // 160
+
+
 def put_away():
     """The way a person does it: the phone's Back. Only with the keyboard up, or it would leave the screen."""
     for _ in range(2):
@@ -177,9 +184,10 @@ def tap(text):
 
 
 def whole(n, limit):
-    """All of the button is in sight: nothing of it cut off, and nothing of it below LIMIT."""
+    """All of the button is in sight. What a screen cuts off is still counted in its place, so where the page ends has to be known: at LIMIT,
+    or above the phone's own bar at the bottom."""
     x1, y1, x2, y2 = box(n)
-    return y2 <= limit and y2 - y1 >= 40 * DENSITY // 160
+    return y1 >= TOP and y2 <= min(limit, HEIGHT - own_bar()) and y2 - y1 >= 40 * DENSITY // 160
 
 
 def place(text):
@@ -313,7 +321,7 @@ def main():
     for scale in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'):
         shell('settings', 'put', 'global', scale, '0')
     time.sleep(3)
-    print(f'{WIDTH * 160 // DENSITY} x {HEIGHT * 160 // DENSITY} dp, text at {FONT}, Android {shell("getprop ro.build.version.release").strip()}')
+    print(f'{WIDTH * 160 // DENSITY} x {HEIGHT * 160 // DENSITY} dp, text at {FONT}, own bar {own_bar()} px, Android {shell("getprop ro.build.version.release").strip()}')
     adb('logcat', '-c')
     print(adb('install', '-r', f'{APKS}/{"field" if PART == "field" else "worker"}-debug.apk').decode().strip())
     if PART == 'field':
