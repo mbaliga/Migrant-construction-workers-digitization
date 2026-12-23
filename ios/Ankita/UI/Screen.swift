@@ -206,22 +206,25 @@ struct Ask: View {
     let onNo: () -> Void
 
     var body: some View {
-        VStack(spacing: 22) {
-            Spacer()
-            Picture(name: picture, size: 130)
-            Text(question(app.words)).style(.heading).multilineTextAlignment(.center)
-            if let detail { Text(detail(app.words)).style(.body).multilineTextAlignment(.center) }
-            Spacer()
-            BigButton(title: yes(app.words), kind: isWarning ? .warning : .main, isBusy: isBusy, action: onYes).accessibilityIdentifier("yes")
-            BigButton(title: app.words("no_back"), symbol: "arrow.uturn.backward", kind: .quiet, action: onNo)
+        VStack(spacing: 0) {
+            TrialStrip()
+            VStack(spacing: 22) {
+                Spacer()
+                Picture(name: picture, size: 130)
+                Text(question(app.words)).style(.heading).multilineTextAlignment(.center)
+                if let detail { Text(detail(app.words)).style(.body).multilineTextAlignment(.center) }
+                Spacer()
+                BigButton(title: yes(app.words), kind: isWarning ? .warning : .main, isBusy: isBusy, action: onYes).accessibilityIdentifier("yes")
+                BigButton(title: app.words("no_back"), symbol: "arrow.uturn.backward", kind: .quiet, action: onNo)
+            }
+            .foregroundStyle(Color.ink)
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .topTrailing) {
+                ListenButton { w in [question(w), detail?(w) ?? "", yes(w)] }.padding(20)
+            }
         }
-        .foregroundStyle(Color.ink)
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.white.ignoresSafeArea())
-        .overlay(alignment: .topTrailing) {
-            ListenButton { w in [question(w), detail?(w) ?? "", yes(w)] }.padding(20)
-        }
         .environment(\.layoutDirection, app.language.isRightToLeft ? .rightToLeft : .leftToRight)
     }
 }

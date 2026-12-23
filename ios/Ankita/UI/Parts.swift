@@ -69,10 +69,10 @@ struct Tile: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 0) {
-                Image("tile-" + picture).resizable().scaledToFit()
+                Image("tile-" + picture).resizable().scaledToFit().fixedSize(horizontal: false, vertical: true) // as wide as the tile
                 Text(title).style(.body, bold: true).multilineTextAlignment(.center).foregroundStyle(Color.ink)
                     .padding(.horizontal, 8).padding(.vertical, 12)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 60, maxHeight: .infinity)
             }
             .background(Color.mist)
             .clipShape(RoundedRectangle(cornerRadius: 10))
