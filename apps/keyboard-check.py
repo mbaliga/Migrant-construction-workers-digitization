@@ -125,6 +125,16 @@ def wait_keyboard(up, seconds):
     return keyboard()
 
 
+def put_away():
+    """The way a person does it: the phone's Back. Only with the keyboard up, or it would leave the screen."""
+    for _ in range(2):
+        if keyboard() is None:
+            return
+        shell('input', 'keyevent', 'KEYCODE_BACK')
+        wait_keyboard(False, 4)
+    raise SystemExit('FAIL: the keyboard does not go away')
+
+
 def press(n):
     x1, y1, x2, y2 = box(n)
     shell('input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2))
@@ -139,6 +149,7 @@ def swipe(bottom, up=True):
 
 
 def tap(text):
+    put_away()
     for i in range(12):
         n = find(text)
         if n is not None and whole(n, HEIGHT):
@@ -201,12 +212,9 @@ def look(where, button, *entries):
             if wait_keyboard(False, 4) is not None:
                 wrong.append(f'the keyboard stays up when box {which + 1} is complete')
                 said.append(f'stays up after box {which + 1}')
-                if last:
-                    shell('input', 'keyevent', '111')
-                    wait_keyboard(False, 4)
-        elif last:
-            shell('input', 'keyevent', '111')
-            wait_keyboard(False, 4)
+                put_away()
+        else:
+            put_away()
     after = reach(button, HEIGHT)
     shot(name + '-done')
     said.append(f'keyboard away: button {after or "NOT FOUND"}')
