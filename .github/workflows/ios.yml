@@ -31,10 +31,11 @@ jobs:
           - { name: Telugu Hindi Urdu Odia, only: "-only-testing:AnkitaUITests/ScreensTests/testTelugu -only-testing:AnkitaUITests/ScreensTests/testHindi -only-testing:AnkitaUITests/ScreensTests/testUrdu -only-testing:AnkitaUITests/ScreensTests/testOdia" }
           - { name: Bhojpuri Kannada Tamil large text, only: "-only-testing:AnkitaUITests/ScreensTests/testBhojpuri -only-testing:AnkitaUITests/ScreensTests/testKannada -only-testing:AnkitaUITests/ScreensTests/testTamil -only-testing:AnkitaUITests/ScreensTests/testLargeText" }
     name: ${{ matrix.part.name }}
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - run: ls -d /Applications/Xcode*; sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; xcrun simctl list devices available | grep -A3 -- '-- iOS'
       - name: Build
         working-directory: ios
         run: |
@@ -60,10 +61,11 @@ jobs:
 
   release:
     name: release build for a real iPhone
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - run: ls -d /Applications/Xcode*; sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; xcrun simctl list devices available | grep -A3 -- '-- iOS'
       - name: Archive, not signed
         working-directory: ios
         run: |
@@ -87,10 +89,11 @@ jobs:
     name: TestFlight
     if: github.event_name == 'workflow_dispatch' && inputs.testflight
     needs: [test, release]
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - run: ls -d /Applications/Xcode*; sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; xcrun simctl list devices available | grep -A3 -- '-- iOS'
       - uses: actions/download-artifact@v4
         with: { name: ankita-iphone-release-not-signed, path: ios/build }
       - name: Sign and send
