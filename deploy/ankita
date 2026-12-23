@@ -72,7 +72,12 @@ make_env() {
 
 images() {
   say "Building the server on this machine. Slow the first time and when the code changed, quick otherwise."
-  dc build api ml-worker caddy
+  local try
+  for try in 1 2 3; do
+    dc build api ml-worker caddy && return
+    [ "$try" = 3 ] || { say "The build stopped, often because a download site was busy. Trying again in a minute."; sleep 60; }
+  done
+  die "the server could not be built"
 }
 
 seeded() {

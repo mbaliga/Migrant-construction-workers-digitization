@@ -2,7 +2,7 @@
 name: Beta server
 on:
   push:
-    paths: ["api/**", "ml-worker/**", "shared-model/**", "docs/ontology/**", "deploy/**", "web/**", "site/**", "scripts/**", "gradle/**", "*.gradle.kts", ".github/workflows/beta-server.yml"]
+    paths: ["api/**", "ml-worker/**", "shared-model/**", "docs/ontology/**", "deploy/**", "web/**", "site/**", "scripts/**", "gradle/**", "gradle.properties", "*.gradle.kts", ".github/workflows/beta-server.yml"]
   workflow_dispatch:
 
 permissions:
