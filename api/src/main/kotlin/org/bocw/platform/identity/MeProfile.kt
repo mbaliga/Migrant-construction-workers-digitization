@@ -225,11 +225,17 @@ fun RolePermissions.capabilities(p: AuthenticatedPrincipal): List<String> {
     if (Perms.VIEW_SOCIAL_CATEGORY in perms) c += "view_social_category"
     if (Perms.VIEW_AADHAAR_REF in perms) c += "view_aadhaar_ref"
     if (Perms.VIEW_AUDIT in perms) c += "view_audit"
+    if (Perms.HIDE_WORKER in perms) c += "hide_worker"
+    if (Perms.CONFIRM_ERASE in perms) c += "confirm_erase"
+    if (Perms.MANAGE_USERS in perms) { c += "manage_users"; c += "erase_worker" }
     when (p.role) {
-        Role.SUPER_ADMIN, Role.STATE_ADMIN, Role.DISTRICT_COORDINATOR -> { c += "review_conflicts"; c += "view_dashboard"; c += "view_workers"; c += "manage_claims" }
+        Role.SUPER_ADMIN, Role.STATE_ADMIN, Role.DISTRICT_COORDINATOR -> {
+            c += "view_dashboard"; c += "view_workers"
+            if (Perms.WORK_CASES in perms) { c += "review_conflicts"; c += "manage_claims" }
+        }
         Role.FIELD_TECH -> {
             c += "view_workers"; c += "sync"
-            if (!p.isEmulation && p.deviceId != null) { c += "capture"; c += "check_in"; c += "enroll_worker"; c += "manage_claims" }
+            if (!p.isEmulation && p.deviceId != null) { c += "capture"; c += "check_in"; c += "enroll_worker"; if (Perms.WORK_CASES in perms) c += "manage_claims" }
         }
         Role.WORKER -> { c += "my_schemes"; c += "my_claims"; c += "my_record" }
         Role.SYSTEM -> {}

@@ -188,10 +188,22 @@ class DevAdminLoginService(private val jdbc: JdbcTemplate, private val rls: RlsT
 /** Creates the demo regions and admins from configuration (dev profile only; idempotent). */
 @Component
 @ConditionalOnProperty("bocw.identity.dev-admin-login.enabled", havingValue = "true")
-class DevAdminSeeder(private val jdbc: JdbcTemplate, private val rls: RlsTransactions, props: AppProperties) : ApplicationRunner {
-    private val admins = props.identity.devAdminLogin.admins
+class DevAdminSeeder(private val jdbc: JdbcTemplate, private val rls: RlsTransactions, private val access: AccessAdminService, props: AppProperties) : ApplicationRunner {
+    private val cfg = props.identity.devAdminLogin
+    private val admins = cfg.admins
 
-    override fun run(args: ApplicationArguments?) = rls.run(RlsContext.system()) { seed() }
+    override fun run(args: ApplicationArguments?) {
+        rls.run(RlsContext.system()) { seed() }
+        // sample staff numbers, for the sign-in everybody uses
+        for (a in admins.filter { it.phone.isNotEmpty() }) {
+            rls.run(RlsContext.system()) {
+                jdbc.query("SELECT id FROM admin_user WHERE lower(email) = lower(?) AND deleted_at IS NULL", { rs, _ -> rs.getObject(1, UUID::class.java) }, a.email).firstOrNull()
+            }?.let { access.samplePhone("office", it, a.phone, cfg.staffPin) }
+        }
+        if (cfg.techPhone.isNotEmpty()) rls.run(RlsContext.system()) {
+            jdbc.query("SELECT id FROM field_tech WHERE status = 'active' AND deleted_at IS NULL AND employee_code LIKE 'TS-FT-%' ORDER BY employee_code LIMIT 1") { rs, _ -> rs.getObject(1, UUID::class.java) }.firstOrNull()
+        }?.let { access.samplePhone("field", it, cfg.techPhone, cfg.staffPin) }
+    }
 
     private fun seed() {
         val state = demoId("state:Telangana")

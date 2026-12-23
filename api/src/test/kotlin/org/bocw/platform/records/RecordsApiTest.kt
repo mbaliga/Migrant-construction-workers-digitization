@@ -208,6 +208,7 @@ class RecordsApiTest : EnrollmentTestBase() {
         val s = sheet()
         load(s)
         val lakshmi = find(s, 4, superToken())!!
+        twoChecks(lakshmi)
         post("/v1/admin/workers/$lakshmi/erase", superToken(), mapOf("reason" to "asked to be removed")).expect(200)
         val left = owner.queryForMap("SELECT * FROM camp_record WHERE worker_id = ?", lakshmi)
         for (c in listOf("registration_no_enc", "registration_bidx", "receipt_no_enc", "village_enc", "person_key")) assertNull(left[c], c)

@@ -68,7 +68,8 @@ class CredentialPurgeJob(
                 enrollmentCodes = jdbc.update(
                     "DELETE FROM tech_enrollment_code WHERE expires_at < ? OR used_at < ? OR revoked_at < ?", cutoff, cutoff, cutoff,
                 ),
-                signInCodes = jdbc.update("DELETE FROM worker_signin_code WHERE expires_at < ?", cutoff) + jdbc.update("DELETE FROM worker_choice WHERE expires_at < ?", cutoff),
+                signInCodes = jdbc.update("DELETE FROM worker_signin_code WHERE expires_at < ?", cutoff) + jdbc.update("DELETE FROM worker_choice WHERE expires_at < ?", cutoff) +
+                    jdbc.update("DELETE FROM staff_ticket WHERE expires_at < ?", cutoff),
                 oidcNonces = jdbc.update("DELETE FROM oidc_login_nonce WHERE expires_at < ?", Timestamp.from(now)),
                 oidcTokens = jdbc.update("DELETE FROM oidc_token_seen WHERE expires_at < ?", Timestamp.from(now)),
                 emulationSessionsClosed = jdbc.update(

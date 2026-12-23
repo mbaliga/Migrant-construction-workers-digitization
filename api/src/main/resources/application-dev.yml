@@ -17,8 +17,10 @@ bocw:
   identity:
     dev-admin-login:
       enabled: true
+      staff-pin: "482159"
+      tech-phone: "6000009111"
       admins:
-        - { email: super@demo.bocw.example,  password: dev-super-1234,  role: super_admin }
-        - { email: state@demo.bocw.example,  password: dev-state-1234,  role: state_admin }
-        - { email: hyd@demo.bocw.example,    password: dev-hyd-1234,    role: district_coordinator, districts: [Hyderabad] }
-        - { email: wgl@demo.bocw.example,    password: dev-wgl-1234,    role: district_coordinator, districts: [Warangal] }
+        - { email: super@demo.bocw.example,  phone: "6000009101", password: dev-super-1234,  role: super_admin }
+        - { email: state@demo.bocw.example,  phone: "6000009102", password: dev-state-1234,  role: state_admin }
+        - { email: hyd@demo.bocw.example,    phone: "6000009103", password: dev-hyd-1234,    role: district_coordinator, districts: [Hyderabad] }
+        - { email: wgl@demo.bocw.example,    phone: "6000009104", password: dev-wgl-1234,    role: district_coordinator, districts: [Warangal] }

@@ -49,7 +49,7 @@ class RollupTest : AnalyticsTestBase() {
         assertTrue(res.first >= 2)
 
         // crypto-shred one worker: the data key is destroyed, the worker leaves the next rollup, the others stay
-        keyService.destroyKeys(shredded)
+        allChecks(shredded); keyService.destroyKeys(shredded)
         rollup.socialCategoryCounts()
         assertEquals(mapOf("SC" to 11, "ST" to 3), socialRows(d), "shredded worker is excluded")
         // a soft-deleted (erased) worker is excluded as well

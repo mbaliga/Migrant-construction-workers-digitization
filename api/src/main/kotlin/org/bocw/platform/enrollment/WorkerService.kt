@@ -54,6 +54,7 @@ class WorkerService(
     private val tokens: TokenService,
     private val deletions: org.bocw.platform.capture.storage.ObjectDeletions,
     private val erasureHooks: org.springframework.beans.factory.ObjectProvider<WorkerErasureHook>,
+    private val erasure: ErasureRequests,
 ) {
     // ================================================================== create
 
@@ -377,24 +378,65 @@ class WorkerService(
 
     // ================================================================== delete / erase
 
+    /** Hides the record from everybody. Nothing is destroyed: the office brings it back with [restore]. All that a field tech may do. */
     fun softDelete(id: UUID, reason: String?): Unit {
-        val actor = CurrentActor.require(Role.FIELD_TECH, Role.SUPER_ADMIN, Role.STATE_ADMIN)
+        val actor = CurrentActor.requireStaffPerm(Perms.HIDE_WORKER, Role.FIELD_TECH, Role.SUPER_ADMIN, Role.STATE_ADMIN, Role.DISTRICT_COORDINATOR)
+        CurrentActor.requireNotEmulated()
         val why = PiiAccess.requireReason(reason)
         tx.runAsCurrent {
-            val raw = repo.findForUpdate(id) ?: throw NotFoundException("Worker not found", "worker_not_found")
-            if (actor.role == Role.FIELD_TECH && raw.status != "draft") throw ForbiddenException("Only draft workers can be deleted by a field tech", "delete_not_permitted")
+            repo.findForUpdate(id) ?: throw NotFoundException("Worker not found", "worker_not_found")
             // the phone index is released so the number can be registered again; the encrypted row stays for the audit trail
             named.update(
-                "UPDATE worker SET deleted_at = now(), deleted_reason = :r, phone_bidx = NULL, version = version + 1 WHERE id = :id",
-                mapOf("r" to why, "id" to id),
+                "UPDATE worker SET deleted_at = now(), deleted_reason = :r, hidden_by = :by, hidden_by_role = :role, phone_bidx = NULL, version = version + 1 WHERE id = :id",
+                mapOf("r" to why, "id" to id, "by" to actor.subject, "role" to actor.role.wire),
             )
             events.eligibilityRecompute(id, "worker.deleted")
         }
+        tokens.revokeForSubject("worker", id, "hidden")
         audit.record("worker.delete", "worker", id, why)
     }
 
+    private fun office(): AuthenticatedPrincipal = CurrentActor.requireStaffPerm(Perms.HIDE_WORKER, Role.SUPER_ADMIN, Role.STATE_ADMIN, Role.DISTRICT_COORDINATOR)
+
+    /** Hidden records in the caller's districts, newest first. Records that were erased for good are not among them. */
+    fun hidden(limit: Int): List<HiddenWorker> {
+        office()
+        val rows = tx.runAsCurrent {
+            named.query(
+                """SELECT w.id, w.full_name_enc, w.present_district, w.deleted_at, w.deleted_reason, w.hidden_by_role FROM worker w
+                    WHERE w.deleted_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM erase_request e WHERE e.worker_id = w.id AND e.status = 'done')
+                    ORDER BY w.deleted_at DESC, w.id LIMIT :limit""", mapOf("limit" to limit),
+            ) { rs, _ ->
+                val id = rs.getObject(1, UUID::class.java)
+                val name = try { columns.forRow("worker", id, id).dec("full_name_enc", rs.getBytes(2))?.let(Masking::name) } catch (e: CryptoException) { null }
+                name?.let { HiddenWorker(id, it, rs.getString(3), rs.getTimestamp(4).toInstant(), rs.getString(5), rs.getString(6)) }
+            }.filterNotNull()
+        }
+        audit.record("worker.hidden_list", "worker", null, detail = mapOf("count" to rows.size.toString()))
+        return rows
+    }
+
+    /** Undoes [softDelete]. When somebody else has taken the mobile meanwhile, both keep it as a shared number. */
+    fun restore(id: UUID) {
+        office(); CurrentActor.requireNotEmulated()
+        tx.runAsCurrent {
+            val phone = named.query(
+                """SELECT w.phone_enc FROM worker w WHERE w.id = :id AND w.deleted_at IS NOT NULL
+                      AND NOT EXISTS (SELECT 1 FROM erase_request e WHERE e.worker_id = w.id AND e.status = 'done') FOR UPDATE""", mapOf("id" to id),
+            ) { rs, _ -> java.util.Optional.ofNullable(rs.getBytes(1)) }.firstOrNull() ?: throw NotFoundException("Worker not found", "worker_not_found")
+            val bidx = phone.map { columns.forRow("worker", id, id).dec("phone_enc", it) }.map { columns.blind.phone(it) }.orElse(null)
+            named.update(
+                """UPDATE worker SET deleted_at = NULL, deleted_reason = NULL, hidden_by = NULL, hidden_by_role = NULL, phone_bidx = :b,
+                          phone_shared = phone_shared OR (CAST(:b AS bytea) IS NOT NULL AND EXISTS (SELECT 1 FROM worker o WHERE o.phone_bidx = :b AND o.id <> :id)), version = version + 1
+                    WHERE id = :id""", org.springframework.jdbc.core.namedparam.MapSqlParameterSource("id", id).addValue("b", bidx, java.sql.Types.BINARY),
+            )
+            events.eligibilityRecompute(id, "worker.restored")
+        }
+        audit.record("worker.restore", "worker", id)
+    }
+
     /**
-     * Erasure (super_admin): crypto-shred + soft delete + queued object deletion + audit. Order matters:
+     * Erasure, the last of three checks (worker, field tech, admin; see [ErasureRequests]): crypto-shred + soft delete + queued object deletion + audit. Order matters:
      *  1. audited first (the intent is on record even if a later step fails; erase is idempotent and can be retried);
      *  2. the worker's data keys (all purposes; dependants, nominees, transcripts and the object keys of scans, audio and worker clips are
      *     encrypted under them) and the keys of every bundle linked to the worker are DESTROYED first: from here on the ciphertext, the
@@ -404,8 +446,9 @@ class WorkerService(
      *  4. sessions are revoked.
      */
     fun erase(id: UUID, reason: String?): EraseResponse {
-        CurrentActor.require(Role.SUPER_ADMIN)
+        val admin = CurrentActor.requireStaffPerm(Perms.MANAGE_USERS, Role.SUPER_ADMIN)
         val why = PiiAccess.requireReason(reason)
+        erasure.finish(id, admin)       // the worker's and a field tech's checks have to be there (409 `checks_missing`); this call is the third
         audit.record("worker.erase", "worker", id, why)
         val bundleIds = tx.runAsCurrent {
             if (named.queryForObject("SELECT count(*) FROM worker WHERE id = :id", mapOf("id" to id), Int::class.java) == 0) throw NotFoundException("Worker not found", "worker_not_found")

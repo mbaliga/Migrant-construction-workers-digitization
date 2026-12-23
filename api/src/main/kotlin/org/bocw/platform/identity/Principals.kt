@@ -71,6 +71,24 @@ class SubjectLookup(
         else -> null
     }
 
+    /** A mobile that an admin has given access: the field record, the office record, or both of one person. */
+    class Staff(val techId: UUID?, val adminId: UUID?)
+
+    /** Under its blind index; null for a number without staff access (or whose access is switched off). */
+    fun staffOnPhone(bidx: ByteArray): Staff? = rls.run(RlsContext.system()) {
+        fun one(sql: String) = jdbc.query(sql, { rs, _ -> rs.getObject(1, UUID::class.java) }, bidx).firstOrNull()
+        val tech = one("SELECT id FROM field_tech WHERE phone_bidx = ? AND deleted_at IS NULL AND status IN ('active', 'invited')")
+        val admin = one("SELECT id FROM admin_user WHERE phone_bidx = ? AND deleted_at IS NULL AND status = 'active'")
+        if (tech == null && admin == null) null else Staff(tech, admin)
+    }
+
+    private class Assigned(val base: String, val perms: List<String>)
+
+    /** The role an admin made for this person; null for a built-in one. */
+    private fun assigned(roleId: UUID?): Assigned? = roleId?.let {
+        jdbc.query("SELECT base_role, perms FROM access_role WHERE id = ? AND NOT built_in", { rs, _ -> Assigned(rs.getString(1), (rs.getArray(2).array as Array<*>).map { p -> p as String }) }, it).firstOrNull()
+    }
+
     private fun loadTech(id: UUID, deviceId: UUID?): AuthenticatedPrincipal? {
         deviceId ?: return null
         val ok = jdbc.queryForObject(
@@ -80,25 +98,29 @@ class SubjectLookup(
             Int::class.java, deviceId, id,
         )!!
         if (ok == 0) return null
-        val region = jdbc.queryForObject("SELECT assigned_region_id FROM field_tech WHERE id = ?", UUID::class.java, id)
-        return AuthenticatedPrincipal(id, Role.FIELD_TECH, regions.expand(listOfNotNull(region)), RolePermissions.effective(Role.FIELD_TECH), deviceId)
+        val (region, roleId) = jdbc.query(
+            "SELECT assigned_region_id, role_id FROM field_tech WHERE id = ?", { rs, _ -> rs.getObject(1, UUID::class.java) to rs.getObject(2, UUID::class.java) }, id,
+        ).first()
+        val perms = assigned(roleId)?.let { RolePermissions.custom(Role.FIELD_TECH, it.perms) } ?: RolePermissions.effective(Role.FIELD_TECH)
+        return AuthenticatedPrincipal(id, Role.FIELD_TECH, regions.expand(listOfNotNull(region)), perms, deviceId)
     }
 
     private fun loadAdmin(id: UUID): AuthenticatedPrincipal? {
-        class Row(val role: String, val regions: List<UUID>, val perms: List<String>)
+        class Row(val role: String, val regions: List<UUID>, val perms: List<String>, val roleId: UUID?)
         val row = jdbc.query(
-            "SELECT role, region_ids, perms FROM admin_user WHERE id = ? AND status = 'active' AND deleted_at IS NULL",
+            "SELECT role, region_ids, perms, role_id FROM admin_user WHERE id = ? AND status = 'active' AND deleted_at IS NULL",
             { rs, _ ->
                 Row(
                     rs.getString(1),
                     (rs.getArray(2).array as Array<*>).map { it as UUID },
-                    (rs.getArray(3).array as Array<*>).map { it as String },
+                    (rs.getArray(3).array as Array<*>).map { it as String }, rs.getObject(4, UUID::class.java),
                 )
             }, id,
         ).firstOrNull() ?: return null
         val role = Role.fromWire(row.role)
         val regionIds = if (role == Role.SUPER_ADMIN) emptyList() else regions.expand(row.regions)
-        return AuthenticatedPrincipal(id, role, regionIds, RolePermissions.effective(role, row.perms))
+        val perms = assigned(row.roleId)?.let { RolePermissions.custom(role, it.perms) } ?: RolePermissions.effective(role, row.perms)
+        return AuthenticatedPrincipal(id, role, regionIds, perms)
     }
 
     fun deviceActive(deviceId: UUID): Boolean = rls.run(RlsContext.system()) {

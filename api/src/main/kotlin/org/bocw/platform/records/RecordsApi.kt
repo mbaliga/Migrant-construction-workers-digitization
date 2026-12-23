@@ -185,7 +185,7 @@ class RecordsService(
     }
 
     fun signInCode(workerId: UUID): SignInCodeResponse {
-        val actor = CurrentActor.require(*STAFF)
+        val actor = CurrentActor.requireStaffPerm(org.bocw.platform.common.Perms.WORK_CASES, *STAFF)
         val code = rls.runAsCurrent { signIn.issueCode(actor.subject, workerId) }
         audit.record("worker.sign_in_code", "worker", workerId, detail = mapOf("role" to actor.role.wire))
         return SignInCodeResponse(code.display, code.expiresAt)

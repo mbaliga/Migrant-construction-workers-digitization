@@ -212,6 +212,18 @@ class CryptoTest : PostgresTestBase() {
             }
         }
 
+        // the database itself refuses until the worker, a field tech and an admin have agreed
+        assertThrows<org.springframework.dao.DataAccessException> { rls.run(RlsContext.system()) { keys.destroyKeys(workerId) } }
+        ownerConnection().use { c ->
+            c.createStatement().use {
+                it.execute("INSERT INTO field_tech (id, employee_code, full_name, role, status) VALUES ('0c000000-0000-4000-8000-000000000001', 'T-SHRED', 'Shred Tech', 'field_tech', 'active')")
+                it.execute("INSERT INTO admin_user (id, email, display_name, role) VALUES ('0c000000-0000-4000-8000-000000000002', 'shred@example.org', 'Shred Admin', 'super_admin')")
+                it.execute(
+                    """INSERT INTO erase_request (id, worker_id, asked_by, asked_by_role, worker_confirmed_at, tech_id, tech_confirmed_at, admin_id, status, ended_at, expires_at)
+                       VALUES (gen_random_uuid(), '$workerId', '$workerId', 'worker', now(), '0c000000-0000-4000-8000-000000000001', now(), '0c000000-0000-4000-8000-000000000002', 'done', now(), now() + interval '1 day')""",
+                )
+            }
+        }
         val destroyed = rls.run(RlsContext.system()) { keys.destroyKeys(workerId) }
         assertEquals(3, destroyed)   // worker_data + aadhaar + social_category
         assertEquals(0, rls.run(RlsContext.system()) { keys.destroyKeys(workerId) })   // idempotent

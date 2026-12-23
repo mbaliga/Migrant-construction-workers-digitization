@@ -11,6 +11,11 @@ data class AppProperties(
     val storage: Storage = Storage(),
     val mlWorker: MlWorker = MlWorker(),
     val emulation: Emulation = Emulation(),
+    /**
+     * Whether an admin alone may erase a captured form that was never linked to a worker. Off: deleting for good takes the worker, a field
+     * tech and an admin, and such a form has no worker to ask.
+     */
+    val unlinkedBundleErasure: Boolean = false,
 ) {
     data class Jwt(
         val issuer: String = "bocw-platform",
@@ -31,6 +36,8 @@ data class AppProperties(
         val otpPerIpPerHour: Int = 30,
         val pinMaxFailures: Int = 5,
         val pinBcryptStrength: Int = 12,
+        /** How long a member of staff has to make their PIN after an admin added them or opened the set-up again. */
+        val staffSetupDays: Long = 7,
         val workerRefreshTtlDays: Long = 30,
         val techRefreshTtlDays: Long = 7,
         val adminRefreshTtlHours: Long = 12,
@@ -70,10 +77,15 @@ data class AppProperties(
     data class DevAdminLogin(
         val enabled: Boolean = false,
         val admins: List<DevAdmin> = emptyList(),
+        /** The sample staff numbers sign in with this PIN after the code. Blank: each makes one at the first sign-in. */
+        val staffPin: String = "",
+        /** One sample field tech gets this mobile. Blank: none. */
+        val techPhone: String = "",
     )
 
     data class DevAdmin(
         val email: String = "",
+        val phone: String = "",
         val password: String = "",
         val role: String = "district_coordinator",
         /** District names (demo regions are created on demand); a state_admin gets the whole demo state. */

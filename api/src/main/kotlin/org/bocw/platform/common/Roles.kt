@@ -27,6 +27,14 @@ object Perms {
     const val EMULATE_TECH = "emulate_tech"
     /** Add or override worker data from the office (plan §6.3): super_admin and state_admin by default, a district coordinator only via admin_user.perms. */
     const val OVERRIDE_WORKER = "override_worker"
+    /** Staff: change forms, cards and claims, send receipts, settle conflicts, hand out sign-in codes. Without it a member of staff only reads. */
+    const val WORK_CASES = "work_cases"
+    /** Hide a worker's record (soft delete); in the office also bring it back. */
+    const val HIDE_WORKER = "hide_worker"
+    /** Field tech: the second of the three checks before a record is deleted for good. */
+    const val CONFIRM_ERASE = "confirm_erase"
+    /** The admin's own: people, roles, and the last of the three checks. Never part of a role that an admin makes. */
+    const val MANAGE_USERS = "manage_users"
 }
 
 /** The real admin behind an emulation ("view as tech") token: JWT claim `act` (RFC 8693 actor). */

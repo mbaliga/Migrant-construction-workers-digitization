@@ -156,6 +156,7 @@ class AdminOverrideTest : EnrollmentTestBase() {
         assertEquals("worker_not_found", get("/v1/admin/workers/$id/overrides", wglToken()).expect(404).body()["code"].asText())
         assertEquals(1, get("/v1/admin/workers/$id/overrides", hydToken()).expect(200).body().size(), "reading the history needs no override permission")
 
+        twoChecks(id)
         post("/v1/admin/workers/$id/erase", superToken(), mapOf("reason" to "DPDP erasure request 77")).expect(200)
         val row = overrides(id).single()
         assertEquals("redacted: worker erased", row["reason"]); assertNotNull(row["redacted_at"])

@@ -8,6 +8,7 @@ import java.util.UUID
 import org.bocw.platform.audit.AuditService
 import org.bocw.platform.common.AppProperties
 import org.bocw.platform.common.BadRequestException
+import org.bocw.platform.common.ForbiddenException
 import org.bocw.platform.common.TooManyRequestsException
 import org.bocw.platform.common.UnauthorizedException
 import org.bocw.platform.crypto.BlindIndex
@@ -55,7 +56,7 @@ class OtpService(
                VALUES (?, ?, ?, ?, ?, ?, ?::inet, ?)""",
             id, bidx, purpose.wire, codeHash(id, code), ts(now.plus(Duration.ofSeconds(cfg.otpTtlSeconds))), cfg.otpMaxAttempts, ip, ts(now),
         )
-        if (subjects.workersByPhone(phone).isNotEmpty()) {
+        if (subjects.workersByPhone(phone).isNotEmpty() || subjects.staffOnPhone(bidx) != null) {
             sender.send(phone, "Your BOCW verification code is $code. It is valid for ${cfg.otpTtlSeconds / 60} minutes. Do not share it.")
         }
     }
@@ -63,9 +64,18 @@ class OtpService(
     /**
      * Verifies [code] against the newest open challenge for the phone and consumes it. Returns the workers on that phone: usually one,
      * several when a family or a gang shares the number (the caller then asks which one, see [WorkerRecordSignIn]).
-     * Every failure (no challenge, expired, wrong code, unknown phone, attempts exhausted) is the same 401 `invalid_otp`.
+     * Every failure (no challenge, expired, wrong code, unknown phone, attempts exhausted) is the same 401 `invalid_otp`. Only a member of
+     * staff who has just proved that the number is theirs is told that no worker's record goes with it (403 `no_worker_record`).
      */
     fun verify(rawPhone: String, code: String, purpose: OtpPurpose): List<UUID> {
+        val phone = verifyCode(rawPhone, code, purpose)
+        return subjects.workersByPhone(phone).ifEmpty {
+            throw if (subjects.staffOnPhone(blind.phone(phone)!!) != null) ForbiddenException("No worker's record goes with this number", "no_worker_record") else invalid()
+        }
+    }
+
+    /** The code alone, whoever the number belongs to. @return the number as E.164. */
+    fun verifyCode(rawPhone: String, code: String, purpose: OtpPurpose): String {
         val phone = Phone.normaliseE164(rawPhone) ?: throw invalid()
         val bidx = blind.phone(phone)!!
         val now = clock.instant()
@@ -84,7 +94,7 @@ class OtpService(
         val consumed = jdbc.update("UPDATE otp_challenge SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL", ts(now), ch.id)
         if (consumed != 1) throw invalid()
         jdbc.update("UPDATE otp_challenge SET consumed_at = ? WHERE phone_bidx = ? AND purpose = ? AND consumed_at IS NULL", ts(now), bidx, purpose.wire)
-        return subjects.workersByPhone(phone).ifEmpty { throw invalid() }
+        return phone
     }
 
     private fun codeHash(challengeId: UUID, code: String): ByteArray = blind.hash("otp|$challengeId", code)

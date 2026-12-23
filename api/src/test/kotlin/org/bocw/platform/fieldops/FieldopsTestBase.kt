@@ -79,7 +79,7 @@ abstract class FieldopsTestBase : IdentityTestBase() {
     }
 
     fun techToken(techId: UUID, deviceId: UUID?, region: UUID?) = jwt.issue(
-        AuthenticatedPrincipal(techId, Role.FIELD_TECH, listOfNotNull(region), emptySet(), deviceId),
+        AuthenticatedPrincipal(techId, Role.FIELD_TECH, listOfNotNull(region), org.bocw.platform.identity.RolePermissions.forRole(Role.FIELD_TECH), deviceId),
     ).token
 
     fun newNonce(): String = UUID.randomUUID().toString().replace("-", "")

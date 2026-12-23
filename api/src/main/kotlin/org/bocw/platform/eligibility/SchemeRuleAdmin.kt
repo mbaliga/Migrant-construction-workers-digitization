@@ -129,7 +129,7 @@ class SchemeRuleService(
         .addValue("verify", req.needsVerification ?: true).addValue("desc", req.description?.trim()?.ifEmpty { null })
 
     fun create(req: SchemeRuleRequest): SchemeRuleView {
-        val actor = CurrentActor.require(*WRITERS)
+        val actor = CurrentActor.requireStaffPerm(org.bocw.platform.common.Perms.WORK_CASES, *WRITERS)
         val id = UUID.fromString(Uuid7.generate())
         tx.runAsCurrent {
             val v = validate(req, null)
@@ -145,7 +145,7 @@ class SchemeRuleService(
     }
 
     fun update(id: UUID, req: SchemeRuleRequest): SchemeRuleView {
-        CurrentActor.require(*WRITERS)
+        CurrentActor.requireStaffPerm(org.bocw.platform.common.Perms.WORK_CASES, *WRITERS)
         val version = req.version ?: fail(listOf("version" to "required"))
         tx.runAsCurrent {
             val schemeId = named.query("SELECT scheme_id, version FROM scheme_rule WHERE id = :id AND deleted_at IS NULL FOR UPDATE", mapOf("id" to id)) { rs, _ -> rs.getObject(1, UUID::class.java) to rs.getInt(2) }
@@ -164,7 +164,7 @@ class SchemeRuleService(
     }
 
     fun delete(id: UUID, reason: String?) {
-        CurrentActor.require(*WRITERS)
+        CurrentActor.requireStaffPerm(org.bocw.platform.common.Perms.WORK_CASES, *WRITERS)
         val why = reason?.trim().orEmpty()
         if (why.length !in 3..200) fail(listOf("reason" to "required"))
         tx.runAsCurrent {

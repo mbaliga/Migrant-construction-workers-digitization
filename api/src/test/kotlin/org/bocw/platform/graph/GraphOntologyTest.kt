@@ -172,6 +172,7 @@ class GraphOntologyTest : AnalyticsTestBase() {
         val w = enrolled()
         drainProjection()
         assertTrue(owner.queryForObject("SELECT count(*) FROM graph.node WHERE worker_id = ?", Int::class.java, w.id)!! > 5)
+        twoChecks(w.id)
         post("/v1/admin/workers/${w.id}/erase", superToken(), mapOf("reason" to "DPDP erasure request (test)")).expect(200)
         fun left() = owner.queryForObject(
             "SELECT (SELECT count(*) FROM graph.node WHERE worker_id = ? OR id = ?) + (SELECT count(*) FROM graph.edge WHERE worker_id = ? OR src = ? OR dst = ?)",
