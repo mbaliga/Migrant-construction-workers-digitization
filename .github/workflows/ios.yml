@@ -1,0 +1,125 @@
+# The Ankita worker app for iPhone: rules and server calls checked, every screen opened on a simulated iPhone, and a release build made.
+# Nothing is sent to Apple from here except by the TestFlight job, and that runs only when somebody starts it by hand (docs/IOS_BETA.md).
+name: iPhone
+on:
+  push:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+    inputs:
+      testflight:
+        description: "Send this build to TestFlight"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+env:
+  PHONE: platform=iOS Simulator,name=iPhone 17
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: rules and English, only: "-only-testing:AnkitaTests -only-testing:AnkitaUITests/ScreensTests/testEveryScreen -only-testing:AnkitaUITests/ScreensTests/testRenewalDueWorker -only-testing:AnkitaUITests/ScreensTests/testWrongCode" }
+          - { name: Telugu Hindi Urdu Odia, only: "-only-testing:AnkitaUITests/ScreensTests/testTelugu -only-testing:AnkitaUITests/ScreensTests/testHindi -only-testing:AnkitaUITests/ScreensTests/testUrdu -only-testing:AnkitaUITests/ScreensTests/testOdia" }
+          - { name: Bhojpuri Kannada Tamil large text, only: "-only-testing:AnkitaUITests/ScreensTests/testBhojpuri -only-testing:AnkitaUITests/ScreensTests/testKannada -only-testing:AnkitaUITests/ScreensTests/testTamil -only-testing:AnkitaUITests/ScreensTests/testLargeText" }
+    name: ${{ matrix.part.name }}
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        working-directory: ios
+        run: |
+          xcodebuild -version
+          set -o pipefail
+          xcodebuild build-for-testing -project Ankita.xcodeproj -scheme Ankita -destination "$PHONE" -derivedDataPath build/dd 2>&1 | tee build.log | grep -E "error:|warning: |\*\*" | sort -u | tail -60 || { tail -60 build.log; exit 1; }
+      - name: Test
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -project Ankita.xcodeproj -scheme Ankita -destination "$PHONE" -derivedDataPath build/dd -resultBundlePath build/result.xcresult ${{ matrix.part.only }} 2>&1 \
+            | tee test.log | grep -E "VOICE|Test Case .*(passed|failed)|error:|Executed|\*\*" || { tail -80 test.log; exit 1; }
+      - name: Pictures of the screens
+        if: always()
+        working-directory: ios
+        run: |
+          xcrun xcresulttool export attachments --path build/result.xcresult --output-path build/shots
+          python3 -m venv build/py && build/py/bin/pip -q install pillow
+          build/py/bin/python tools/sheet.py build/shots build/sheets
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "iphone-screens-${{ strategy.job-index }}", path: ios/build/sheets, retention-days: 30 }
+
+  release:
+    name: release build for a real iPhone
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Archive, not signed
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild archive -project Ankita.xcodeproj -scheme Ankita -destination generic/platform=iOS -archivePath build/Ankita.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" 2>&1 | tee build.log | grep -E "error:|warning: |\*\*" | sort -u | tail -40 || { tail -60 build.log; exit 1; }
+      - name: Check what was built
+        working-directory: ios
+        run: |
+          app=build/Ankita.xcarchive/Products/Applications/Ankita.app; p="$app/Info.plist"
+          for k in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion MinimumOSVersion DTSDKName AnkitaServer AnkitaTrial; do echo "$k: $(plutil -extract $k raw "$p")"; done
+          [ "$(plutil -extract AnkitaTrial raw "$p")" = YES ] || { echo "::error::a beta build must carry the trial notice"; exit 1; }
+          for l in te hi ur or bho kn ta en; do test -f "$app/$l.json" || { echo "::error::no words for $l"; exit 1; }; done
+          test -f "$app/PrivacyInfo.xcprivacy"; test "$(ls "$app"/*.ttf | wc -l)" -eq 13
+          du -sh "$app"; ls "$app" | head -60
+          (cd build && zip -qry Ankita.xcarchive.zip Ankita.xcarchive)
+      - uses: actions/upload-artifact@v4
+        with: { name: ankita-iphone-release-not-signed, path: ios/build/Ankita.xcarchive.zip, retention-days: 30 }
+
+  testflight:
+    name: TestFlight
+    if: github.event_name == 'workflow_dispatch' && inputs.testflight
+    needs: [test, release]
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: ankita-iphone-release-not-signed, path: ios/build }
+      - name: Sign and send
+        working-directory: ios
+        env:
+          KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for n in KEY:APPLE_API_KEY_P8 KEY_ID:APPLE_API_KEY_ID ISSUER:APPLE_API_ISSUER_ID TEAM:APPLE_TEAM_ID; do
+            v="${n%%:*}"; [ -n "${!v}" ] || { echo "::error::The secret ${n#*:} is not set yet (docs/IOS_BETA.md)"; missing=1; }
+          done
+          [ -z "$missing" ] || exit 1
+          umask 077; printf '%s\n' "$KEY" > "$RUNNER_TEMP/AuthKey.p8"
+          (cd build && unzip -q Ankita.xcarchive.zip)
+          cat > build/export.plist <<P
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>method</key><string>app-store-connect</string>
+          <key>destination</key><string>upload</string>
+          <key>signingStyle</key><string>automatic</string>
+          <key>teamID</key><string>$TEAM</string>
+          <key>testFlightInternalTestingOnly</key><false/>
+          </dict></plist>
+          P
+          xcodebuild -exportArchive -archivePath build/Ankita.xcarchive -exportOptionsPlist build/export.plist -exportPath build/out -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>AnkitaServer</key>
+	<string>$(ANKITA_SERVER)</string>
+	<key>AnkitaTrial</key>
+	<string>$(ANKITA_TRIAL)</string>
+	<key>CFBundleDisplayName</key>
+	<string>Ankita</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>So that you can ask a question by speaking.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Your phone turns your words into text. The recording is not sent to anyone.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>AnekLatin-Medium.ttf</string>
+		<string>AnekLatin-Bold.ttf</string>
+		<string>AnekDevanagari-Medium.ttf</string>
+		<string>AnekDevanagari-Bold.ttf</string>
+		<string>AnekTelugu-Medium.ttf</string>
+		<string>AnekTelugu-Bold.ttf</string>
+		<string>AnekKannada-Medium.ttf</string>
+		<string>AnekKannada-Bold.ttf</string>
+		<string>AnekTamil-Medium.ttf</string>
+		<string>AnekTamil-Bold.ttf</string>
+		<string>AnekOdia-Medium.ttf</string>
+		<string>AnekOdia-Bold.ttf</string>
+		<string>AnkitaNastaliq-Medium.ttf</string>
+	</array>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>Marigold</string>
+	</dict>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>UIUserInterfaceStyle</key>
+	<string>Light</string>
+</dict>
+</plist>

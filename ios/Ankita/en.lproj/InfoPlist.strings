@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "Ankita";
+"NSMicrophoneUsageDescription" = "So that you can ask a question by speaking.";
+"NSSpeechRecognitionUsageDescription" = "Your phone turns your words into text. The recording is not sent to anyone.";

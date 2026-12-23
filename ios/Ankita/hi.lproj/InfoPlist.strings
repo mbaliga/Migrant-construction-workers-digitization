@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "अंकिता";
+"NSMicrophoneUsageDescription" = "ताकि आप बोलकर सवाल पूछ सकें।";
+"NSSpeechRecognitionUsageDescription" = "आपका फोन आपकी बोली हुई बात को लिख देता है। रिकॉर्डिंग किसी को नहीं भेजी जाती।";

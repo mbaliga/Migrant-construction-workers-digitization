@@ -1,0 +1,15 @@
+// What a build of the Ankita worker app points at. The iPhone workflow can override any line from the command line.
+
+// The app's permanent name in the App Store. It is fixed for good by the first upload, so agree on it before that.
+ANKITA_APP_ID = support.ankita.worker
+
+// Host name of the server, without https://. Empty means a trial on sample people inside the phone, and nothing leaves it.
+// When the beta server is up: api.ankita.support
+ANKITA_SERVER =
+
+// YES keeps "Trial app. Do not type anyone's real details." above every screen.
+ANKITA_TRIAL = YES
+
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+IPHONEOS_DEPLOYMENT_TARGET = 16.0

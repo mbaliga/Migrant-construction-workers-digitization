@@ -1,0 +1,216 @@
+import Foundation
+
+/// The same checks the server makes (shared-model/ in this repository), so the phone can say what is wrong before anything is sent.
+/// The server checks everything again.
+enum Rules {
+    /// 10 digits, or with 0, 91, +91 or 0091 in front; spaces, dashes, brackets and dots are ignored. Any script's digits are read.
+    static func phone(_ raw: String) -> String? {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines).filter { !" -().\u{00a0}".contains($0) }
+        let plus = text.hasPrefix("+")
+        if plus { text.removeFirst() }
+        guard let d = digits(text), !d.isEmpty else { return nil }
+        let national: String
+        switch d.count {
+        case 12 where d.hasPrefix("91"): national = String(d.dropFirst(2))
+        case _ where plus: return nil
+        case 10: national = d
+        case 11 where d.hasPrefix("0"): national = String(d.dropFirst())
+        case 14 where d.hasPrefix("0091"): national = String(d.dropFirst(4))
+        default: return nil
+        }
+        guard let first = national.first, "6789".contains(first) else { return nil }
+        return "+91" + national
+    }
+
+    /// Reads digits of any script as 0 to 9; nil if there is anything else in the text.
+    static func digits(_ text: String) -> String? {
+        var out = ""
+        for scalar in text.unicodeScalars {
+            guard scalar.properties.numericType == .decimal, let v = scalar.properties.numericValue else { return nil }
+            out += String(Int(v))
+        }
+        return out
+    }
+
+    static func onlyDigits(_ text: String, max: Int) -> String {
+        String(text.unicodeScalars.compactMap { s -> Character? in
+            guard s.properties.numericType == .decimal, let v = s.properties.numericValue else { return nil }
+            return Character(String(Int(v)))
+        }.prefix(max))
+    }
+
+    /// Four digits, not all the same and not a simple run.
+    static func pinIsGood(_ pin: String) -> Bool {
+        pin.count == 4 && pin.allSatisfy(("0"..."9").contains) && Set(pin).count > 1 && !["1234", "4321", "0123", "9876"].contains(pin)
+    }
+
+    static func ifsc(_ raw: String) -> String? {
+        let t = raw.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        return t.range(of: "^[A-Z]{4}0[A-Z0-9]{6}$", options: .regularExpression) == nil ? nil : t
+    }
+
+    /// `33.33` -> 3333 hundredths, so shares add up exactly. More than two decimals, or anything else, is nil.
+    static func hundredths(_ text: String) -> Int? {
+        var t = text.trimmingCharacters(in: .whitespaces)
+        if t.hasSuffix("%") { t = String(t.dropLast()).trimmingCharacters(in: .whitespaces) }
+        guard t.range(of: #"^[0-9]{1,3}(\.[0-9]{1,2})?$"#, options: .regularExpression) != nil else { return nil }
+        let parts = t.split(separator: ".")
+        let cents = parts.count > 1 ? Int(parts[1].padding(toLength: 2, withPad: "0", startingAt: 0))! : 0
+        return Int(parts[0])! * 100 + cents
+    }
+
+    static func shareText(_ hundredths: Int) -> String {
+        let whole = hundredths / 100, rest = hundredths % 100
+        if rest == 0 { return String(whole) }
+        return rest % 10 == 0 ? "\(whole).\(rest / 10)" : "\(whole)." + String(format: "%02d", rest)
+    }
+
+    static func shareText(_ percent: Double) -> String { shareText(Int((percent * 100).rounded())) }
+}
+
+struct NomineeDraft: Identifiable, Equatable {
+    let id = UUID()
+    var dependantId: String?
+    var name = ""
+    var relation: Relation?
+    var share = ""
+    var age = ""
+    var guardian = ""
+
+    var isMinor: Bool { Int(age).map { $0 < 18 } ?? false }
+
+    /// Problems as keys of Text/*.json, each once. An empty list means the server will take it.
+    static func problems(_ drafts: [NomineeDraft]) -> [String] {
+        var found: [String] = []
+        func add(_ key: String) { if !found.contains(key) { found.append(key) } }
+        let shares = drafts.map { Rules.hundredths($0.share) }
+        if shares.contains(where: { $0 == nil }) { add("e_share") }
+        if drafts.isEmpty || shares.contains(where: { $0.map { $0 <= 0 || $0 > 10000 } ?? false }) || shares.compactMap({ $0 }).reduce(0, +) != 10000 {
+            add("e_sum")
+        }
+        for d in drafts {
+            if d.name.trimmingCharacters(in: .whitespaces).isEmpty { add("e_name") }
+            if d.relation == nil { add("e_relation") }
+            if d.isMinor && d.guardian.trimmingCharacters(in: .whitespaces).isEmpty { add("e_guardian") }
+        }
+        return found
+    }
+
+    /// The board's form expects the husband or wife when there is one. Only a reminder: the board decides.
+    static func expectsSpouse(_ drafts: [NomineeDraft], family: [Dependant]) -> Bool {
+        family.contains { $0.relation == Relation.spouse.rawValue } && drafts.first?.relation != nil && drafts.first?.relation != .spouse
+    }
+
+    var input: NomineeInput? {
+        guard let h = Rules.hundredths(share), let relation else { return nil }
+        let g = guardian.trimmingCharacters(in: .whitespaces)
+        return NomineeInput(dependantId: dependantId, fullName: name.trimmingCharacters(in: .whitespaces), relation: relation.rawValue, age: Int(age),
+                            sharePercent: Double(h) / 100, isMinor: isMinor, guardianName: g.isEmpty ? nil : g)
+    }
+}
+
+enum Relation: String, CaseIterable, Identifiable {
+    case spouse, son, daughter, mother, father, brother, sister, grandchild, other
+    var id: String { rawValue }
+    var line: String { "rel_" + rawValue }
+    static func line(_ code: String) -> String { (Relation(rawValue: code) ?? .other).line }
+}
+
+/// What a scheme's state means for the worker, in the order the first screen shows them.
+enum SchemeState: Int, CaseIterable {
+    case renewalDue, claimInProgress, active, unlocksOn, claimed, notEligible, unknown
+
+    init(_ chip: SchemeChip) {
+        switch chip.stateChip {
+        case "renewal_due": self = .renewalDue
+        case "claim_in_progress": self = .claimInProgress
+        case "active": self = .active
+        case "unlocks_on": self = .unlocksOn
+        case "claimed": self = .claimed
+        case "not_eligible": self = .notEligible
+        default: self = .unknown
+        }
+    }
+
+    /// Things that need the worker first, then what can be asked for, then what opens next, then the rest. The server's order breaks ties.
+    static func forHome(_ chips: [SchemeChip]) -> [SchemeChip] {
+        chips.enumerated().sorted { a, b in
+            let x = SchemeState(a.element), y = SchemeState(b.element)
+            if x != y { return x.rawValue < y.rawValue }
+            let p = date(a.element, x) ?? "9999", q = date(b.element, y) ?? "9999"
+            return p == q ? a.offset < b.offset : p < q
+        }.map(\.element)
+    }
+
+    static func date(_ c: SchemeChip, _ s: SchemeState) -> String? {
+        switch s {
+        case .unlocksOn: c.unlocksOn
+        case .renewalDue: c.renewalDueOn ?? c.validUntil
+        default: nil
+        }
+    }
+
+    func text(_ chip: SchemeChip, _ words: Words) -> String {
+        switch self {
+        case .renewalDue: words("st_renewal")
+        case .claimInProgress: words("st_claim")
+        case .active: words("st_active")
+        case .unlocksOn: chip.unlocksOn.map { words("st_unlocks", words.day($0)) } ?? words("st_no")
+        case .claimed: words("st_claimed")
+        case .notEligible: words("st_no")
+        case .unknown: words("st_unknown")
+        }
+    }
+}
+
+/// One picture and one short name for each scheme the server knows, in every language. The server has names in three languages only.
+enum SchemeLook {
+    static func picture(_ code: String) -> String {
+        switch code {
+        case "DEATH_NATURAL": "death"
+        case "DEATH_ACCIDENTAL": "accident"
+        case "FUNERAL_EXPENSES": "funeral"
+        case "EDU_SCHOLARSHIP": "training"
+        case "MATERNITY": "birth"
+        case "MARRIAGE_ASSISTANCE": "marriage"
+        case "PENSION": "pension"
+        default: "benefits"
+        }
+    }
+
+    private static let names = [
+        "DEATH_NATURAL": "b_death_nat", "DEATH_ACCIDENTAL": "b_death_acc", "FUNERAL_EXPENSES": "b_funeral", "EDU_SCHOLARSHIP": "b_school",
+        "MATERNITY": "b_birth", "MARRIAGE_ASSISTANCE": "b_marriage", "PENSION": "b_pension",
+    ]
+
+    static func name(_ code: String, _ words: Words, server: String? = nil) -> String {
+        names[code].map { words($0) } ?? server ?? words("m_benefits")
+    }
+
+    /// The reason in the worker's language when the server's code is known, otherwise the server's own sentence.
+    static func reason(_ chip: SchemeChip, _ words: Words) -> String? {
+        if let code = chip.reasonCode, words.has("r_" + code) { return words("r_" + code) }
+        return chip.reason
+    }
+}
+
+/// What a spoken question is about. Matching happens on the phone.
+enum Question: CaseIterable {
+    case school, claim, renew, nominee, talk, get
+
+    private var signs: [String] {
+        switch self {
+        case .school: ["school", "scholar", "education", "study", "చదువు", "స్కూల్", "విద్య", "स्कूल", "पढ़ाई", "छात्रवृत्ति", "اسکول", "پڑھائی", "ସ୍କୁଲ", "ପାଠ", "ಸ್ಕೂಲ್", "ಶಾಲೆ", "ಓದು", "ஸ்கூல்", "படிப்பு", "பள்ளி"]
+        case .claim: ["claim", "application", "paid", "క్లెయిమ్", "అప్లికేషన్", "दावा", "अर्जी", "क्लेम", "درخواست", "کلیم", "ଦରଖାସ୍ତ", "କ୍ଲେମ", "ಅರ್ಜಿ", "ಕ್ಲೈಮ್", "மனு", "க்ளைம்"]
+        case .renew: ["renew", "expire", "రెన్యూ", "తేదీ", "रिन्यू", "नवीनीकरण", "तारीख", "رینیو", "تاریخ", "ତାରିଖ", "ରିନ୍ୟୁ", "ರಿನ್ಯೂ", "ತಾರೀಕು", "புதுப்பி", "தேதி"]
+        case .nominee: ["nominee", "after me", "నామినీ", "नॉमिनी", "नामांकित", "نامنی", "ନୋମିନି", "ನಾಮಿನಿ", "நாமினி"]
+        case .talk: ["call", "phone", "help", "talk", "complain", "ఫోన్", "సాయం", "సహాయం", "మాట్లాడ", "फोन", "फ़ोन", "मदद", "बात", "शिकायत", "فون", "مدد", "بات", "شکایت", "ଫୋନ", "ସାହାଯ୍ୟ", "ಫೋನ್", "ಸಹಾಯ", "ಮಾತಾಡ", "போன்", "உதவி", "பேச"]
+        case .get: ["scheme", "benefit", "money", "get", "పథకం", "బెనిఫిట్", "పైసలు", "డబ్బు", "योजना", "फायदा", "फायदे", "पैसा", "मिल", "اسکیم", "فائد", "پیس", "مل", "ସୁବିଧା", "ଯୋଜନା", "ଟଙ୍କା", "ಸವಲತ್ತು", "ಯೋಜನೆ", "ದುಡ್ಡು", "சலுகை", "திட்டம்", "பணம்"]
+        }
+    }
+
+    static func about(_ heard: String) -> Question? {
+        let t = heard.lowercased()
+        return t.isEmpty ? nil : allCases.first { q in q.signs.contains { t.contains($0) } }
+    }
+}

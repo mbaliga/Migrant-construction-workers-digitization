@@ -1,0 +1,133 @@
+import XCTest
+@testable import Ankita
+
+/// The same cases the server's own rules are tested with (shared-model/src/test), so phone and server never disagree.
+final class RulesTests: XCTestCase {
+    func testPhone() {
+        for good in ["9876543210", "09876543210", "919876543210", "+91 98765 43210", "0091-98765-43210", "(98765) 43210", "९८७६५४३२१०", "౯౮౭౬౫౪౩౨౧౦"] {
+            XCTAssertEqual(Rules.phone(good), "+919876543210", good)
+        }
+        for bad in ["", "98765", "5876543210", "98765432101", "+1 9876543210", "98765abc10", "+9876543210"] { XCTAssertNil(Rules.phone(bad), bad) }
+    }
+
+    func testPin() {
+        for good in ["2580", "1235", "9870"] { XCTAssertTrue(Rules.pinIsGood(good), good) }
+        for bad in ["1111", "1234", "4321", "0123", "9876", "123", "12345", "12a4", ""] { XCTAssertFalse(Rules.pinIsGood(bad), bad) }
+    }
+
+    func testIfsc() {
+        XCTAssertEqual(Rules.ifsc(" sbin 0001234 "), "SBIN0001234")
+        for bad in ["SBIN1001234", "SBI0001234", "SBIN00012345", ""] { XCTAssertNil(Rules.ifsc(bad), bad) }
+    }
+
+    func testShares() {
+        XCTAssertEqual(Rules.hundredths("33.33"), 3333)
+        XCTAssertEqual(Rules.hundredths("12.5%"), 1250)
+        XCTAssertEqual(Rules.hundredths("50"), 5000)
+        for bad in ["33.333", "-5", "abc", "", "1000", "5."] { XCTAssertNil(Rules.hundredths(bad), bad) }
+        XCTAssertEqual(Rules.shareText(33.33), "33.33")
+        XCTAssertEqual(Rules.shareText(12.5), "12.5")
+        XCTAssertEqual(Rules.shareText(100.0), "100")
+        XCTAssertEqual(Rules.shareText(33.05), "33.05")
+    }
+
+    func testNomineesMustAddUpToExactlyAHundred() {
+        func d(_ name: String, _ r: Relation?, _ share: String, _ age: String = "30", _ guardian: String = "") -> NomineeDraft { NomineeDraft(name: name, relation: r, share: share, age: age, guardian: guardian) }
+        XCTAssertEqual(NomineeDraft.problems([d("A", .spouse, "33.33"), d("B", .son, "33.33"), d("C", .daughter, "33.34")]), [])
+        XCTAssertEqual(NomineeDraft.problems([d("A", .spouse, "33.33"), d("B", .son, "33.33"), d("C", .daughter, "33.33")]), ["e_sum"])
+        XCTAssertEqual(NomineeDraft.problems([d("A", .spouse, "0"), d("B", .son, "100")]), ["e_sum"])
+        XCTAssertEqual(NomineeDraft.problems([d("", nil, "100")]), ["e_name", "e_relation"])
+        XCTAssertEqual(NomineeDraft.problems([d("A", .son, "100", "12")]), ["e_guardian"])
+        XCTAssertEqual(NomineeDraft.problems([d("A", .son, "100", "12", "Grandmother")]), [])
+        XCTAssertEqual(NomineeDraft.problems([d("A", .son, "half")]), ["e_share", "e_sum"])
+        XCTAssertEqual(NomineeDraft.problems([]), ["e_sum"])
+        let family = [Dependant(id: "1", fullName: "W", relation: "spouse")]
+        XCTAssertTrue(NomineeDraft.expectsSpouse([d("A", .son, "100")], family: family))
+        XCTAssertFalse(NomineeDraft.expectsSpouse([d("A", .spouse, "100")], family: family))
+        XCTAssertFalse(NomineeDraft.expectsSpouse([d("A", .son, "100")], family: []))
+    }
+
+    func testHomeOrder() {
+        func s(_ code: String, _ chip: String, opens: String? = nil) -> SchemeChip { SchemeChip(schemeCode: code, name: code, stateChip: chip, unlocksOn: opens) }
+        let sorted = SchemeState.forHome([s("a", "not_eligible"), s("b", "unlocks_on", opens: "2027-05-01"), s("c", "active"), s("d", "unlocks_on", opens: "2027-02-01"), s("e", "renewal_due"), s("f", "something_new"), s("g", "active")])
+        XCTAssertEqual(sorted.map(\.schemeCode), ["e", "c", "g", "d", "b", "a", "f"])
+    }
+
+    func testAmountOnlyWhenTheNGOHasCheckedIt() {
+        var c = SchemeChip(schemeCode: "PENSION", name: "", amountInr: 5000, amountIsPlaceholder: true, needsVerification: true, stateChip: "active")
+        XCTAssertNil(c.checkedAmount)
+        c.amountIsPlaceholder = false
+        XCTAssertNil(c.checkedAmount)
+        c.needsVerification = false
+        XCTAssertEqual(c.checkedAmount, 5000)
+        c.needsVerification = nil // the server said nothing: do not show money
+        XCTAssertNil(c.checkedAmount)
+    }
+
+    func testSpokenQuestions() {
+        XCTAssertEqual(Question.about("when does my scholarship start"), .school)
+        XCTAssertEqual(Question.about("मेरी अर्जी का क्या हुआ"), .claim)
+        XCTAssertEqual(Question.about("కార్డ్ రెన్యూవల్ ఎలా"), .renew)
+        XCTAssertEqual(Question.about("என் நாமினி யார்"), .nominee)
+        XCTAssertEqual(Question.about("ನನಗೆ ಯಾರ ಜೊತೆಯಾದರೂ ಮಾತಾಡಬೇಕು"), .talk)
+        XCTAssertNil(Question.about(""))
+        XCTAssertNil(Question.about("xyz"))
+    }
+}
+
+final class WordsTests: XCTestCase {
+    func testEveryLanguageHasEveryLine() throws {
+        let english = Words.load(.en)
+        let slot = try NSRegularExpression(pattern: #"\{\d\}"#)
+        func slots(_ s: String) -> [String] { slot.matches(in: s, range: NSRange(s.startIndex..., in: s)).map { String(s[Range($0.range, in: s)!]) }.sorted() }
+        for l in Language.allCases {
+            let lines = Words.load(l)
+            XCTAssertEqual(Set(lines.keys), Set(english.keys), "\(l)")
+            for (key, line) in lines {
+                XCTAssertFalse(line.isEmpty, "\(l) \(key)")
+                XCTAssertEqual(slots(line), slots(english[key]!), "\(l) \(key)")
+            }
+        }
+    }
+
+    /// A letter with no shape in the brand's fonts would show as a system font in the middle of a word.
+    func testFontsCoverEveryLetter() {
+        for l in Language.allCases {
+            let font = Lettering.font(.body, l), bold = Lettering.font(.title, l), latin = Lettering.font(.body, .en)
+            XCTAssertTrue(font.fontName.hasPrefix(l == .ur ? "AnkitaNastaliq" : "Anek"), "\(l): \(font.fontName)")
+            var missing = Set<Character>()
+            for line in Array(Words.load(l).values) + [l.name, l.brand] {
+                for ch in line where !ch.isWhitespace {
+                    for scalar in ch.unicodeScalars where scalar.value > 0x20 && ![0x200c, 0x200d].contains(scalar.value) {
+                        func has(_ f: UIFont) -> Bool { (CTFontCopyCharacterSet(f as CTFont) as CharacterSet).contains(scalar) }
+                        if !has(font) || !has(bold), !has(latin) { missing.insert(ch) }
+                    }
+                }
+            }
+            XCTAssertTrue(missing.isEmpty, "\(l) has no shape for \(missing)")
+        }
+    }
+
+    func testDatesUseTheDigitsPrintedOnCards() {
+        for l in Language.allCases {
+            let text = Words(l).day("2027-03-14")
+            XCTAssertTrue(text.contains("14") && text.contains("2027"), "\(l): \(text)")
+        }
+        XCTAssertEqual(Words(.en).day("2027-03-14"), "14 Mar 2027")
+        XCTAssertEqual(Words(.en).day("2026-12-09T20:10:00Z"), "10 Dec 2026", "already the next day in India")
+        XCTAssertEqual(Words(.en).day(nil), "")
+    }
+
+    /// Not a check, a record: which languages this iPhone can read aloud, and in which it can turn speech into words by itself.
+    func testPrintVoices() {
+        for l in Language.allCases {
+            let v = Speaker.voice(for: l)
+            print("VOICE \(l): \(v.map { "\($0.0.language) \($0.0.name), words in \($0.1)" } ?? "none")   HEARS: \(Ear.recogniser(for: l)?.locale.identifier ?? "none")")
+        }
+    }
+
+    func testEveryPictureIsThere() {
+        for name in ["sms", "code", "secret", "web", "benefits", "form", "register", "help", "renew", "calendar", "marriage", "birth", "training", "pension", "death", "accident", "funeral",
+                     "nominee", "family", "agree", "list", "place", "board", "pay", "complaint", "cheat", "woman", "worker", "stop", "field"] { XCTAssertNotNil(UIImage(named: "p-" + name), name) }
+    }
+}
