@@ -28,7 +28,7 @@ for p in / /internal /docs /swagger-ui/index.html /v3/api-docs /actuator /actuat
   expect '400|401|403|404' "GET $p" --path-as-is "$URL$p"
 done
 expect '400|403' "made-up signature on the file store" -X PUT "$URL/bocw-capture/x?X-Amz-Signature=00" -d x
-published="$(docker ps --format '{{.Names}} {{.Ports}}' | grep -E '0\.0\.0\.0|\[::\]' | awk '{print $1}' | sort -u)"
+published="$(docker ps --format '{{.Names}} {{.Ports}}' | grep -- '->' | awk '{print $1}' | sort -u)"
 [ "$published" = ankita-caddy-1 ] || { echo "FAIL: ports published by: $published"; exit 1; }; echo "ok   only the front door publishes ports"
 if dc exec -T ml-worker python -c "import urllib.request as u; u.urlopen('https://example.com', timeout=5)" 2>/dev/null; then echo "FAIL: ml-worker reaches the internet"; exit 1; fi
 echo "ok   ml-worker cannot reach the internet"
