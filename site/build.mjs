@@ -14,7 +14,7 @@ const text = Object.fromEntries(codes.map((l) => [l, JSON.parse(read(`src/text/$
 const dist = join(here, 'dist'), out = (p, s) => { const f = join(dist, p); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, s); };
 const hash = (s) => createHash('sha256').update(s).digest('hex').slice(0, 10), fullHash = (s) => createHash('sha256').update(s).digest('hex');
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-const wrong = [];
+const wrong = [], numbers = JSON.parse(read('src/numbers.json'));
 
 // Every language must say the same things, with the same numbers, in letters that the fonts hold.
 const covered = JSON.parse(read('src/assets/fonts/covered.json')), keys = Object.keys(text.en);
@@ -24,6 +24,11 @@ for (const l of codes) {
   for (const k of keys) if (text[l][k] && figures(text[l][k]) !== figures(text.en[k]) && !(l === 'te' && /^b_(marriage|birth)_p$/.test(k))) wrong.push(`${l}.json: the numbers in ${k} differ from the English`);
   if (covered.texts[l] !== fullHash(readFileSync(join(here, `src/text/${l}.json`)))) wrong.push(`${l}.json changed after the fonts were cut: run site/tools/fonts.py`);
 }
+// Public counts stay rounded, and no group is small enough to point to someone.
+const rounded = [[1000, [numbers.signed_up, numbers.card_approved, numbers.card_received]], [100, numbers.districts.flatMap((d) => d.slice(1))], [10, [...numbers.months.map((m) => m[1]), numbers.before, numbers.unknown]]];
+for (const [step, list] of rounded) for (const x of list) if (x % step || x < 10) wrong.push(`numbers.json: ${x} is not rounded down to ${step}`);
+const [year, month, day] = numbers.counted_on.split('-').map(Number);
+for (const l of codes) if (figures(text[l].num_p) !== [day, year].sort().join() || figures(text[l].month_p) !== [2025, numbers.before, numbers.unknown].map(String).sort().join()) wrong.push(`${l}.json: num_p or month_p does not match numbers.json`);
 if (wrong.length) { console.error(wrong.join('\n')); process.exit(1); }
 
 rmSync(dist, { recursive: true, force: true });
@@ -57,7 +62,7 @@ ${strip ? '' : `<details class="lang"><summary>${LANG_ICON}<span>${langs[l].name
 const foot = (l) => { const t = text[l]; return `<footer><div class="wrap">
 <a class="brand" href="/${l}/">${mark('#fff')}${langs[l].brand}</a>
 <p>${esc(t.notgov)}</p>
-<ul>${[['about', 'm_about'], ['privacy', 'm_privacy'], ['help', 'm_help'], ['sign-in', 'm_signin']].map(([p, k]) => `<li><a href="/${l}/${p}">${esc(t[k])}</a></li>`).join('')}</ul>
+<ul>${[['about', 'm_about'], ['numbers', 'm_numbers'], ['privacy', 'm_privacy'], ['help', 'm_help'], ['sign-in', 'm_signin']].map(([p, k]) => `<li><a href="/${l}/${p}">${esc(t[k])}</a></li>`).join('')}</ul>
 </div></footer>`; };
 
 const doc = (o) => place(page_(o));
@@ -85,7 +90,7 @@ ${body}
 
 const built = {}, urls = [];
 for (const l of codes) {
-  const t = text[l], pages = built[l] = site(l, t, c, text.hi);
+  const t = text[l], pages = built[l] = site(l, t, c, text.hi, numbers);
   for (const [name, p] of Object.entries(pages)) {
     const page = name === 'home' ? '' : name, title = name === 'home' ? `${langs[l].brand}: ${t.home_title}` : `${t[p.title]} | ${langs[l].brand}`;
     const make = (extra) => doc({ l, page, title, about: t[p.about], path: `/${l}/${page}`, noindex: p.noindex, font: langs[l].font, sound: audio(l, name), ...extra,
@@ -133,7 +138,7 @@ const preview = `<!DOCTYPE html>
 <script>${js}</script>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${Object.entries(pictures).map(([n, p]) => `<g id="picture-${n}">${p[2]}</g>`).join('')}</defs></svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${Object.entries(pictures).map(([n, p]) => `<g id="picture-${n}">${p[2]}</g>`).join('')}<pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2" height="6" fill="#0b5563"/></pattern></defs></svg>
 <div data-lang="start" lang="en" data-voices="en-in en"><div data-page="start">${local(picker())}</div></div>
 ${codes.map((l) => `<div data-lang="${l}" ${attrs(l)} hidden>
 ${local(head(l, ''))}

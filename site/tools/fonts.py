@@ -67,6 +67,7 @@ for name, (pf, langs, weight, (a, z)) in SCRIPT.items():
         _, small = cut(pf, sorted({names[l]['name'] for l in langs}), 500 if name == 'arab' else 600, os.path.join(out, f'name-{name}.woff2')); print('  its own name', small, 'bytes')
     print(name, len(covered[name]), 'letters', size, 'bytes')
 cut('anek-latin-latin-ext-wght-normal', ['₹'], (400, 700), os.path.join(out, 'rupee.woff2'), True)
-files = lambda l: [os.path.join(src, 'text', l + '.json')] + ([own(l)] if web else [])
-covered['texts'] = {l: hashlib.sha256(b''.join(open(f, 'rb').read() for f in files(l))).hexdigest() for l in text}
+site_words = lambda l: open(os.path.join(src, 'text', l + '.json'), 'rb').read()
+borrowed = lambda l: json.dumps([json.loads(site_words(l))[k] for k in lent], ensure_ascii=False, separators=(',', ':')).encode() + open(own(l), 'rb').read()  # not the whole site: its other lines may change
+covered['texts'] = {l: hashlib.sha256((borrowed if web else site_words)(l)).hexdigest() for l in text}
 json.dump(covered, open(os.path.join(out, 'covered.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=0)

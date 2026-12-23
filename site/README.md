@@ -17,7 +17,8 @@ Node 20 or newer, no packages to install. The look is written down in [BRAND.md]
 | `src/pages.mjs` | Which line and which picture goes where |
 | `src/art.mjs` | The mark, the pictures of things and the building-site drawing |
 | `art/` | The people. `cd site/art && npm install && npm run build` redraws them into `src/people.json`; the site build itself needs no packages. |
-| `src/site.css`, `src/site.js` | The look; remembering the language, and the Listen button |
+| `src/numbers.json` | The public counts on the home page and `/<language>/numbers`, already rounded down |
+| `src/site.css`, `src/site.js` | The look; remembering the language, the Listen button, the count-up and the month chart |
 | `site.config.json` | NGO name, contacts, complaint officer, privacy approval and which sign-in doors are open. Empty values show an honest "soon" line, and the build lists them. |
 | `wrangler.jsonc` | Cloudflare Workers static assets |
 
@@ -37,6 +38,20 @@ pip install fonttools brotli uharfbuzz
 python3 site/tools/fonts.py <folder>         # the unpacked @fontsource-variable packages: anek-latin, -devanagari,
 python3 site/tools/check_fonts.py <folder>   # -telugu, -kannada, -tamil, -odia and noto-nastaliq-urdu
 ```
+
+## Updating the numbers
+
+`src/numbers.json` holds **rounded counts only**. This repository is public, so never put the NGO's worksheet, a row from it, a name, or
+an exact count here. Count outside the repository, then round every figure down: totals to a thousand, districts to a hundred, months to ten.
+The build stops if a figure is not rounded or is under ten.
+
+1. Change the counts and `counted_on` in `src/numbers.json`. The last month is drawn as unfinished while it is the month of `counted_on`.
+2. Change the date in `num_p`, and the two small counts in `month_p`, in all eight text files. When the month changes, change `month_now` too.
+   Then cut the fonts again.
+
+What the figures mean, and must keep meaning: *signed up* is a row in the camp records, *approved* is a new card the board approved (renewals
+are not counted), *received* is only what the camps wrote down, and *kinds of benefits* is how many this site explains. The records do not say
+what money anyone got, so the site must not say it either.
 
 ## Reviewing a language
 

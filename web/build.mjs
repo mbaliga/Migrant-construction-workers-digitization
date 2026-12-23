@@ -4,8 +4,9 @@ import { mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync } from 'nod
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ART, mark, icon, scene, speaker, stopper, pictures } from '../site/src/art.mjs';
+import * as art from '../site/src/art.mjs';
 
+const { mark, icon, scene, speaker, stopper, pictures, ART = {} } = art;   // ART: drawings kept in the page, which the site may or may not have
 const here = dirname(fileURLToPath(import.meta.url)), top = join(here, '..');
 const read = (p) => readFileSync(join(top, p), 'utf8');
 const config = JSON.parse(read('web/web.config.json')), langs = JSON.parse(read('site/src/languages.json')), codes = Object.keys(langs);
@@ -21,7 +22,7 @@ const text = Object.fromEntries(codes.map((l) => { const site = JSON.parse(read(
 for (const l of codes) {
   if (Object.keys(own[l]).join() !== keys.join()) wrong.push(`web/src/text/${l}.json does not have the same lines as en.json`);
   for (const k of keys) if (own[l][k] && marks(own[l][k]) !== marks(own.en[k])) wrong.push(`web/src/text/${l}.json: the numbers in ${k} differ from the English`);
-  if (covered.texts[l] !== sha(read(`site/src/text/${l}.json`) + read(`web/src/text/${l}.json`)).digest('hex')) wrong.push(`${l}: words changed after the fonts were cut. Run: python3 site/tools/fonts.py <folder> web`);
+  if (covered.texts[l] !== sha(JSON.stringify(lent.map((k) => text[l][k])) + read(`web/src/text/${l}.json`)).digest('hex')) wrong.push(`${l}: words changed after the fonts were cut. Run: python3 site/tools/fonts.py <folder> web`);
 }
 if (wrong.length) { console.error(wrong.join('\n')); process.exit(1); }
 
@@ -33,14 +34,14 @@ for (const dir of ['site/src/assets/fonts', 'web/src/fonts']) for (const f of re
   fontPath[f] = put(f.slice(0, -6), 'woff2', readFileSync(join(top, dir, f))); css = css.replaceAll(`"/fonts/${f}"`, `"${fontPath[f]}"`);
 }
 const people = Object.fromEntries(Object.entries(pictures).map(([n, [w, h, d]]) => [n, put(n, 'svg', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">${d}</svg>`)]));
-const place = (html) => html.replace(/\/pictures\/([a-z]+)\.svg/g, (m, n) => people[n]);
+const place = (html) => html.replace(/\/pictures\/([a-z]+)\.svg/g, (m, n) => people[n] || wrong.push(`the site has no picture called ${n}`));
 const cssPath = put('web', 'css', css), sitePath = put('site', 'js', read('site/src/site.js')), appPath = put('app', 'js', read('web/src/app.js'));
 const office = [put('d3', 'js', read('web/src/vendor/d3.min.js')), put('office', 'js', read('web/src/office.js'))];
 
-// The pictures the pages use, by name. Things are drawn in place, people are files.
-const THINGS = ['register', 'renew', 'card', 'form', 'board', 'late', 'complaint', 'death', 'accident', 'funeral', 'training', 'secret', 'code', 'sms', 'desk', 'getapp', 'calendar', 'papers', 'place', 'receipt'];
-const PEOPLE = ['worker', 'field', 'marriage', 'birth', 'pension', 'nominee', 'benefits', 'help'];
-const pics = place(JSON.stringify({ ...Object.fromEntries(THINGS.map((n) => [n, `<svg class="pic" viewBox="0 0 64 64" aria-hidden="true">${ART[n]}</svg>`])), ...Object.fromEntries(PEOPLE.map((n) => [n, `<img class="pic" src="/pictures/${n}.svg" width="64" height="64" alt="">`])) }));
+// The pictures the pages use, by name: a file where the site draws one, otherwise drawn in place.
+const USED = ['register', 'renew', 'card', 'form', 'board', 'late', 'complaint', 'death', 'accident', 'funeral', 'training', 'secret', 'code', 'sms', 'desk', 'getapp', 'calendar', 'papers', 'place', 'receipt', 'worker', 'field', 'marriage', 'birth', 'pension', 'nominee', 'benefits', 'help'];
+const pics = place(JSON.stringify(Object.fromEntries(USED.map((n) => [n, ART[n] && !pictures[n] ? `<svg class="pic" viewBox="0 0 64 64" aria-hidden="true">${ART[n]}</svg>` : `<img class="pic" src="/pictures/${n}.svg" width="64" height="64" alt="">`]))));
+if (wrong.length) { console.error(wrong.join('\n')); process.exit(1); }
 const data = (id, json) => `<script type="application/json" id="${id}">${json.replace(/</g, '\\u003c')}</script>`;
 
 const LANG_ICON = '<svg viewBox="0 0 32 32" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" d="M16 3c-8 7-8 19 0 26 8-7 8-19 0-26zM3.600 11.500h24.800M3.600 20.500h24.800"/><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>';
