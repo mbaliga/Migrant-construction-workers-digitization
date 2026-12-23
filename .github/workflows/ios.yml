@@ -22,14 +22,20 @@ env:
   PHONE: platform=iOS Simulator,name=iPhone 17
 
 jobs:
-  # On both kinds of Mac, because GitHub has too few of the newer ones: on 23 December 2026 a job waited half an hour and was then given up.
+  # On Intel Macs, because GitHub has too few of the newer ones: on 23 December 2026 jobs waited half an hour and were then given up.
+  # They are slow, so the walks through the app are shared between four of them.
   test:
     strategy:
       fail-fast: false
-      matrix: { mac: [macos-15, macos-15-intel] }
-    name: rules, server calls and every screen (${{ matrix.mac }})
-    runs-on: ${{ matrix.mac }}
-    timeout-minutes: 90
+      matrix:
+        part:
+          - { name: rules and English, only: "-only-testing:AnkitaTests -only-testing:AnkitaUITests/ScreensTests/testEveryScreen -only-testing:AnkitaUITests/ScreensTests/testWrongCode" }
+          - { name: ways to sign in, only: "-only-testing:AnkitaUITests/ScreensTests/testSharedPhone -only-testing:AnkitaUITests/ScreensTests/testWithoutAPhone -only-testing:AnkitaUITests/ScreensTests/testRenewalDueWorker -only-testing:AnkitaUITests/ScreensTests/testLargeText" }
+          - { name: Telugu Hindi Urdu Odia, only: "-only-testing:AnkitaUITests/ScreensTests/testTelugu -only-testing:AnkitaUITests/ScreensTests/testHindi -only-testing:AnkitaUITests/ScreensTests/testUrdu -only-testing:AnkitaUITests/ScreensTests/testOdia" }
+          - { name: Bhojpuri Kannada Tamil, only: "-only-testing:AnkitaUITests/ScreensTests/testBhojpuri -only-testing:AnkitaUITests/ScreensTests/testKannada -only-testing:AnkitaUITests/ScreensTests/testTamil" }
+    name: ${{ matrix.part.name }}
+    runs-on: macos-15-intel
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Newest Xcode 26 # App Store Connect takes nothing older
@@ -51,7 +57,7 @@ jobs:
         working-directory: ios
         run: |
           set -o pipefail
-          xcodebuild test-without-building -project Ankita.xcodeproj -scheme Ankita -destination "$PHONE" -derivedDataPath build/dd -resultBundlePath build/result.xcresult -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600 2>&1 \
+          xcodebuild test-without-building -project Ankita.xcodeproj -scheme Ankita -destination "$PHONE" -derivedDataPath build/dd -resultBundlePath build/result.xcresult ${{ matrix.part.only }} -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600 2>&1 \
             | tee test.log | grep --line-buffered -E "VOICE|Test Case .*(started|passed|failed)|error:|Executed|\*\*" || { tail -80 test.log; exit 1; }
       - name: What was slow or stuck
         if: failure() || cancelled()
@@ -66,7 +72,7 @@ jobs:
           build/py/bin/python tools/sheet.py build/shots build/sheets
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "iphone-screens-${{ matrix.mac }}", path: ios/build/sheets, retention-days: 30 }
+        with: { name: "iphone-screens-${{ strategy.job-index }}", path: ios/build/sheets, retention-days: 30 }
 
   release:
     name: release build for a real iPhone

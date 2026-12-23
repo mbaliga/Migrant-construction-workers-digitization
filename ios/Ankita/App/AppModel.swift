@@ -69,6 +69,7 @@ final class AppModel: ObservableObject {
             UserDefaults.standard.removeObject(forKey: Self.languageKey)
             store.session = nil
             store.workerId = nil
+            UIView.setAnimationsEnabled(false) // the Macs that run the tests draw slowly
         }
         #endif
         self.store = store
