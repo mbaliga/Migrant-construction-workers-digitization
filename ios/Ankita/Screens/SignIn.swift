@@ -263,6 +263,7 @@ struct Digits: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { isTyping = true }
+        .onChange(of: text) { if $0.count == count { isTyping = false } } // the number keyboard hides the next button
         .environment(\.layoutDirection, .leftToRight)
     }
 }

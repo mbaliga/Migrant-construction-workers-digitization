@@ -8,6 +8,8 @@ final class RulesTests: XCTestCase {
             XCTAssertEqual(Rules.phone(good), "+919876543210", good)
         }
         for bad in ["", "98765", "5876543210", "98765432101", "+1 9876543210", "98765abc10", "+9876543210"] { XCTAssertNil(Rules.phone(bad), bad) }
+        for whole in ["9876543210", "919876543210", "09187654321", "+91 91876 54321", "౯౮౭౬౫౪౩౨౧౦"] { XCTAssertTrue(Rules.isWholePhone(whole), whole) }
+        for part in ["987654321", "9198765432", ""] { XCTAssertFalse(Rules.isWholePhone(part), part) }
     }
 
     func testPin() {

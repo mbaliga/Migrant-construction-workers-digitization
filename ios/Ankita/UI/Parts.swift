@@ -176,6 +176,8 @@ struct Field: View {
             .style(.sub, bold: false)
             .keyboardType(keyboard)
             .textContentType(content)
+            .focused($isTyping)
+            .onChange(of: text) { if content == .telephoneNumber, Rules.isWholePhone($0) { isTyping = false } } // the number keyboard has no key that closes it, and hides the next button
             .autocorrectionDisabled()
             .environment(\.layoutDirection, isNumber ? .leftToRight : layout)
             .foregroundStyle(Color.ink)
@@ -188,6 +190,7 @@ struct Field: View {
         }
     }
 
+    @FocusState private var isTyping: Bool
     @Environment(\.layoutDirection) private var layout
     private var isNumber: Bool { keyboard != .default }
 }

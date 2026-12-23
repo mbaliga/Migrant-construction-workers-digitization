@@ -31,10 +31,20 @@ final class ScreensTests: XCTestCase {
     /// this one can be asked again.
     private func look() -> XCUIElementSnapshot? { try? app.snapshot() }
 
-    private func find(_ id: String, in part: XCUIElementSnapshot) -> XCUIElementSnapshot? {
-        if part.identifier == id { return part }
-        for child in part.children { if let found = find(id, in: child) { return found } }
+    private func find(_ id: String, in part: XCUIElementSnapshot) -> XCUIElementSnapshot? { place(of: id, in: part, page: part.frame)?.thing }
+
+    /// It, and the part of the screen it can be seen in: a page that scrolls goes under the bar at the top.
+    private func place(of id: String, in part: XCUIElementSnapshot, page: CGRect) -> (thing: XCUIElementSnapshot, page: CGRect)? {
+        if part.identifier == id { return (part, page) }
+        let inner = part.elementType == .scrollView ? part.frame : page
+        for child in part.children { if let found = place(of: id, in: child, page: inner) { return found } }
         return nil
+    }
+
+    /// Moves the page under a finger that stops before it lets go, so that nothing slides on. At the edge, where there are no buttons.
+    private func move(up distance: CGFloat, in page: CGRect) {
+        let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: page.minX + 10, dy: page.midY + distance / 2))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -distance)), withVelocity: .slow, thenHoldForDuration: 0.3)
     }
 
     private func first(_ type: XCUIElement.ElementType, in part: XCUIElementSnapshot) -> XCUIElementSnapshot? {
@@ -44,29 +54,29 @@ final class ScreensTests: XCTestCase {
     }
 
     /// Touches the middle of it, once that is in sight and stands still: under the bar at the top and above the tabs or the keyboard.
-    /// Looks further down for it after a while.
     private func tap(_ id: String, line: UInt = #line) {
         let end = Date().addingTimeInterval(180)
-        var looks = 0
         var before: CGPoint?
+        var looks = 0
         while Date() < end {
             guard let screen = look() else { sleep(2); continue }
-            looks += 1
-            if let e = find(id, in: screen), !e.frame.isEmpty {
-                var floor = screen.frame.maxY
+            if let (e, whole) = place(of: id, in: screen, page: screen.frame), !e.frame.isEmpty {
+                var floor = whole.maxY
                 if !id.hasPrefix("tab-"), let tabs = find("tab-help", in: screen) { floor = min(floor, tabs.frame.minY) }
                 if let keys = first(.keyboard, in: screen), !keys.frame.isEmpty { floor = min(floor, keys.frame.minY) }
+                let page = CGRect(x: whole.minX, y: whole.minY, width: whole.width, height: floor - whole.minY)
                 let middle = CGPoint(x: e.frame.midX, y: e.frame.midY)
-                if middle.y < floor - 8, middle.y > 60 {
+                if middle.y < page.maxY - 8, middle.y > page.minY + 8 {
                     if middle == before { return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: middle.x, dy: middle.y)).tap() }
                     before = middle // a screen or the keyboard may still be sliding in
                     continue
                 }
                 before = nil
-                app.swipeUp(velocity: .slow)
-            } else if looks > 4 {
-                app.swipeUp(velocity: .slow)
-            } else { sleep(1) }
+                move(up: min(200, max(-200, middle.y - page.midY)), in: page)
+            } else {
+                looks += 1
+                if looks > 4 { move(up: 200, in: screen.frame) } else { sleep(1) } // what is far down is not made until it is needed
+            }
         }
         XCTFail("no \(id)", line: line)
     }
@@ -197,6 +207,7 @@ final class ScreensTests: XCTestCase {
     func testStaffAskedToDelete() {
         tap("language-ta")
         enter("6000000002", into: "phone")
+        see("send"); shot("33b number typed ta")
         tap("send"); see("code"); enter("123456", into: "code")
         tap("next"); see("pin"); tap("later")
         see("erasure-asked"); shot("34 staff asked ta")

@@ -22,6 +22,9 @@ enum Rules {
         return "+91" + national
     }
 
+    /// Nothing more is to come. Ten digits that begin with 91 may be the start of twelve.
+    static func isWholePhone(_ raw: String) -> Bool { phone(raw).map { !$0.hasPrefix("+9191") || digits(raw)?.count != 10 } ?? false }
+
     /// Reads digits of any script as 0 to 9; nil if there is anything else in the text.
     static func digits(_ text: String) -> String? {
         var out = ""
