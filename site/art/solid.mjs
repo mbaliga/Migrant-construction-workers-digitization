@@ -42,3 +42,5 @@ export function sweep(ds, dx, dy) {
   for (const d of ds) for (const q of poly(d)[0]) { o.push(q, q.map(([x, y]) => [x + dx, y + dy])); for (let i = 0; i < q.length; i++) { const [ax, ay] = q[i], [bx, by] = q[(i + 1) % q.length]; o.push([[ax, ay], [bx, by], [bx + dx, by + dy], [ax + dx, ay + dy]]); } }
   return join(o);
 }
+
+export const points = (d) => poly(d)[0].flat();

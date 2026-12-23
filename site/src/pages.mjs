@@ -25,7 +25,7 @@ export function site(lang, t, c, hi, n) {
   const tiles = (skip) => `<nav class="need" aria-label="${esc(t.need_h)}">${needs.filter((n) => n[2] !== skip).map(([p, k, page]) => `<a class="n-${page}" href="${to(page)}">${pic(p)}${say('span', k)}</a>`).join('')}</nav>`;
   const again = (skip) => sect(`${h2('need_h')}${tiles(skip)}`, 'again');
   const cheats = sect(`${h2('cheat_h')}<ul class="grid three">${[['secret', 'cheat1'], ['receipt', 'cheat2'], ['cheat', 'cheat3']].map(([p, k]) => `<li>${pic(p)}${say('span', k)}</li>`).join('')}</ul>`, 'cheats');
-  const cardSteps = steps([['form', 's1', 's1p'], ['agree', 's2', 's2p'], ['board', 's3', 's3p'], ['card', 's4', 's4p']]);
+  const cardSteps = steps([['formclear', 's1', 's1p'], ['agreeclear', 's2', 's2p'], ['boardclear', 's3', 's3p'], ['cardclear', 's4', 's4p']]);
   const fee = (list) => `<div class="fees">${list.map(([n, k]) => `<p>${say('span', k)}<strong data-say="${n}"><bdi>₹${n}</bdi></strong></p>`).join('')}</div>`;
   const door = (d, p, h, w) => `<li>${pic(p)}${say('h2', h)}${say('p', w)}${c.doors[d].open && c.doors[d].url ? `<a class="btn" href="${esc(c.doors[d].url)}">${esc(t.m_signin)}</a>` : say('p', 'notopen', 'shut')}</li>`;
   const points = (keys) => `<ul class="points">${keys.map((k) => say('li', k)).join('')}</ul>`;
@@ -34,7 +34,7 @@ export function site(lang, t, c, hi, n) {
   // Public counts, from src/numbers.json. They are already rounded down, so every one of them is shown with a plus.
   const more = (x) => `${x.toLocaleString('en-US')}+`, pct = (x, of) => `${Math.round(x / of * 1e4) / 100}%`;
   const count = (x, plus = true) => `<strong class="big" data-count="${x}"${plus ? ' data-plus' : ''}><bdi>${plus ? more(x) : x}</bdi></strong>`;
-  const figure = ([p, x, k, plus]) => `<li>${pic(p)}<p data-say="${esc(`${plus === false ? x : more(x)} ${t[k]}`)}"${lang === 'ur' ? ` data-hi="${esc(`${plus === false ? x : more(x)} ${hi[k]}`)}"` : ''}>${count(x, plus)}<span>${esc(t[k])}</span></p></li>`;
+  const figure = ([p, x, k, plus]) => `<li>${pic(`${p}clear`)}<p data-say="${esc(`${plus === false ? x : more(x)} ${t[k]}`)}"${lang === 'ur' ? ` data-hi="${esc(`${plus === false ? x : more(x)} ${hi[k]}`)}"` : ''}>${count(x, plus)}<span>${esc(t[k])}</span></p></li>`;
   const figuresList = `<ul class="figures">${[['worker', n.signed_up, 'n_signed'], ['card', n.card_approved, 'n_card'], ['place', n.districts.length, 'n_dist', false], ['benefits', n.benefits, 'n_ben', false]].map(figure).join('')}</ul>`;
   const strip = (all, part, max) => `<svg class="strip-bar" aria-hidden="true"><rect class="all" width="${pct(all, max)}" height="100%"/><rect class="lines" width="${pct(all, max)}" height="100%" fill="url(#hatch)"/>${part ? `<rect class="part-of" width="${pct(part, max)}" height="100%"/>` : ''}</svg>`;
   const table = (heads, body) => `<details class="table"><summary>${esc(t.as_table)}</summary><table><thead><tr>${heads.map((k) => `<th scope="col">${esc(t[k])}</th>`).join('')}</tr></thead><tbody>${body.map(([h, ...v]) => `<tr><th scope="row">${esc(h)}</th>${v.map((x) => `<td><bdi>${more(x)}</bdi></td>`).join('')}</tr>`).join('')}</tbody></table></details>`;
@@ -108,7 +108,7 @@ ${again('help')}` },
     numbers: { title: 'num_h', about: 'num_p', body: `${hatch}
 ${top('worker', 'num_h', 'num_p')}
 ${sect(figuresList, 'numbers')}
-${sect(`${h2('path_h')}<ol class="path">${[['form', 'path_1', n.signed_up, ''], ['agree', 'path_2', n.card_approved, 'path_2p'], ['card', 'path_3', n.card_received, 'path_3p']].map(([p, k, x, d]) => `<li>${pic(p)}<div>${say('h3', k)}<strong class="mid" data-say="${more(x)}"><bdi>${more(x)}</bdi></strong><svg class="strip-bar" aria-hidden="true"><rect class="part-of" width="${pct(x, n.signed_up)}" height="100%"/></svg>${d ? say('p', d, 'soft') : ''}</div></li>`).join('')}</ol>`, 'mist')}
+${sect(`${h2('path_h')}<ol class="path">${[['formclear', 'path_1', n.signed_up, ''], ['agreeclear', 'path_2', n.card_approved, 'path_2p'], ['cardclear', 'path_3', n.card_received, 'path_3p']].map(([p, k, x, d]) => `<li>${pic(p)}<div>${say('h3', k)}<strong class="mid" data-say="${more(x)}"><bdi>${more(x)}</bdi></strong><svg class="strip-bar" aria-hidden="true"><rect class="part-of" width="${pct(x, n.signed_up)}" height="100%"/></svg>${d ? say('p', d, 'soft') : ''}</div></li>`).join('')}</ol>`, 'mist')}
 ${sect(`${h2('month_h')}${months()}<p class="keys">${key('all', 'month_now')}</p>${say('p', 'month_p', 'soft')}${table(['t_month', 'n_signed'], n.months.map(([m, v]) => [monthName(m), v]))}`)}
 ${sect(`${h2('dist_h')}<ul class="districts">${n.districts.map(([d, a, b]) => `<li><h3>${esc(t[`dist_${d}`])}</h3><strong class="mid"><bdi>${more(a)}</bdi></strong>${strip(a, b, n.districts[0][1])}</li>`).join('')}</ul><p class="keys">${key('all', 'path_1')}${key('part-of', 'path_2')}</p>${say('p', 'path_2p', 'soft')}${table(['t_dist', 'path_1', 'path_2'], n.districts.map(([d, a, b]) => [t[`dist_${d}`], a, b]))}`, 'line')}
 ${sect(`${h2('not_h')}${points(['not_1', 'not_2', 'not_3'])}`, 'mist')}

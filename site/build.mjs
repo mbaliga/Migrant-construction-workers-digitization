@@ -123,7 +123,7 @@ out('_headers', `/*
 `);
 
 // One-file preview: every page in every language behind #names, for a private review link.
-const local = (h) => h.replace(/<img class="([^"]*)" src="\/pictures\/([a-z]+)\.svg"[^>]*>/g, (m, cls, n) => `<svg class="${cls}" viewBox="0 0 ${pictures[n][0]} ${pictures[n][1]}"${n.startsWith('scene') ? ` preserveAspectRatio="${n === 'scene' ? 'xMax' : 'xMin'}YMax slice"` : ''} aria-hidden="true"><use href="#picture-${n}"/></svg>`)
+const local = (h) => h.replace(/<img class="([^"]*)" src="\/pictures\/([a-z]+)\.svg"[^>]*>/g, (m, cls, n) => `<svg class="${cls}" viewBox="0 0 ${pictures[n][0]} ${pictures[n][1]}" width="${pictures[n][0]}" height="${pictures[n][1]}"${n.startsWith('scene') ? ` preserveAspectRatio="${n === 'scene' ? 'xMax' : 'xMin'}YMax slice"` : ''} aria-hidden="true"><use href="#picture-${n}"/></svg>`)
   .replace(/href="\/([a-z]{2,3})\/([a-z-]*)"/g, (m, l, p) => `href="#${l}-${p || 'home'}"`).replace(/ id="[^"]*"/g, '').replace(/href="#main"/g, 'href="#"');
 const inline = Object.entries(fonts).reduce((s, [, f]) => s.replaceAll(`"${f.path}"`, `"data:font/woff2;base64,${f.data.toString('base64')}"`), css);
 const preview = `<!DOCTYPE html>

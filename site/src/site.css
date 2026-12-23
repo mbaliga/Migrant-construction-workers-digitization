@@ -108,6 +108,10 @@ section h2 { margin-bottom: .75em } .mist { background: var(--mist) }
 .steps { display: grid; gap: 30px } .steps li { display: grid; grid-template-columns: 104px 1fr; gap: 20px; align-items: start }
 .tread { position: relative; padding-bottom: 14px; border-bottom: 9px solid var(--marigold) } .tread .pic { width: 84px; height: 84px; margin-inline: auto }
 .tread b { position: absolute; inset-inline-start: 0; bottom: -21px; width: 34px; height: 34px; border-radius: 50%; background: var(--deep); color: #fff; display: grid; place-items: center; font: 700 1.125rem/1 Anek, sans-serif; padding-top: 2px }
+/* Pictures with no ground stand on the page: the figures, and the treads to the card. */
+.pic.clear { width: auto; height: auto; max-width: 100%; max-height: 104px }
+.tread:has(.clear) { display: flex; align-items: flex-end; justify-content: center; height: 116px; padding: 0 } .steps li:has(.clear) { grid-template-columns: 122px 1fr } .tread .clear { margin: 0 }
+.figures li { grid-template-rows: 104px auto; justify-items: start; align-items: end } .figures p { justify-self: stretch; align-self: start } .path li:has(.clear) { grid-template-columns: 112px 1fr }
 .steps p { margin-top: .25em } .steps + p, .steps + .btn { margin-top: 34px }
 .btn { display: inline-flex; align-items: center; gap: 12px; min-height: 58px; padding: 10px 24px; background: var(--peacock); color: #fff; font-weight: 700; border-radius: 6px; text-decoration: none } [dir="rtl"] .go { transform: scaleX(-1) }
 
@@ -121,7 +125,7 @@ section h2 { margin-bottom: .75em } .mist { background: var(--mist) }
 .doors { display: grid; gap: 40px; margin-bottom: 40px } .doors li { display: grid; grid-template-columns: 104px 1fr; column-gap: 20px; align-content: start } .doors .pic { width: 104px; height: 104px; grid-row: 1 / 9; border-bottom: 9px solid var(--marigold) } .doors h2 { margin-bottom: .2em; font-size: 1.625rem } .shut { font-weight: 700; color: var(--brick) }
 
 /* our numbers: each figure stands on a tread, like the steps */
-.figures { display: grid; grid-template-columns: 1fr 1fr; gap: 38px 16px } .figures li { display: flex; flex-direction: column; gap: 12px } .figures .pic { width: 88px; height: 88px }
+.figures { display: grid; grid-template-columns: 1fr 1fr; gap: 38px 16px } .figures li { display: grid; gap: 12px }
 .figures .big { display: block; font: 700 clamp(1.875rem, .9rem + 5vw, 5rem)/1 Anek, sans-serif; color: var(--peacock); padding-bottom: 10px; margin-bottom: 12px; border-bottom: 9px solid var(--marigold); white-space: nowrap } .figures p { font-weight: 600; line-height: 1.3 } [lang="ur"] .figures p { font-weight: 500; line-height: 1.85 } :is([lang="ta"], [lang="te"], [lang="kn"]) .figures p span { font-size: .85em; hyphens: manual }
 .figures + .btn { margin-top: 38px } .line { border-top: 2px solid var(--line) } .defs { position: absolute }
 .mid { display: block; font: 700 1.875rem/1.2 Anek, sans-serif; color: var(--peacock) }
@@ -151,7 +155,7 @@ footer { background: var(--deep); color: #fff; padding: 38px 0 110px } footer .b
 .pick .plain { text-align: center; background: var(--deep); color: #fff; padding: 12px 20px 90px; font-size: 1rem }
 .strip .names { position: static; box-shadow: none; padding-top: 0 }
 
-@media (max-width: 350px) { .brand { font-size: 1.5rem; gap: 6px } .lang summary { padding: 4px 10px; gap: 7px } .fees { gap: 24px } .steps li, .doors li { grid-template-columns: 84px 1fr; gap: 14px } .quick a { grid-template-columns: 56px 1fr; padding: 12px } .quick .pic { width: 56px; height: 56px } }
+@media (max-width: 350px) { [lang="ta"] .figures p span:last-child { font-size: .9375rem } .brand { font-size: 1.5rem; gap: 6px } .lang summary { padding: 4px 10px; gap: 7px } .fees { gap: 24px } .steps li, .doors li { grid-template-columns: 84px 1fr; gap: 14px } .steps li:has(.clear), .path li:has(.clear) { grid-template-columns: 96px 1fr; gap: 14px } .quick a { grid-template-columns: 56px 1fr; padding: 12px } .quick .pic { width: 56px; height: 56px } }
 @media (min-width: 640px) {
   .need { grid-template-columns: repeat(4, 1fr) } .need:has(.n-accident) a:nth-child(3):nth-last-child(-n+2) { grid-column: auto; flex-direction: column; text-align: center } .need:has(.n-accident) a:nth-child(3):nth-last-child(-n+2) .pic { width: 100% } .need:has(.n-accident) a:nth-child(3):nth-last-child(-n+2) span { margin: auto; padding: 14px 10px 13px } .need:has(> :nth-child(4):last-child) .n-accident { grid-column: auto; flex-direction: column; text-align: center } .need:has(> :nth-child(4):last-child) .n-accident .pic { width: 100% } .need:has(> :nth-child(4):last-child) .n-accident span { margin: auto; padding: 14px 10px 13px }
   .grid.six { grid-template-columns: repeat(3, 1fr) } .grid.three { grid-template-columns: repeat(3, 1fr); gap: 30px } .cheats .grid li { flex-direction: column; text-align: center } .cheats .grid .pic { width: 148px; height: 148px }
@@ -168,6 +172,8 @@ footer { background: var(--deep); color: #fff; padding: 38px 0 110px } footer .b
   .need { grid-template-columns: repeat(5, 1fr); gap: 16px } .need a { font-size: 1.25rem } .need .n-accident { grid-column: auto; flex-direction: column; text-align: center } .need .n-accident .pic { width: 100% } .need .n-accident span { margin: auto; padding: 14px 10px 13px } .need:has(> :nth-child(4):last-child) { grid-template-columns: repeat(4, 1fr) }
   .grid.six { grid-template-columns: repeat(6, 1fr) } .rows.three { grid-template-columns: repeat(3, 1fr); gap: 40px } .rows.pair { grid-template-columns: repeat(2, 1fr); gap: 40px 56px } .rows.pair .pic { width: 104px; height: 104px }
   .steps { grid-template-columns: repeat(4, 1fr); gap: 26px; align-items: start } .steps:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, 1fr) } .steps li { grid-template-columns: 1fr; gap: 18px }
+  .steps li:has(.clear) { grid-template-columns: 1fr } .tread:has(.clear) { height: 150px } .steps .pic.clear { width: auto; height: auto; max-height: 142px } .figures li { grid-template-rows: 136px auto } .figures .clear, .path .pic.clear { width: auto; height: auto; max-height: 136px }
+  .path li:has(.clear) { grid-template-columns: 1fr } .path .clear { align-self: end }
   .steps li:nth-child(1) { padding-top: 108px } .steps li:nth-child(2) { padding-top: 72px } .steps li:nth-child(3) { padding-top: 36px } .steps .pic { width: 112px; height: 112px } .steps { margin-top: -40px }
   .two { grid-template-columns: 1fr 1fr; align-items: center } .two.even { align-items: start; gap: 60px } .fees { gap: 80px } .fees strong { font-size: 5.5rem }
   .contacts { grid-template-columns: 1fr 1.3fr } .doors { grid-template-columns: repeat(3, 1fr) } .part .pic { width: 104px; height: 104px }

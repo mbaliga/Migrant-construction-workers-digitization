@@ -2,6 +2,7 @@
 // Run: node pictures.mjs <where to write pictures.json>
 import fs from 'fs';
 import { reseed, specks } from './ink.mjs';
+import { at, points } from './solid.mjs';
 import { set, put, col, GROUND, rect, disc, line, spade, trowel, tin, brush, profile, bars, card, turban, helmet, brick, plus, badge } from './kit.mjs';
 
 const flat = (d, c) => `<path fill="${col(c)}" d="${d}"/>`;
@@ -102,14 +103,14 @@ function scene(rtl) {
   let g = ''; for (let i = -58; i <= 13; i++) g += `M${X + i * 26} ${H}L${X + i * 170} 540`; for (const y of [350, 359, 372, 392, 422, 466]) g += `M-600 ${y}H1200`; o.push(`<path d="${g}" stroke="#8fdbe2" stroke-opacity=".45" stroke-width="2" fill="none"/>`);
   const T = (parts, x, y, a, k, deep = [14, 16], skew = '') => o.push(put(parts, `translate(${x} ${y}) ${skew} rotate(${a}) scale(${k})`, { deep, drop: null }));
   // far things are small, near things are huge, and all of them fly out from behind the card
-  T(brick(110, 52, 'W'), 766, 48, 16, .42, [6, 7]); T(brick(110, 52, 'K'), 984, 62, -20, .46, [6, 7]);
-  T(brick(110, 52), 668, 92, -16, .84, [11, 13]); T(brick(110, 52, 'G'), 1090, 74, 22, .8, [11, 13]);
-  T(helmet('W'), 646, 214, -18, .62, [10, 12]); T(turban('W', 'K'), 1112, 178, 10, .6, [10, 12]);
+  T(brick(110, 52, 'W'), 596, 150, 16, .42, [6, 7]); T(brick(110, 52, 'K'), 984, 62, -20, .46, [6, 7]);
+  T(brick(110, 52), 742, 74, -16, .72, [9, 11]); T(brick(110, 52, 'G'), 1090, 74, 22, .8, [11, 13]);
+  T(helmet('W'), 860, 116, -10, .66, [10, 12]); T(turban('W', 'K'), 1112, 178, 10, .6, [10, 12]);
   o.push(`<path fill="#042a33" fill-opacity=".5" d="${disc(X + 6, 470, 210, 24)}"/>`);
-  T(spade('M', 'W', 'D', 'D', 124), 702, 306, 31, 1, [18, 22]);
-  T(trowel('W', 'O'), 792, 494, -7, .66, [11, 14]);
-  T(tin('B', 'W', 'M'), 1112, 432, 16, .92, [20, 22]);
   T(card(), X, Y + 14, -8, 1.12, [20, 26], 'skewX(-8)');
+  T(spade('M', 'W', 'D', 'D', 44), 662, 298, 7, .9, [18, 22]);
+  T(trowel('W', 'O'), 806, 494, -7, .66, [11, 14]);
+  T(tin('B', 'W', 'M'), 1112, 432, 16, .92, [20, 22]);
   T(badge(0, 0, 44, 'G', 'tick', 'W'), X + 150, Y + 92, 0, 1, [10, 12], rtl ? 'scale(-1 1)' : '');
   T(brush('U', 'W', 'K'), 1006, 468, -28, .76, [14, 18]);
   set.tile = false; return rtl ? `<g transform="translate(1200) scale(-1 1)">${o.join('')}</g>`.replace(/grain/g, 'grainb').replace(/far\b/g, 'farb') : `<g transform="translate(600)">${o.join('')}</g>`;
@@ -118,6 +119,28 @@ function scene(rtl) {
 const lum = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((a, v, i) => a + v * [.2126, .7152, .0722][i], 0);
 const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
 export const grounds = Object.fromEntries(Object.entries(PICS).map(([n, p]) => [n, p[0]]));
+/** The same things with no ground, to stand on a white or pale page. White things would fade there, so these few change colour. */
+const CLEAR = {
+  worker: [[[['M20 176H232V226Q126 252 20 226Z', 'B'], line('M28 198Q126 220 224 198M62 184V236M104 188V242M148 188V242M190 184V236', 6, 'W')], '', thin], [helmet('P', 'M'), 'translate(118 144) rotate(-6) scale(.88)']],
+  benefits: PICS.benefits[2].map((p, i) => (i ? p : [p[0].map(([d, c, f]) => [d, { M: 'P', B: 'M' }[c] || c, f]), p[1]])).with(2, coin(208, 208, 38, 'M', 'D')),
+  agree: [[[...sheet(18, 12, 168, 230, 'P').with(1, ['M144 12l42 42h-42z', 'S', 0]), ...bars(42, 60, [78, 118, 118], 'W', 38, 18)], ''], [[[disc(176, 174, 60), 'B']], '', thin], print(176, 174, 3.6, 'W')],
+  card: [[card('P', 'M'), 'translate(126 116) rotate(-12) skewX(-6) scale(.9)'], [badge(196, 192, 46, 'G', 'tick', 'W'), '', thin]],
+};
+/** How much room a drawing takes: every point, and half the width of every line. */
+function box(svg) {
+  let a = 1e9, b = 1e9, c = -1e9, e = -1e9;
+  for (const [t] of svg.matchAll(/<path [^>]*>/g)) { const d = at(t.match(/ d="([^"]*)"/)[1], t.match(/transform="([^"]*)"/)?.[1] || ''), w = (+t.match(/stroke-width="([\d.]+)"/)?.[1] || 0) / 2; for (const [x, y] of points(d)) { a = Math.min(a, x - w); b = Math.min(b, y - w); c = Math.max(c, x + w); e = Math.max(e, y + w); } }
+  return [Math.floor(a), Math.floor(b), Math.ceil(c), Math.ceil(e)];
+}
+/** [width, height, drawing], cut close, so that it can stand on a line. */
+export function clear(n) {
+  set.size = 1.7; reseed(100 + Object.keys(PICS).indexOf(n) * 37);
+  const parts = CLEAR[n] || PICS[n][2], draw = (sh) => parts.map((p) => typeof p === 'string' ? (sh ? '' : p) : typeof p === 'function' ? p(sh) : put(p[0], p[1], { ...p[2], ...(p[2]?.drop === undefined && { drop: [14, 16] }), shade: sh })).join('');
+  const o = `<g opacity=".2">${draw('#06343e')}</g>${draw(null)}`, [a, b, c, e] = box(o);
+  return [c - a, e - b, `<g transform="translate(${-a} ${-b})">${o}</g>`];
+}
+/** The ones the site stands on a page: the figures on the home page and the way to the card. */
+const STANDING = ['worker', 'card', 'place', 'benefits', 'form', 'agree', 'board'];
 export function all() {
   const out = {}, weak = [];
   Object.entries(PICS).forEach(([n, [g, main, parts]], i) => {
@@ -127,6 +150,7 @@ export function all() {
     out[n] = `<path fill="${c}" d="M0 0h256v256H0z"/>` + [shade, null].flatMap((sh) => parts.map((p) => typeof p === 'string' ? (sh ? '' : p) : typeof p === 'function' ? p(sh) : put(p[0], p[1], { ...p[2], shade: sh }))).join('');
   });
   if (weak.length) throw new Error(`The main thing is too close to its ground (needs 4 to 1): ${weak.join(', ')}`);
+  for (const n of STANDING) out[`${n}clear`] = clear(n);
   out.scene = scene(); out.scenertl = scene(true); return out;
 }
-if (process.argv[1]?.endsWith('pictures.mjs') && process.argv[2]) fs.writeFileSync(process.argv[2], JSON.stringify(all()).replace(/","/g, '",\n"') + '\n');
+if (process.argv[1]?.endsWith('pictures.mjs') && process.argv[2]) fs.writeFileSync(process.argv[2], JSON.stringify(all()).replace(/([\]"]),"(?=[a-z]+":)/g, '$1,\n"') + '\n');

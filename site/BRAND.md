@@ -42,6 +42,8 @@ Digits are always 0 to 9, because that is how fees and phone numbers are printed
 - **One bold thing fills the square.** It must stand at least 4 to 1 against its ground; the build stops if it does not. Check it in grey and at 64 pixels.
 - **Grounds change from picture to picture.** Peacock and marigold are the anchors; sky, deep blue, leaf, pink, cream and brick go between them.
   Two pictures next to each other in a group never share a ground.
+- **Some pictures stand straight on the page with no ground:** the figures in "Our work in numbers" and the steps in "How you get the card".
+  They keep their sides and a pale shadow. White or marigold things would fade on a pale page, so those are peacock or brick there.
 - The photo on a card is always the plain profile icon.
 - Sad things stand on peacock, deep or sky, with nothing playful near them.
 - Use things people here know from work and home: the pan and spade, the trowel, the checked towel, the lamp, the glass bangles.
