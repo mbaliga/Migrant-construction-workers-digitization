@@ -252,14 +252,30 @@ def look(where, button, *entries):
     bad.extend(f'{where}: {w}' for w in wrong)
 
 
+def in_front(pattern, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        if re.search(r'mCurrentFocus=Window\{.*' + pattern, shell('dumpsys window | grep mCurrentFocus')):
+            return True
+        time.sleep(.5)
+    return False
+
+
 def fresh(app):
+    """The app as on its first day. From the home screen, because Android clears away the old task a second later and can take an app that was
+    opened again by then with it; a start that is dropped all the same is asked for once more (as in server-check.py)."""
     package = f'support.ankita.{app}.debug'
     shell('input', 'keyevent', 'KEYCODE_HOME')
-    time.sleep(1)
+    in_front('[Ll]auncher', 30)
     shell('pm', 'clear', package)
-    time.sleep(2)
-    shell('am', 'start', '-W', '-n', f'{package}/support.ankita.{app}.MainActivity')
     time.sleep(3)
+    for _ in range(2):
+        shell('am', 'start', '-n', f'{package}/support.ankita.{app}.MainActivity')
+        if in_front(re.escape(package), 30):
+            time.sleep(3)
+            return
+        print(f'     {app}: not in front after 30 s, but', shell('dumpsys window | grep mCurrentFocus').strip(), flush=True)
+    raise SystemExit(f'FAIL: {app} does not open')
 
 
 def worker(lang, own_name):
