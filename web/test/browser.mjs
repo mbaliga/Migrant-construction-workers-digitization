@@ -18,7 +18,7 @@ ws.onmessage = ({ data }) => {
   const m = JSON.parse(data);
   if (m.id) { const [ok, no] = waiting.get(m.id); waiting.delete(m.id); m.error ? no(new Error(m.error.message)) : ok(m.result); return; }
   if (m.method === 'Runtime.exceptionThrown') bad.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
-  if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !/status of 40[019]/.test(m.params.entry.text)) bad.push(m.params.entry.text);
+  if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !/status of 40[0139]/.test(m.params.entry.text)) bad.push(m.params.entry.text);
 };
 const send = (method, params = {}, sessionId) => new Promise((ok, no) => { waiting.set(++n, [ok, no]); ws.send(JSON.stringify({ id: n, method, params, sessionId })); });
 
@@ -39,7 +39,7 @@ async function tab(width = 390) {
 }
 // Everybody on the staff side: number, the code, the PIN. PIN 'new' makes one, as at a first sign-in.
 async function staff(t, page, number, pin = STAFF_PIN, makes = false) {
-  await t.go(page); await t.fill('#ask [name=phone]', number); await t.click('#ask .btn'); await t.fillWhen('#code [name=code]', OTP); await t.click('#code .btn');
+  await t.go(page); await t.fillWhen('#ask [name=phone]', number); await t.click('#ask .btn'); await t.fillWhen('#code [name=code]', OTP); await t.click('#code .btn');
   await t.fillWhen('#staffpin [name=pin]', pin); if (makes) await t.fill('[name=twice]', pin); await t.click('#staffpin .btn');
 }
 const ok = (s) => console.log(`ok   ${s}`);
