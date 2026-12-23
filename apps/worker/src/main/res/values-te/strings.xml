@@ -53,7 +53,6 @@
     <string name="w_aadhaar_last4">ఆధార్: XXXX XXXX %1$s</string>
     <string name="w_registration_no">నమోదు సంఖ్య %1$s</string>
     <string name="w_valid_until">%1$s వరకు చెల్లుతుంది</string>
-    <string name="w_status">స్థితి: %1$s</string>
     <string name="w_nominee">నామినీ</string>
     <string name="w_family">కుటుంబం</string>
     <string name="w_my_details">నా వివరాలు</string>
@@ -145,4 +144,27 @@
     <string name="w_ask_no_mic">వాయిస్‌తో అడగడానికి మైక్రోఫోన్ అనుమతి అవసరం</string>
     <string name="w_voice_unavailable">ఈ ఫోన్‌లో మీ భాషకు వాయిస్ ఇంకా లేదు</string>
     <string name="w_listen_home">మీకు %1$d పథకాలు ఉన్నాయి.</string>
+    <string name="w_staff_wrong_code">ఈ కోడ్ తప్పు లేదా పాతది.</string>
+    <string name="w_many_title">మీ కార్డు ఏది?</string>
+    <string name="w_many_hint">ఈ ఫోన్ నంబర్‌ను ఒకరి కంటే ఎక్కువ మంది వాడుతున్నారు. మీ కార్డు నంబర్ లేదా రసీదు నంబర్‌లో చివరి 4 అంకెలు రాయండి.</string>
+    <string name="w_last_digits">చివరి 4 అంకెలు</string>
+    <string name="w_last_wrong">ఈ అంకెలు సరిపోలేదు. మీ కార్డు లేదా రసీదు మళ్ళీ చూడండి.</string>
+    <string name="w_last_whole">నంబర్ మొత్తం రాయండి.</string>
+    <string name="w_staff_use">అంకిత మనిషి ఇచ్చిన కోడ్ నా దగ్గర ఉంది</string>
+    <string name="w_staff_title">మా మనిషి ఇచ్చిన కోడ్ రాయండి</string>
+    <string name="w_staff_hint">ఇది ఒకసారి మాత్రమే పనిచేస్తుంది. తర్వాత PIN పెట్టుకోండి.</string>
+    <string name="w_staff_wrong">ఈ కోడ్ తప్పు లేదా పాతది. మా మనిషిని కొత్తది అడగండి.</string>
+    <string name="w_card_use">నా కార్డు నంబర్ తో</string>
+    <string name="w_card_label">కార్డు నంబర్</string>
+    <string name="w_card_wrong">కార్డు నంబర్ లేదా PIN తప్పు.</string>
+    <string name="w_card_approved">బోర్డు మీ కార్డు ఒప్పుకుంది</string>
+    <string name="w_card_got">కార్డు మీకు అందింది.</string>
+    <string name="w_card_not_got">కార్డు మీకు ఇంకా అందలేదు. మా మనిషిని అడగండి.</string>
+    <string name="w_card_waiting">బోర్డు మీ ఫారం చూస్తోంది</string>
+    <string name="w_card_renewing">మీ కార్డు రెన్యూవల్ అవుతోంది</string>
+    <string name="w_card_refused">బోర్డు మీ ఫారం ఒప్పుకోలేదు</string>
+    <string name="w_card_none">మీకు ఇంకా కార్డు లేదు</string>
+    <string name="w_camps">మేము మిమ్మల్ని కలిసిన క్యాంపులు</string>
+    <string name="w_camp_no_date">తేదీ రాయలేదు</string>
+    <string name="w_phone_use">నా మొబైల్ నంబర్ తో</string>
 </resources>

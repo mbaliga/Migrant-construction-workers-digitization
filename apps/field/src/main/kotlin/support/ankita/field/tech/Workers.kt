@@ -13,21 +13,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import support.ankita.api.model.WorkerRecord
 import support.ankita.api.schemes.ChipKind
 import support.ankita.api.schemes.SchemeChips
+import support.ankita.api.validation.FormRules
 import support.ankita.core.sync.SyncWorker
 import support.ankita.core.ui.BigButton
 import support.ankita.core.ui.ErrorText
 import support.ankita.core.ui.InputField
 import support.ankita.core.ui.Load
 import support.ankita.core.ui.ProvenanceTag
+import support.ankita.core.ui.QuietButton
 import support.ankita.core.ui.StateChip
 import support.ankita.core.ui.StateGlyph
 import support.ankita.core.ui.rememberLoad
@@ -72,7 +77,71 @@ fun WorkersScreen(onOpen: (String) -> Unit) {
             }
             HorizontalDivider()
         }
+        if (!readOnly) FindOnServer()
     }
+}
+
+/**
+ * Workers from the NGO's own list are not copied to phones. The tech looks one person up by the exact card or phone number, needs signal for it,
+ * and the server logs the look. A worker without a phone gets a one-time code here.
+ */
+@Composable
+private fun FindOnServer() {
+    val app = LocalFieldApp.current
+    val scope = rememberCoroutineScope()
+    var number by remember { mutableStateOf("") }
+    var found by remember { mutableStateOf<List<WorkerRecord>?>(null) }
+    var codes by remember { mutableStateOf(mapOf<String, String>()) }
+    var error by remember { mutableStateOf<Int?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    fun run(block: suspend () -> Unit) {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                block()
+            } catch (e: Exception) {
+                error = ErrorText.of(e)
+            } finally {
+                busy = false
+            }
+        }
+    }
+    Text(stringResource(R.string.f_find_title), style = MaterialTheme.typography.titleMedium)
+    InputField(number, { number = it.uppercase().take(40); found = null }, stringResource(R.string.f_find_label))
+    BigButton(stringResource(R.string.f_find), enabled = !busy && number.length >= 4, onClick = {
+        run {
+            val phone = FormRules.phoneE164(number)
+            val page = if (phone != null) app.core.api.findRecords(phone = phone) else app.core.api.findRecords(registrationNo = number.trim())
+            found = page.items.map { app.core.api.workerRecord(it.workerId) }
+        }
+    })
+    error?.let { Text("⚠ " + stringResource(it), color = MaterialTheme.colorScheme.error) }
+    if (found?.isEmpty() == true) Text(stringResource(R.string.f_find_none))
+    found.orEmpty().forEach { w ->
+        Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+            Text(w.name, style = MaterialTheme.typography.titleMedium)
+            Text(listOfNotNull(w.registrationNo, w.phone, w.village, w.district).joinToString(" · "), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(cardWords(w)), style = MaterialTheme.typography.bodyLarge)
+        }
+        val code = codes[w.workerId]
+        if (code == null) {
+            Text(stringResource(R.string.f_signin_code_note), style = MaterialTheme.typography.bodyMedium)
+            QuietButton(stringResource(R.string.f_signin_code), onClick = { run { codes = codes + (w.workerId to app.core.api.signInCode(w.workerId).code) } })
+        } else {
+            Text(code, style = MaterialTheme.typography.headlineMedium)
+            Text(stringResource(R.string.f_signin_code_shown), style = MaterialTheme.typography.bodyMedium)
+        }
+        HorizontalDivider()
+    }
+}
+
+private fun cardWords(w: WorkerRecord): Int = when (w.cardStatus) {
+    "approved" -> when (w.cardReceived) { "yes" -> R.string.f_card_approved_got; "no" -> R.string.f_card_approved_not_got; else -> R.string.f_card_approved }
+    "waiting" -> R.string.f_card_waiting
+    "renewal" -> R.string.f_card_renewing
+    "not_approved", "rejected" -> R.string.f_card_refused
+    else -> R.string.f_card_none
 }
 
 /** T7 Worker: details from the phone copy, small corrections queued offline, schemes when there is signal. */

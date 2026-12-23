@@ -47,6 +47,7 @@ import support.ankita.worker.screens.RecordScreen
 import support.ankita.worker.screens.RenewalScreen
 import support.ankita.worker.screens.SchemeDetailScreen
 import support.ankita.worker.screens.SetPinScreen
+import support.ankita.worker.screens.StaffCodeScreen
 import support.ankita.worker.ui.LocalWorkerApp
 
 /** Routes. Phone numbers never go into routes; the pending phone lives in [LoginFlow] in memory only. */
@@ -57,6 +58,7 @@ object Routes {
     const val SET_PIN = "set_pin"
     const val PIN_LOGIN = "pin_login"
     const val FORGOT_PIN = "forgot_pin"
+    const val STAFF_CODE = "staff_code"
     const val HOME = "home"
     const val SCHEME = "scheme/{code}"
     const val RECORD = "record"
@@ -146,6 +148,7 @@ fun WorkerRoot(app: WorkerApp, onLanguageChanged: () -> Unit) {
                     PhoneScreen(
                         onCodeSent = { nav.navigate(Routes.OTP) },
                         onUsePin = { nav.navigate(Routes.PIN_LOGIN) },
+                        onStaffCode = { nav.navigate(Routes.STAFF_CODE) },
                         onLanguage = { nav.navigate(Routes.LANG) },
                     )
                 }
@@ -154,11 +157,14 @@ fun WorkerRoot(app: WorkerApp, onLanguageChanged: () -> Unit) {
                         if (firstLogin) nav.navigate(Routes.SET_PIN) { popUpTo(nav.graph.id) { inclusive = true } } else nav.goHome()
                     })
                 }
+                composable(Routes.STAFF_CODE) {
+                    StaffCodeScreen(onBack = { nav.popBackStack() }, onSignedIn = { nav.navigate(Routes.SET_PIN) { popUpTo(nav.graph.id) { inclusive = true } } })
+                }
                 composable(Routes.SET_PIN) { SetPinScreen(onDone = { nav.goHome() }) }
                 composable(Routes.PIN_LOGIN) {
                     PinLoginScreen(onBack = { nav.popBackStack() }, onSignedIn = { nav.goHome() }, onForgot = { nav.navigate(Routes.FORGOT_PIN) })
                 }
-                composable(Routes.FORGOT_PIN) { ForgotPinScreen(onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() }) }
+                composable(Routes.FORGOT_PIN) { ForgotPinScreen(onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() }, onSignedIn = { nav.goHome() }) }
                 composable(Routes.HOME) {
                     HomeScreen(
                         onScheme = { nav.navigate(Routes.scheme(it)) },
