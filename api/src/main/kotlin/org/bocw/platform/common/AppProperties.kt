@@ -85,11 +85,12 @@ data class AppProperties(
 
     data class DevAdmin(
         val email: String = "",
-        val phone: String = "",
         val password: String = "",
         val role: String = "district_coordinator",
         /** District names (demo regions are created on demand); a state_admin gets the whole demo state. */
         val districts: List<String> = emptyList(),
+        /** Sample mobile for the sign-in everybody uses. Blank: none. */
+        val phone: String = "",
     )
 
     data class Crypto(

@@ -43,7 +43,7 @@ staff_pin() { # 6 digits that pass the server's own "too easy" rule: no three di
   local p
   while :; do
     p="$(digits 6)"
-    case "012345 123456 234567 345678 456789 987654 876543 765432 654321 543210" in *"$p"*) continue ;; esac
+    [[ 0123456789 != *"$p"* && 9876543210 != *"$p"* ]] || continue
     [ "${p:0:3}" != "${p:3:3}" ] || continue
     [ "${p:0:2}" != "${p:2:2}" ] || [ "${p:2:2}" != "${p:4:2}" ] || continue
     printf '%s' "$p"; return

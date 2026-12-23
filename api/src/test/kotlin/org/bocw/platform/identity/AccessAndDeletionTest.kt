@@ -26,7 +26,11 @@ class AccessAndDeletionTest : EnrollmentTestBase() {
         post("/v1/admin/access/people", superToken(), mapOf("name" to name, "phone" to phone, "role_id" to role, "region_ids" to regions.map { it.toString() })).expect(201).body()["id"].asText(),
     )
 
+    /** The clock stands still in tests: the next code has to be newer than the one before. */
+    private fun later() { clock.now = clock.now.plusSeconds(1) }
+
     private fun code(phone: String): String {
+        later()
         owner.update("UPDATE otp_challenge SET created_at = created_at - interval '2 hours'")         // the hourly limits have tests of their own
         post("/v1/auth/worker/otp/request", null, mapOf("phone" to phone)).expect(202)
         return MockOtpSender.codeOf(sms.lastTo(phone)!!.message)
@@ -63,8 +67,9 @@ class AccessAndDeletionTest : EnrollmentTestBase() {
         assertEquals("weak_pin", post("/v1/auth/staff/login", null, body + ("pin" to "123123")).expect(400).body()["code"].asText())
         val s = post("/v1/auth/staff/login", null, body + ("pin" to pin)).expect(200).body()
         assertEquals("field_tech", s["role"].asText()); assertNotNull(s["device_id"]); assertNotNull(s["employee_code"])
-        assertEquals("$tech", get("/v1/auth/me", s["access_token"].asText()).expect(200).body()["subject"].asText())
+        assertEquals("$tech", get("/v1/auth/me", s["access_token"].asText()).expect(200).body()["sub"].asText())
         post("/v1/auth/staff/login", null, body + ("pin" to pin)).expect(401)                       // a ticket works once
+        later()
         assertEquals("worker", get("/v1/auth/me", workerLogin(phone)["access_token"].asText()).expect(200).body()["role"].asText())
         assertEquals("no_access", verify(phone, "office").expect(403).body()["code"].asText())      // field work is not office work
 
@@ -77,7 +82,7 @@ class AccessAndDeletionTest : EnrollmentTestBase() {
         patch("/v1/admin/access/people/field/$tech", superToken(), mapOf("version" to v, "active" to false)).expect(200)
         assertEquals("no_access", verify(phone, "field").expect(403).body()["code"].asText())
         assertEquals(1, owner.queryForObject("SELECT count(*) FROM device WHERE tech_id = ? AND revoked_at IS NOT NULL", Int::class.java, tech))
-        workerLogin(phone)
+        later(); workerLogin(phone)
         // and on again
         patch("/v1/admin/access/people/field/$tech", superToken(), mapOf("version" to v + 1, "active" to true)).expect(200)
         login(phone, "field").expect(200)
@@ -184,7 +189,7 @@ class AccessAndDeletionTest : EnrollmentTestBase() {
         post("/v1/admin/workers/$id/restore", superToken()).expect(204)
         post("/v1/admin/workers/$id/restore", superToken()).expect(404)
         get("/v1/workers/$id", tech.token).expect(200)
-        workerLogin(phone)
+        later(); workerLogin(phone)
 
         // somebody else took the number meanwhile: now they share it
         delete("/v1/workers/$id", tech.token, "reason" to "wrong person").expect(204)
@@ -242,7 +247,7 @@ class AccessAndDeletionTest : EnrollmentTestBase() {
         addPerson(phone, roleId("Field tech"), region)
         val t = token(phone, "field")
         val id = workerId(createWorker(newTechIn(region), workerBody(phone = phone)))
-        assertEquals("same_person", post("/v1/workers/$id/erasure", t, mapOf("reason" to "me")).expect(409).body()["code"].asText())
+        assertEquals("same_person", post("/v1/workers/$id/erasure", t, mapOf("reason" to "it is me")).expect(409).body()["code"].asText())
 
         // the field tech gave the worker the code they signed in with
         val tech = newTechIn(region); val other = workerId(createWorker(tech)); giveConsents(tech, other); activate(tech, other).expect(200)
