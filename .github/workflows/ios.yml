@@ -22,15 +22,25 @@ env:
   PHONE: platform=iOS Simulator,name=iPhone 17
 
 jobs:
-  # On an Intel Mac, because GitHub has too few of the newer ones: on 23 December 2026 a job waited half an hour and was then given up.
+  # On both kinds of Mac, because GitHub has too few of the newer ones: on 23 December 2026 a job waited half an hour and was then given up.
   test:
-    name: rules, server calls and every screen
-    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix: { mac: [macos-15, macos-15-intel] }
+    name: rules, server calls and every screen (${{ matrix.mac }})
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Newest Xcode 26 # App Store Connect takes nothing older
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+      - name: A simulated iPhone 17, where the Mac has none
+        run: |
+          xcrun simctl list devices available | grep -q "iPhone 17 (" && exit 0
+          xcrun simctl list runtimes
+          xcodebuild -downloadPlatform iOS -architectureVariant universal | tail -3
+          xcrun simctl list runtimes; xcrun simctl list devices available | head -20
+          xcrun simctl list devices available | grep -q "iPhone 17 (" || xcrun simctl create "iPhone 17" "iPhone 17"
       - name: Build
         working-directory: ios
         run: |
@@ -56,7 +66,7 @@ jobs:
           build/py/bin/python tools/sheet.py build/shots build/sheets
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "iphone-screens", path: ios/build/sheets, retention-days: 30 }
+        with: { name: "iphone-screens-${{ matrix.mac }}", path: ios/build/sheets, retention-days: 30 }
 
   release:
     name: release build for a real iPhone
