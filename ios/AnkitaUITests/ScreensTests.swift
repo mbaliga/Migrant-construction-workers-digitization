@@ -11,6 +11,15 @@ final class ScreensTests: XCTestCase {
         app.launch()
     }
 
+    /// A picture of where a walk stopped, before anything else is lost.
+    override func record(_ issue: XCTIssue) {
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot(), quality: .medium)
+        a.name = "stopped here"
+        a.lifetime = .keepAlways
+        add(a)
+        super.record(issue)
+    }
+
     private func shot(_ name: String) {
         let a = XCTAttachment(screenshot: app.screenshot(), quality: .medium)
         a.name = name
@@ -34,10 +43,12 @@ final class ScreensTests: XCTestCase {
         return nil
     }
 
-    /// Touches the middle of it, once that is in sight: under the bar at the top and above the tabs or the keyboard. Looks further down for it after a while.
-    @discardableResult private func tap(_ id: String, line: UInt = #line) -> XCUIApplication {
+    /// Touches the middle of it, once that is in sight and stands still: under the bar at the top and above the tabs or the keyboard.
+    /// Looks further down for it after a while.
+    private func tap(_ id: String, line: UInt = #line) {
         let end = Date().addingTimeInterval(180)
         var looks = 0
+        var before: CGPoint?
         while Date() < end {
             guard let screen = look() else { sleep(2); continue }
             looks += 1
@@ -47,16 +58,24 @@ final class ScreensTests: XCTestCase {
                 if let keys = first(.keyboard, in: screen), !keys.frame.isEmpty { floor = min(floor, keys.frame.minY) }
                 let middle = CGPoint(x: e.frame.midX, y: e.frame.midY)
                 if middle.y < floor - 8, middle.y > 60 {
-                    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: middle.x, dy: middle.y)).tap()
-                    return app
+                    if middle == before { return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: middle.x, dy: middle.y)).tap() }
+                    before = middle // a screen or the keyboard may still be sliding in
+                    continue
                 }
+                before = nil
                 app.swipeUp(velocity: .slow)
             } else if looks > 4 {
                 app.swipeUp(velocity: .slow)
             } else { sleep(1) }
         }
         XCTFail("no \(id)", line: line)
-        return app
+    }
+
+    /// Types into it, and waits until all of it has arrived.
+    private func enter(_ text: String, into id: String, line: UInt = #line) {
+        tap(id, line: line)
+        app.typeText(text)
+        XCTAssertTrue(becomes { self.find(id, in: $0)?.value as? String == text }, "\(id) is not \(text)", line: line)
     }
 
     private func see(_ id: String, line: UInt = #line) { XCTAssertTrue(becomes { self.find(id, in: $0) != nil }, "no \(id)", line: line) }
@@ -129,26 +148,25 @@ final class ScreensTests: XCTestCase {
 
     func testRenewalDueWorker() {
         tap("language-en")
-        let phone = tap("phone")
-        phone.typeText("6000000001")
-        tap("send"); see("code"); tap("code").typeText("123456")
+        enter("6000000001", into: "phone")
+        tap("send"); see("code"); enter("123456", into: "code")
         tap("next"); see("pin"); tap("later")
         see("scheme-FUNERAL_EXPENSES"); shot("22 renewal due")
     }
 
     func testWrongCode() {
         tap("language-en"); tap("sample"); tap("send"); see("code")
-        tap("code").typeText("999999")
+        enter("999999", into: "code")
         tap("next"); see("wrong"); shot("23 wrong code")
         tap("back"); tap("use-pin"); see("pin"); shot("24 use pin")
     }
 
     func testSharedPhone() {
         tap("language-en")
-        tap("phone").typeText("6000009001")
+        enter("6000009001", into: "phone")
         tap("send"); see("code"); tap("sample"); tap("next")
         see("last"); shot("25 which card")
-        tap("last").typeText("9999")
+        enter("9999", into: "last")
         tap("next"); see("wrong"); tap("sample"); tap("next")
         see("pin"); tap("later"); see("scheme-FUNERAL_EXPENSES")
         tap("tab-card"); see("card"); shot("26 card and camps")
@@ -178,8 +196,8 @@ final class ScreensTests: XCTestCase {
     /// Our staff asked, and the worker sees it first of all. In Tamil, whose words are the longest.
     func testStaffAskedToDelete() {
         tap("language-ta")
-        tap("phone").typeText("6000000002")
-        tap("send"); see("code"); tap("code").typeText("123456")
+        enter("6000000002", into: "phone")
+        tap("send"); see("code"); enter("123456", into: "code")
         tap("next"); see("pin"); tap("later")
         see("erasure-asked"); shot("34 staff asked ta")
         tap("erasure-asked"); see("keep"); shot("35 staff asked, more ta")
