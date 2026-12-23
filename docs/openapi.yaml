@@ -61,6 +61,9 @@ tags:
 - name: Me
   description: "The caller's own profile and summaries: what the app should show after\
     \ login."
+- name: Records
+  description: "The NGO's records: which camps a worker came to and what became of\
+    \ the labour card. The same for the web and both apps."
 - name: Sync
   description: "Offline sync for field techs: change feed and batch push of the offline\
     \ write queue."
@@ -534,6 +537,38 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/WorkerWriteResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/sign-in-code:
+    post:
+      tags:
+      - Records
+      summary: "Give a worker without a usable mobile a one-time sign-in code (staff,\
+        \ audit logged)"
+      description: "Hand it to the worker in person after checking who they are. Works\
+        \ once, for 24 hours; a new code cancels the one before. The worker signs\
+        \ in with POST /v1/auth/worker/code/login and then sets a PIN."
+      operationId: signInCode
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/SignInCodeResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1467,7 +1502,8 @@ paths:
       - "Auth: worker"
       summary: Reset the PIN with an OTP
       description: Request an OTP with purpose=pin_reset first. Clears any lock and
-        revokes existing sessions.
+        revokes existing sessions. A shared number answers 409 `worker_choice_needed`
+        like /otp/verify.
       operationId: resetPin
       requestBody:
         content:
@@ -1485,9 +1521,10 @@ paths:
       tags:
       - "Auth: worker"
       summary: PIN login (fallback when SMS is unavailable)
-      description: "5 consecutive failures lock the PIN with doubling backoff (1,\
-        \ 2, 4 ... 60 min). Bad PIN, locked, no PIN set and unknown phone are all\
-        \ 401 `invalid_credentials`."
+      description: "With `phone`, or with `registration_no` for a worker who shares\
+        \ a mobile or has none (a shared number is answered like an unknown one).\
+        \ 5 consecutive failures lock the PIN with doubling backoff (1, 2, 4 ... 60\
+        \ min). Bad PIN, locked, no PIN set and unknown phone are all 401 `invalid_credentials`."
       operationId: pinLogin
       requestBody:
         content:
@@ -1510,7 +1547,9 @@ paths:
       - "Auth: worker"
       summary: Verify the OTP and receive tokens
       description: "Wrong, expired, exhausted or unknown-phone attempts are all 401\
-        \ `invalid_otp`."
+        \ `invalid_otp`. When several workers share the number, a right code answers\
+        \ 409 `worker_choice_needed` with `choice_ticket` and `expires_in`: ask for\
+        \ the last digits of the worker's card and call /otp/choose."
       operationId: verifyOtp
       requestBody:
         content:
@@ -1550,6 +1589,57 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/OtpAccepted"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/auth/worker/otp/choose:
+    post:
+      tags:
+      - "Auth: worker"
+      summary: Say which worker on a shared number is signing in
+      description: "`last_digits`: the last four or more digits of the worker's registration\
+        \ or receipt number. 401 `wrong_digits` (five tries for each ticket), 401\
+        \ `invalid_choice_ticket` when it ran out, 409 `more_digits_needed` when two\
+        \ numbers end alike. The answer never says who else uses the number. After\
+        \ a `pin_reset` code this signs the worker in too: set the new PIN with /pin/set."
+      operationId: choose
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkerChoiceBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AuthTokens"
+        default:
+          $ref: "#/components/responses/Error"
+  /v1/auth/worker/code/login:
+    post:
+      tags:
+      - "Auth: worker"
+      summary: Sign in with a one-time code from Ankita's staff
+      description: "For a worker without a usable mobile. The code (POST /v1/workers/{id}/sign-in-code)\
+        \ works once, for 24 hours; 401 `invalid_code` otherwise. Offer to set a PIN\
+        \ straight away: from then on the worker signs in with registration number\
+        \ and PIN."
+      operationId: codeLogin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkerCodeLoginBody"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AuthTokens"
         default:
           $ref: "#/components/responses/Error"
   /v1/auth/tech/login:
@@ -3362,6 +3452,44 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/workers/{id}/record:
+    get:
+      tags:
+      - Records
+      summary: "One worker's record, for staff (audit logged)"
+      description: "Staff see workers of their own districts only (404 otherwise).\
+        \ Office staff get initials and last digits unless they give a `reason` (3-200\
+        \ characters); a field tech, who has the worker in front of them, sees it\
+        \ in full. Every look is logged."
+      operationId: one
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: reason
+        in: query
+        description: Why the full details are needed (office staff)
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WorkerRecord"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/voice/tts/{id}:
     get:
       tags:
@@ -3575,6 +3703,101 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/records:
+    get:
+      tags:
+      - Records
+      summary: "List records, for staff (initials only, audit logged)"
+      description: "Only the caller's districts. Exact lookups: `phone`, `registration_no`,\
+        \ `name` (a field tech must use one: 422 `search.required`). Filters: `district`,\
+        \ `card_status`, `card_received`, `needs_check=true`. Follow `next_after`\
+        \ (send it as `after`) while `has_more`."
+      operationId: list_8
+      parameters:
+      - name: district
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: card_status
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: card_received
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: needs_check
+        in: query
+        required: false
+        schema:
+          type: boolean
+      - name: phone
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: registration_no
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: name
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: after
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 50
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/RecordPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/records/summary:
+    get:
+      tags:
+      - Records
+      summary: "Counts for the caller's districts (office staff, no personal data)"
+      operationId: summary
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/RecordSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/me/tech-summary:
     get:
       tags:
@@ -3757,6 +3980,29 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/RegionView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/me/record:
+    get:
+      tags:
+      - Records
+      summary: The signed-in worker's own record
+      description: Workers only (403 for staff). The server picks the record from
+        the sign-in; there is nothing to pass.
+      operationId: mine_2
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WorkerRecord"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -3976,7 +4222,7 @@ paths:
         \ only shifts whose region is in their token. `from`/`to` filter on server\
         \ check-in time (from inclusive, to exclusive). `flagged=true` = at least\
         \ one integrity flag. Every call is audit logged."
-      operationId: list_8
+      operationId: list_9
       parameters:
       - name: tech_id
         in: query
@@ -4245,7 +4491,7 @@ paths:
         \ a stale `version`. Filters `status` (open | resolved), `entity`. The list\
         \ holds field NAMES of the rejected patch, never values. `limit` 1-200, `offset`,\
         \ `has_more`."
-      operationId: list_9
+      operationId: list_10
       parameters:
       - name: status
         in: query
@@ -5057,6 +5303,19 @@ components:
       required:
       - warnings
       - worker
+    SignInCodeResponse:
+      type: object
+      properties:
+        code:
+          type: string
+          description: Shown once; works once
+          example: K7M2Q-9XH4P
+        expires_at:
+          type: string
+          format: date-time
+      required:
+      - code
+      - expires_at
     NomineeResponse:
       type: object
       properties:
@@ -6286,15 +6545,25 @@ components:
       type: object
       properties:
         phone:
-          type: string
+          type:
+          - string
+          - "null"
+          description: The worker's own mobile. Leave out when `registration_no` is
+            given.
           maxLength: 20
+          minLength: 0
+        registration_no:
+          type: string
+          description: "Instead of `phone`: for a worker who shares a mobile or has\
+            \ none"
+          example: ALOABC/2025/01234
+          maxLength: 40
           minLength: 0
         pin:
           type: string
           maxLength: 4
           minLength: 4
       required:
-      - phone
       - pin
     AuthTokens:
       type: object
@@ -6363,6 +6632,34 @@ components:
       required:
       - expires_in_seconds
       - status
+    WorkerChoiceBody:
+      type: object
+      properties:
+        choice_ticket:
+          type: string
+          description: '`choice_ticket` from the 409 `worker_choice_needed`'
+          maxLength: 100
+          minLength: 0
+        last_digits:
+          type: string
+          description: The last four or more digits of the worker's registration or
+            receipt number
+          example: "1234"
+          maxLength: 40
+          minLength: 4
+      required:
+      - choice_ticket
+      - last_digits
+    WorkerCodeLoginBody:
+      type: object
+      properties:
+        code:
+          type: string
+          example: K7M2Q-9XH4P
+          maxLength: 32
+          minLength: 0
+      required:
+      - code
     TechLoginBody:
       type: object
       properties:
@@ -7678,6 +7975,113 @@ components:
       - scheme_name
       - state
       - steps
+    CampView:
+      type: object
+      properties:
+        date:
+          type:
+          - string
+          - "null"
+          format: date
+          description: Missing when the date was not written down
+        district:
+          type: string
+        mandal:
+          type:
+          - string
+          - "null"
+        site:
+          type:
+          - string
+          - "null"
+        field_worker:
+          type: string
+          description: "Staff only: who ran the camp"
+      required:
+      - district
+    WorkerRecord:
+      type: object
+      description: "One worker's record: which camps they came to and what became\
+        \ of the labour card."
+      properties:
+        worker_id:
+          type: string
+          format: uuid
+        masked:
+          type: boolean
+          description: True when name and numbers are shortened (office staff without
+            a reason)
+        name:
+          type: string
+        phone:
+          type:
+          - string
+          - "null"
+        district:
+          type:
+          - string
+          - "null"
+        village:
+          type:
+          - string
+          - "null"
+        registration_no:
+          type: string
+        receipt_no:
+          type: string
+        card_status:
+          type: string
+          enum:
+          - not_applied
+          - waiting
+          - renewal
+          - approved
+          - not_approved
+          - rejected
+        card_received:
+          type: string
+          description: "`unknown`: nobody wrote it down. Never show that as no."
+          enum:
+          - "yes"
+          - "no"
+          - unknown
+        is_renewal:
+          type: boolean
+        valid_until:
+          type: string
+          format: date
+        renewal_due_on:
+          type: string
+          format: date
+        has_eshram:
+          type: boolean
+        has_pmsby:
+          type: boolean
+        health_screened:
+          type: boolean
+        camps:
+          type: array
+          description: Latest first
+          items:
+            $ref: "#/components/schemas/CampView"
+        needs_check:
+          type: array
+          description: "Staff only: `registration_clash` (the number is on two people),\
+            \ `registration_odd`, `maybe_twice`"
+          items:
+            type: string
+        updated_at:
+          type: string
+          format: date-time
+      required:
+      - camps
+      - card_received
+      - card_status
+      - is_renewal
+      - masked
+      - name
+      - updated_at
+      - worker_id
     PhraseEntry:
       type: object
       properties:
@@ -7798,6 +8202,100 @@ components:
       - initial
       - next_cursor
       - server_time
+    RecordPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecordRow"
+        limit:
+          type: integer
+          format: int32
+        has_more:
+          type: boolean
+        next_after:
+          type: string
+          format: uuid
+          description: Send as `after` for the next page
+      required:
+      - has_more
+      - items
+      - limit
+    RecordRow:
+      type: object
+      properties:
+        worker_id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+          description: Initials only
+        district:
+          type:
+          - string
+          - "null"
+        card_status:
+          type: string
+        card_received:
+          type: string
+        last_camp:
+          type: string
+          format: date
+        needs_check:
+          type: array
+          items:
+            type: string
+      required:
+      - card_received
+      - card_status
+      - display_name
+      - needs_check
+      - worker_id
+    DistrictCount:
+      type: object
+      properties:
+        district:
+          type:
+          - string
+          - "null"
+        workers:
+          type: integer
+          format: int32
+        approved:
+          type: integer
+          format: int32
+        card_received:
+          type: integer
+          format: int32
+        waiting:
+          type: integer
+          format: int32
+        needs_check:
+          type: integer
+          format: int32
+        without_phone:
+          type: integer
+          format: int32
+      required:
+      - approved
+      - card_received
+      - needs_check
+      - waiting
+      - without_phone
+      - workers
+    RecordSummary:
+      type: object
+      properties:
+        total:
+          $ref: "#/components/schemas/DistrictCount"
+        districts:
+          type: array
+          items:
+            $ref: "#/components/schemas/DistrictCount"
+      required:
+      - districts
+      - total
     TechSummary:
       type: object
       description: "A field tech's own week (Monday to today, India time): counts\
