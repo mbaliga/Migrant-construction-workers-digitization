@@ -14,9 +14,9 @@ On AWS Lightsail (the account holder does steps 1 to 5):
 1. **Create instance**, region **Mumbai**, **Linux/Unix**, **OS Only**, **Ubuntu 24.04**.
 2. **Add launch script** and paste:
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/mbaliga/Migrant-construction-workers-digitization/claude/ankita-beta-deploy/deploy/bootstrap.sh | ANKITA_REF=claude/ankita-beta-deploy bash
+   curl -fsSL https://raw.githubusercontent.com/mbaliga/Migrant-construction-workers-digitization/HEAD/deploy/bootstrap.sh | bash
    ```
-   Once this branch is merged, use `HEAD` in place of the branch name in the address and drop `ANKITA_REF=...`.
+   `ankita update` always follows the repository's default branch.
 3. Pick the 4 GB plan and create it.
 4. **Networking** tab: attach a static IP, then add a firewall rule: Custom, TCP, port 443. Port 80 must be open too.
 5. **Connect using SSH** in the browser. `sudo tail -f /var/log/cloud-init-output.log` shows the setup finishing with "ankita beta server ready".
