@@ -62,3 +62,16 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: app-pictures, path: shots/*, retention-days: 14 }
+      - name: Pictures in the log (temporary)
+        if: always()
+        run: |
+          python3 -m pip install -q pillow 2>/dev/null || python3 -m pip install -q --break-system-packages pillow
+          python3 - <<'P'
+          import base64, glob, io
+          from PIL import Image
+          for f in sorted(glob.glob('shots/*.png')):
+              try: im = Image.open(f).convert('RGB')
+              except OSError: continue   # Android does not let its own unlock screen be pictured
+              im.thumbnail((400, 900)); b = io.BytesIO(); im.save(b, 'JPEG', quality=60)
+              print('PIC', f, base64.b64encode(b.getvalue()).decode())
+          P
