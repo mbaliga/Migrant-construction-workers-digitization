@@ -90,7 +90,7 @@ fun ClaimsScreen(onClaim: (String) -> Unit, onStart: () -> Unit) {
                 }
             }
         }
-        BigButton(stringResource(R.string.w_start_claim), onStart, icon = Icons.Filled.Add, accent = true)
+        BigButton(stringResource(R.string.w_start_claim), onStart, icon = Icons.Filled.Add)
     }
 }
 

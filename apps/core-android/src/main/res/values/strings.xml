@@ -30,4 +30,5 @@
     <string name="core_err_rate_limited">Too many tries. Please wait a little.</string>
     <string name="core_err_not_configured">This sign-in is not set up yet.</string>
     <string name="core_err_generic">Something went wrong. Please try again.</string>
+    <string name="core_name">Ankita</string>
 </resources>

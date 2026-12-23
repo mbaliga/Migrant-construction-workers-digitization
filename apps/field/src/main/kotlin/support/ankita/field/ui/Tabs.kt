@@ -2,7 +2,10 @@ package support.ankita.field.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -17,7 +20,7 @@ data class Tab(val key: String, val label: String, val icon: ImageVector)
 @Composable
 fun TabbedRooms(tabs: List<Tab>, selected: String, onSelect: (String) -> Unit, content: @Composable (String) -> Unit) {
     Column {
-        Box(Modifier.fillMaxWidth().weight(1f)) { content(selected) }
+        Box(Modifier.fillMaxWidth().weight(1f).consumeWindowInsets(WindowInsets.navigationBars)) { content(selected) }
         NavigationBar {
             tabs.forEach { t ->
                 NavigationBarItem(

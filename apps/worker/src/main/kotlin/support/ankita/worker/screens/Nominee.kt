@@ -2,8 +2,8 @@ package support.ankita.worker.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -37,9 +37,9 @@ import support.ankita.api.model.NomineesResponse
 import support.ankita.api.validation.FormRules
 import support.ankita.api.validation.NomineeDraft
 import support.ankita.core.ui.BigButton
-import support.ankita.core.ui.CapsuleField
 import support.ankita.core.ui.ErrorPanel
 import support.ankita.core.ui.ErrorText
+import support.ankita.core.ui.InputField
 import support.ankita.core.ui.Load
 import support.ankita.core.ui.Loading
 import support.ankita.core.ui.QuietButton
@@ -131,7 +131,7 @@ fun NomineeScreen(onBack: () -> Unit) {
                 rows.forEachIndexed { i, row ->
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CapsuleField(row.name, { row.name = it }, stringResource(R.string.w_name))
+                            InputField(row.name, { row.name = it }, stringResource(R.string.w_name))
                             Text(stringResource(R.string.w_relation), style = MaterialTheme.typography.bodyMedium)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Relation.entries.forEach { rel ->
@@ -142,9 +142,9 @@ fun NomineeScreen(onBack: () -> Unit) {
                                     )
                                 }
                             }
-                            CapsuleField(row.share, { row.share = it.take(6) }, stringResource(R.string.w_share), keyboard = KeyboardType.Decimal)
-                            CapsuleField(row.age, { row.age = it.filter(Char::isDigit).take(3) }, stringResource(R.string.w_age), keyboard = KeyboardType.Number)
-                            CapsuleField(row.guardian, { row.guardian = it }, stringResource(R.string.w_guardian))
+                            InputField(row.share, { row.share = it.take(6) }, stringResource(R.string.w_share), keyboard = KeyboardType.Decimal)
+                            InputField(row.age, { row.age = it.filter(Char::isDigit).take(3) }, stringResource(R.string.w_age), keyboard = KeyboardType.Number)
+                            InputField(row.guardian, { row.guardian = it }, stringResource(R.string.w_guardian))
                             if (rows.size > 1) QuietButton(stringResource(R.string.w_remove), { rows.removeAt(i) }, icon = Icons.Filled.Delete)
                         }
                     }
@@ -157,7 +157,7 @@ fun NomineeScreen(onBack: () -> Unit) {
                 QuietButton(stringResource(R.string.w_add_person), { rows += NomineeRow("", null, "", "", "") }, icon = Icons.Filled.Add)
                 errors.forEach { Text("⚠ $it", color = MaterialTheme.colorScheme.error) }
                 warnings.forEach { Text("◐ $it", style = MaterialTheme.typography.bodyMedium) }
-                BigButton(stringResource(R.string.w_save), icon = Icons.Filled.Check, accent = true, enabled = !busy, onClick = {
+                BigButton(stringResource(R.string.w_save), icon = Icons.Filled.Check, enabled = !busy, onClick = {
                     val drafts = rows.map { it.draft() }
                     val result = FormRules.nominees(drafts, s.value.dependants.map { it.relation })
                     errors = result.errors.map { codeText[it.code] ?: generic }.distinct()

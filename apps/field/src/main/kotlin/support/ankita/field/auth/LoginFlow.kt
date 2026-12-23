@@ -26,8 +26,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.coroutines.launch
 import support.ankita.core.Settings
 import support.ankita.core.ui.BigButton
-import support.ankita.core.ui.CapsuleField
 import support.ankita.core.ui.ErrorText
+import support.ankita.core.ui.InputField
 import support.ankita.core.ui.QuietButton
 import support.ankita.field.BuildConfig
 import support.ankita.field.FieldApp
@@ -67,11 +67,11 @@ private fun Welcome(app: FieldApp, onJoin: () -> Unit, onStaff: () -> Unit, onSi
     val identity = remember { app.identity?.takeIf { app.signer.exists() } }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    FScreen(stringResource(R.string.f_welcome)) {
+    FScreen(stringResource(R.string.f_welcome), picture = support.ankita.core.R.drawable.pic_field) {
         Text(stringResource(R.string.f_welcome_sub), style = MaterialTheme.typography.bodyLarge)
         if (identity != null) {
             Text(stringResource(R.string.f_signed_in_as, identity.employeeCode), style = MaterialTheme.typography.titleMedium)
-            BigButton(stringResource(R.string.f_tech_sign_in), icon = Icons.Filled.Lock, accent = true, enabled = !busy, onClick = {
+            BigButton(stringResource(R.string.f_tech_sign_in), icon = Icons.Filled.Lock, enabled = !busy, onClick = {
                 busy = true
                 error = null
                 scope.launch {
@@ -114,11 +114,11 @@ private fun JoinScreen(prefill: String?, onBack: () -> Unit, onJoined: () -> Uni
     var note by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val strongBoxNote = stringResource(R.string.f_join_strongbox)
-    FScreen(stringResource(R.string.f_join_title), onBack = onBack) {
+    FScreen(stringResource(R.string.f_join_title), onBack = onBack, picture = support.ankita.core.R.drawable.pic_code) {
         Text(stringResource(R.string.f_join_hint), style = MaterialTheme.typography.bodyLarge)
-        CapsuleField(employee, { employee = it.trim().take(32) }, stringResource(R.string.f_employee_code))
-        CapsuleField(code, { code = it.trim().take(32) }, stringResource(R.string.f_invite_code), keyboard = KeyboardType.Ascii)
-        BigButton(stringResource(R.string.f_join_go), icon = Icons.Filled.Lock, accent = true, enabled = !busy && employee.isNotBlank() && code.isNotBlank(), onClick = {
+        InputField(employee, { employee = it.trim().take(32) }, stringResource(R.string.f_employee_code))
+        InputField(code, { code = it.trim().take(32) }, stringResource(R.string.f_invite_code), keyboard = KeyboardType.Ascii)
+        BigButton(stringResource(R.string.f_join_go), icon = Icons.Filled.Lock, enabled = !busy && employee.isNotBlank() && code.isNotBlank(), onClick = {
             busy = true
             error = null
             scope.launch {
@@ -178,9 +178,9 @@ private fun StaffSignIn(onBack: () -> Unit, onSignedIn: () -> Unit) {
             }
         }
     }
-    FScreen(stringResource(R.string.f_staff_title), onBack = onBack) {
+    FScreen(stringResource(R.string.f_staff_title), onBack = onBack, picture = support.ankita.core.R.drawable.pic_desk) {
         if (oidc.configured) {
-            BigButton(stringResource(R.string.f_oidc_go), icon = Icons.Filled.AccountCircle, accent = true, enabled = !busy, onClick = {
+            BigButton(stringResource(R.string.f_oidc_go), icon = Icons.Filled.AccountCircle, enabled = !busy, onClick = {
                 busy = true
                 error = null
                 scope.launch {
@@ -201,8 +201,8 @@ private fun StaffSignIn(onBack: () -> Unit, onSignedIn: () -> Unit) {
         if (BuildConfig.DEBUG || BuildConfig.BETA) {
             HorizontalDivider()
             Text(stringResource(if (BuildConfig.BETA) R.string.f_beta_title else R.string.f_dev_title), style = MaterialTheme.typography.titleMedium)
-            CapsuleField(user, { user = it }, stringResource(R.string.f_username))
-            CapsuleField(password, { password = it }, stringResource(R.string.f_password), secret = true)
+            InputField(user, { user = it }, stringResource(R.string.f_username))
+            InputField(password, { password = it }, stringResource(R.string.f_password), secret = true)
             QuietButton(stringResource(R.string.f_staff_sign_in), icon = Icons.Filled.Settings, enabled = !busy && user.isNotBlank(), onClick = {
                 busy = true
                 error = null

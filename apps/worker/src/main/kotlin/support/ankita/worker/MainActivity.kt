@@ -4,11 +4,11 @@ import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import support.ankita.core.Settings
 import support.ankita.core.ui.AnkitaTheme
 import support.ankita.core.ui.BetaFrame
 import support.ankita.core.ui.LocaleWrap
+import support.ankita.core.ui.appBars
 
 class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
@@ -17,7 +17,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        appBars(BuildConfig.BETA)
         val app = application as WorkerApp
         setContent {
             AnkitaTheme {

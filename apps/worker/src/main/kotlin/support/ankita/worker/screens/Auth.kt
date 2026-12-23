@@ -23,9 +23,10 @@ import kotlinx.coroutines.launch
 import support.ankita.api.validation.FormRules
 import support.ankita.core.Settings
 import support.ankita.core.ui.BigButton
-import support.ankita.core.ui.CapsuleField
 import support.ankita.core.ui.ErrorText
+import support.ankita.core.ui.InputField
 import support.ankita.core.ui.QuietButton
+import support.ankita.core.ui.Tokens
 import support.ankita.worker.LoginFlow
 import support.ankita.worker.R
 import support.ankita.worker.finishLogin
@@ -37,7 +38,7 @@ private val LANG_NAMES = mapOf("en" to "English", "te" to "తెలుగు", 
 /** W1: first-run language pick; each button is labelled in its own script so no reading of English is needed. */
 @Composable
 fun LanguageScreen(onPicked: (String) -> Unit) {
-    WScreen(stringResource(R.string.w_lang_title), stringResource(R.string.w_lang_listen), onBack = null) {
+    WScreen(stringResource(R.string.w_lang_title), stringResource(R.string.w_lang_listen), onBack = null, picture = support.ankita.core.R.drawable.pic_worker, ground = Tokens.Marigold) {
         Settings.LANGUAGES.forEach { lang ->
             BigButton(LANG_NAMES.getValue(lang), onClick = { onPicked(lang) })
         }
@@ -54,9 +55,9 @@ fun PhoneScreen(onCodeSent: () -> Unit, onUsePin: () -> Unit, onLanguage: () -> 
     var busy by remember { mutableStateOf(false) }
     val invalid = stringResource(R.string.w_phone_invalid)
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    WScreen(stringResource(R.string.w_phone_title), stringResource(R.string.w_phone_hint), onBack = null) {
+    WScreen(stringResource(R.string.w_phone_title), stringResource(R.string.w_phone_hint), onBack = null, picture = support.ankita.core.R.drawable.pic_sms) {
         Text(stringResource(R.string.w_phone_hint), style = MaterialTheme.typography.bodyLarge)
-        CapsuleField(phone, { phone = it.take(16); error = null }, stringResource(R.string.w_phone_label), keyboard = KeyboardType.Phone, error = error)
+        InputField(phone, { phone = it.take(16); error = null }, stringResource(R.string.w_phone_label), keyboard = KeyboardType.Phone, error = error)
         BigButton(stringResource(R.string.w_send_code), icon = Icons.Filled.Phone, enabled = !busy, onClick = {
             val e164 = FormRules.phoneE164(phone)
             if (e164 == null) {
@@ -92,9 +93,9 @@ fun OtpScreen(onBack: () -> Unit, onSignedIn: (firstLogin: Boolean) -> Unit) {
     var busy by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val wrongApp = stringResource(R.string.w_wrong_app)
-    WScreen(stringResource(R.string.w_otp_title), stringResource(R.string.w_otp_hint), onBack = onBack) {
+    WScreen(stringResource(R.string.w_otp_title), stringResource(R.string.w_otp_hint), onBack = onBack, picture = support.ankita.core.R.drawable.pic_code) {
         Text(stringResource(R.string.w_otp_hint), style = MaterialTheme.typography.bodyLarge)
-        CapsuleField(code, { code = it.filter(Char::isDigit).take(6); error = null }, stringResource(R.string.w_otp_label), keyboard = KeyboardType.NumberPassword, error = error)
+        InputField(code, { code = it.filter(Char::isDigit).take(6); error = null }, stringResource(R.string.w_otp_label), keyboard = KeyboardType.NumberPassword, error = error)
         BigButton(stringResource(R.string.w_verify), icon = Icons.Filled.Check, enabled = !busy && code.length == 6, onClick = {
             val phone = LoginFlow.phoneE164 ?: return@BigButton onBack()
             busy = true
@@ -129,10 +130,10 @@ fun SetPinScreen(onDone: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val mismatch = stringResource(R.string.w_pin_mismatch)
     val simple = stringResource(R.string.w_pin_simple)
-    WScreen(stringResource(R.string.w_setpin_title), stringResource(R.string.w_setpin_hint), onBack = null) {
+    WScreen(stringResource(R.string.w_setpin_title), stringResource(R.string.w_setpin_hint), onBack = null, picture = support.ankita.core.R.drawable.pic_secret) {
         Text(stringResource(R.string.w_setpin_hint), style = MaterialTheme.typography.bodyLarge)
-        CapsuleField(pin, { pin = it.filter(Char::isDigit).take(4); error = null }, stringResource(R.string.w_pin_label), keyboard = KeyboardType.NumberPassword, secret = true)
-        CapsuleField(again, { again = it.filter(Char::isDigit).take(4); error = null }, stringResource(R.string.w_pin_again), keyboard = KeyboardType.NumberPassword, secret = true, error = error)
+        InputField(pin, { pin = it.filter(Char::isDigit).take(4); error = null }, stringResource(R.string.w_pin_label), keyboard = KeyboardType.NumberPassword, secret = true)
+        InputField(again, { again = it.filter(Char::isDigit).take(4); error = null }, stringResource(R.string.w_pin_again), keyboard = KeyboardType.NumberPassword, secret = true, error = error)
         BigButton(stringResource(R.string.w_save), icon = Icons.Filled.Lock, enabled = !busy, onClick = {
             when {
                 pin != again -> error = mismatch
@@ -168,9 +169,9 @@ fun PinLoginScreen(onBack: () -> Unit, onSignedIn: () -> Unit, onForgot: () -> U
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val invalid = stringResource(R.string.w_phone_invalid)
     val wrongApp = stringResource(R.string.w_wrong_app)
-    WScreen(stringResource(R.string.w_pinlogin_title), stringResource(R.string.w_pinlogin_title), onBack = onBack) {
-        CapsuleField(phone, { phone = it.take(16); error = null }, stringResource(R.string.w_phone_label), keyboard = KeyboardType.Phone)
-        CapsuleField(pin, { pin = it.filter(Char::isDigit).take(4); error = null }, stringResource(R.string.w_pin_label), keyboard = KeyboardType.NumberPassword, secret = true, error = error)
+    WScreen(stringResource(R.string.w_pinlogin_title), stringResource(R.string.w_pinlogin_title), onBack = onBack, picture = support.ankita.core.R.drawable.pic_secret) {
+        InputField(phone, { phone = it.take(16); error = null }, stringResource(R.string.w_phone_label), keyboard = KeyboardType.Phone)
+        InputField(pin, { pin = it.filter(Char::isDigit).take(4); error = null }, stringResource(R.string.w_pin_label), keyboard = KeyboardType.NumberPassword, secret = true, error = error)
         BigButton(stringResource(R.string.w_sign_in), icon = Icons.Filled.Lock, enabled = !busy && pin.length == 4, onClick = {
             val e164 = FormRules.phoneE164(phone) ?: run { error = invalid; return@BigButton }
             busy = true
@@ -204,14 +205,14 @@ fun ForgotPinScreen(onBack: () -> Unit, onDone: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val invalid = stringResource(R.string.w_phone_invalid)
     val simple = stringResource(R.string.w_pin_simple)
-    WScreen(stringResource(R.string.w_forgot_title), stringResource(R.string.w_forgot_hint), onBack = onBack) {
+    WScreen(stringResource(R.string.w_forgot_title), stringResource(R.string.w_forgot_hint), onBack = onBack, picture = support.ankita.core.R.drawable.pic_secret) {
         if (done) {
             Text(stringResource(R.string.w_pin_reset_done), style = MaterialTheme.typography.titleLarge)
             BigButton(stringResource(R.string.w_sign_in), onClick = onDone)
             return@WScreen
         }
         Text(stringResource(R.string.w_forgot_hint), style = MaterialTheme.typography.bodyLarge)
-        CapsuleField(phone, { phone = it.take(16); error = null }, stringResource(R.string.w_phone_label), keyboard = KeyboardType.Phone, enabled = !codeSent)
+        InputField(phone, { phone = it.take(16); error = null }, stringResource(R.string.w_phone_label), keyboard = KeyboardType.Phone, enabled = !codeSent)
         if (!codeSent) {
             BigButton(stringResource(R.string.w_send_code), icon = Icons.Filled.Phone, enabled = !busy, onClick = {
                 val e164 = FormRules.phoneE164(phone) ?: run { error = invalid; return@BigButton }
@@ -228,8 +229,8 @@ fun ForgotPinScreen(onBack: () -> Unit, onDone: () -> Unit) {
                 }
             })
         } else {
-            CapsuleField(code, { code = it.filter(Char::isDigit).take(6) }, stringResource(R.string.w_otp_label), keyboard = KeyboardType.NumberPassword)
-            CapsuleField(pin, { pin = it.filter(Char::isDigit).take(4) }, stringResource(R.string.w_new_pin), keyboard = KeyboardType.NumberPassword, secret = true)
+            InputField(code, { code = it.filter(Char::isDigit).take(6) }, stringResource(R.string.w_otp_label), keyboard = KeyboardType.NumberPassword)
+            InputField(pin, { pin = it.filter(Char::isDigit).take(4) }, stringResource(R.string.w_new_pin), keyboard = KeyboardType.NumberPassword, secret = true)
             BigButton(stringResource(R.string.w_save), icon = Icons.Filled.Lock, enabled = !busy && code.length == 6 && pin.length == 4, onClick = {
                 if (FormRules.pin(pin) != null) {
                     error = simple

@@ -24,8 +24,8 @@ import support.ankita.api.schemes.ChipKind
 import support.ankita.api.schemes.SchemeChips
 import support.ankita.core.sync.SyncWorker
 import support.ankita.core.ui.BigButton
-import support.ankita.core.ui.CapsuleField
 import support.ankita.core.ui.ErrorText
+import support.ankita.core.ui.InputField
 import support.ankita.core.ui.Load
 import support.ankita.core.ui.ProvenanceTag
 import support.ankita.core.ui.StateChip
@@ -61,7 +61,7 @@ fun WorkersScreen(onOpen: (String) -> Unit) {
         (remote.state as? Load.Ready)?.value ?: emptyList()
     }
     FScreen(stringResource(R.string.f_workers_title)) {
-        CapsuleField(query, { query = it.take(60) }, stringResource(R.string.f_search))
+        InputField(query, { query = it.take(60) }, stringResource(R.string.f_search))
         if (lines.isEmpty()) Text(stringResource(R.string.f_workers_none))
         (remote.state as? Load.Failed)?.let { Text("⚠ " + stringResource(ErrorText.of(it.error)), color = MaterialTheme.colorScheme.error) }
         lines.forEach { w ->
@@ -92,8 +92,8 @@ fun WorkerDetailScreen(id: String, onBack: () -> Unit) {
         Text(name, style = MaterialTheme.typography.headlineSmall)
         ProvenanceTag(onPhone = row != null)
         if (row != null && !readOnly) {
-            CapsuleField(trade, { trade = it.take(60); saved = false }, stringResource(R.string.f_trade))
-            CapsuleField(district, { district = it.take(60); saved = false }, stringResource(R.string.f_district))
+            InputField(trade, { trade = it.take(60); saved = false }, stringResource(R.string.f_trade))
+            InputField(district, { district = it.take(60); saved = false }, stringResource(R.string.f_district))
             if (saved) {
                 StateChip(StateGlyph.HALF, stringResource(R.string.f_queued))
             } else {

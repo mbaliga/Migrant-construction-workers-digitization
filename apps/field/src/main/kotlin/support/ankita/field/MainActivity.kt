@@ -4,13 +4,13 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableStateOf
 import androidx.fragment.app.FragmentActivity
 import support.ankita.core.Settings
 import support.ankita.core.ui.AnkitaTheme
 import support.ankita.core.ui.BetaFrame
 import support.ankita.core.ui.LocaleWrap
+import support.ankita.core.ui.appBars
 
 /** FragmentActivity (not plain ComponentActivity) because BiometricPrompt needs one. */
 class MainActivity : FragmentActivity() {
@@ -23,7 +23,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        appBars(BuildConfig.BETA)
         readInvite(intent)
         val app = application as FieldApp
         setContent {

@@ -31,4 +31,5 @@
     <string name="core_err_rate_limited">చాలా ప్రయత్నాలు. కొంచెం ఆగండి.</string>
     <string name="core_err_not_configured">ఈ సైన్-ఇన్ ఇంకా సెట్ కాలేదు.</string>
     <string name="core_err_generic">ఏదో తప్పు జరిగింది. మళ్ళీ ప్రయత్నించండి.</string>
+    <string name="core_name">అంకిత</string>
 </resources>

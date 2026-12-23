@@ -1,5 +1,7 @@
 package support.ankita.worker
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
@@ -108,6 +110,7 @@ fun WorkerRoot(app: WorkerApp, onLanguageChanged: () -> Unit) {
     val route = backStack?.destination?.route
     CompositionLocalProvider(LocalWorkerApp provides app) {
         Scaffold(
+            contentWindowInsets = WindowInsets(0),
             bottomBar = {
                 if (route in TABS.map { it.route }) {
                     NavigationBar {
@@ -129,7 +132,7 @@ fun WorkerRoot(app: WorkerApp, onLanguageChanged: () -> Unit) {
                 }
             },
         ) { padding ->
-            NavHost(nav, startDestination = start, modifier = Modifier.padding(padding)) {
+            NavHost(nav, startDestination = start, modifier = Modifier.padding(padding).consumeWindowInsets(padding)) {
                 composable(Routes.LANG) {
                     LanguageScreen { lang ->
                         val changed = app.core.settings.language != lang
