@@ -1,1 +1,1 @@
-{ "name": "ankita-pictures", "private": true, "type": "module", "scripts": { "build": "node people.mjs ../src/people.json" }, "dependencies": { "clipper-lib": "^6.4.2", "svgo": "^4.0.0" } }
+{"name":"ankita-pictures","private":true,"type":"module","scripts":{"build":"node pictures.mjs ../src/pictures.json"},"dependencies":{"clipper-lib":"^6.4.2","svgpath":"^2.6.0"}}

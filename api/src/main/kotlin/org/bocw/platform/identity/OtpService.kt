@@ -47,7 +47,7 @@ class OtpService(
             val perIp = jdbc.queryForObject("SELECT count(*) FROM otp_challenge WHERE ip = ?::inet AND created_at > ?", Int::class.java, ip, since)!!
             if (perIp >= cfg.otpPerIpPerHour) throw TooManyRequestsException("Too many OTP requests", "otp_rate_limited", 3600)
         }
-        val code = "%06d".format(random.nextInt(1_000_000))
+        val code = cfg.testerOtp.ifEmpty { "%06d".format(random.nextInt(1_000_000)) }   // testerOtp: beta server only, enforced by ProdSecretsGuard
         val id = UUID.fromString(Uuid7.generate())
         val now = clock.instant()
         jdbc.update(
@@ -55,16 +55,17 @@ class OtpService(
                VALUES (?, ?, ?, ?, ?, ?, ?::inet, ?)""",
             id, bidx, purpose.wire, codeHash(id, code), ts(now.plus(Duration.ofSeconds(cfg.otpTtlSeconds))), cfg.otpMaxAttempts, ip, ts(now),
         )
-        if (subjects.workerIdByPhone(phone) != null) {
+        if (subjects.workersByPhone(phone).isNotEmpty()) {
             sender.send(phone, "Your BOCW verification code is $code. It is valid for ${cfg.otpTtlSeconds / 60} minutes. Do not share it.")
         }
     }
 
     /**
-     * Verifies [code] against the newest open challenge for the phone and consumes it. Returns the worker id.
+     * Verifies [code] against the newest open challenge for the phone and consumes it. Returns the workers on that phone: usually one,
+     * several when a family or a gang shares the number (the caller then asks which one, see [WorkerRecordSignIn]).
      * Every failure (no challenge, expired, wrong code, unknown phone, attempts exhausted) is the same 401 `invalid_otp`.
      */
-    fun verify(rawPhone: String, code: String, purpose: OtpPurpose): UUID {
+    fun verify(rawPhone: String, code: String, purpose: OtpPurpose): List<UUID> {
         val phone = Phone.normaliseE164(rawPhone) ?: throw invalid()
         val bidx = blind.phone(phone)!!
         val now = clock.instant()
@@ -83,7 +84,7 @@ class OtpService(
         val consumed = jdbc.update("UPDATE otp_challenge SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL", ts(now), ch.id)
         if (consumed != 1) throw invalid()
         jdbc.update("UPDATE otp_challenge SET consumed_at = ? WHERE phone_bidx = ? AND purpose = ? AND consumed_at IS NULL", ts(now), bidx, purpose.wire)
-        return subjects.workerIdByPhone(phone) ?: throw invalid()
+        return subjects.workersByPhone(phone).ifEmpty { throw invalid() }
     }
 
     private fun codeHash(challengeId: UUID, code: String): ByteArray = blind.hash("otp|$challengeId", code)

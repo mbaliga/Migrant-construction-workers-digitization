@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Uses both apps on the running emulator against a running beta server, the way a tester would: a worker signs in with a code, office
+staff sign in with a password, a field tech joins with a one-time code and signs a check-in with the phone's lock.
+
+Expects the debug APKs in DIR, the API on this machine's port 8080 (debug builds use 10.0.2.2:8080) and the server's secrets in BETA_ENV.
+Usage: server-check.py DIR
+"""
+import json, os, re, subprocess, sys, time, urllib.request
+import xml.etree.ElementTree as ET
+
+ADB = os.environ['ANDROID_HOME'] + '/platform-tools/adb'
+API = 'http://127.0.0.1:8080'
+SECRETS = dict(line.rstrip('\n').split('=', 1) for line in open(os.environ['BETA_ENV']) if '=' in line and not line.startswith('#'))
+LOCK = '2580'
+os.makedirs('shots', exist_ok=True)
+
+
+def adb(*a, check=True):
+    return subprocess.run([ADB, *a], check=check, capture_output=True, timeout=60).stdout
+
+
+def shell(*a, check=True):
+    return adb('shell', *a, check=check).decode(errors='replace')
+
+
+def nodes():
+    for _ in range(8):
+        shell('uiautomator', 'dump', '/sdcard/ui.xml', check=False)
+        raw = adb('exec-out', 'cat', '/sdcard/ui.xml', check=False)
+        shell('rm', '-f', '/sdcard/ui.xml', check=False)
+        try:
+            return list(ET.fromstring(raw).iter('node'))
+        except ET.ParseError:
+            time.sleep(1)
+    raise SystemExit('FAIL: the screen could not be read')
+
+
+def words(ns=None):
+    return [w for n in ns or nodes() for w in (n.get('text'), n.get('content-desc')) if w]
+
+
+def fail(why):
+    shot('failed')
+    print(f'FAIL: {why}\n  on screen: {words()}')
+    print(adb('logcat', '-d', '-t', '150', '*:W', check=False).decode(errors='replace')[-6000:])
+    raise SystemExit(1)
+
+
+def shot(name):
+    open(f'shots/{name}.png', 'wb').write(adb('exec-out', 'screencap', '-p'))
+
+
+def middle(n):
+    x1, y1, x2, y2 = map(int, re.findall(r'\d+', n.get('bounds')))
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def see(text, seconds=25, scroll=False):
+    """Waits until words matching TEXT (a pattern) are on the screen."""
+    end = time.time() + seconds
+    while time.time() < end:
+        for n in nodes():
+            if any(re.search(text, n.get(k) or '') for k in ('text', 'content-desc')):
+                return n
+        if scroll:
+            shell('input', 'swipe', '540', '1500', '540', '900', '250')
+        time.sleep(1)
+    fail(f'never saw "{text}"')
+
+
+def tap(text, **k):
+    x, y = middle(see(text, **k))
+    shell('input', 'tap', str(x), str(y))
+    time.sleep(1)
+
+
+def fill(which, text):
+    boxes = [n for n in nodes() if n.get('class') == 'android.widget.EditText']
+    if len(boxes) <= which:
+        fail(f'no text box number {which + 1}')
+    x, y = middle(boxes[which])
+    shell('input', 'tap', str(x), str(y))
+    time.sleep(.5)
+    shell('input', 'text', "'" + text + "'")
+
+
+def fresh(app):
+    shell('pm', 'clear', f'support.ankita.{app}.debug')
+    shell('am', 'start', '-n', f'support.ankita.{app}.debug/support.ankita.{app}.MainActivity')
+
+
+def unlock():
+    """Answers the phone's own "is it you" screen with the test PIN."""
+    time.sleep(3)
+    shot('unlock')
+    shell('input', 'text', LOCK)
+    shell('input', 'keyevent', '66')
+    time.sleep(2)
+
+
+def call(method, path, token=None, body=None):
+    r = urllib.request.Request(API + path, method=method, data=None if body is None else json.dumps(body).encode())
+    r.add_header('content-type', 'application/json')
+    if token:
+        r.add_header('authorization', 'Bearer ' + token)
+    with urllib.request.urlopen(r, timeout=20) as a:
+        return json.load(a)
+
+
+def done(what):
+    print('ok   ' + what, flush=True)
+
+
+def worker():
+    fresh('worker')
+    tap('^English$')
+    see('Your mobile number')
+    fill(0, '6000000002')
+    tap('^Send code$')
+    see('Enter the code')
+    fill(0, '000000' if SECRETS['BETA_TESTER_OTP'] != '000000' else '111111')
+    tap('^Continue$')
+    see('⚠')
+    done('worker: a wrong code is refused')
+    boxes = [n for n in nodes() if n.get('class') == 'android.widget.EditText']
+    shell('input', 'tap', *map(str, middle(boxes[0])))
+    shell('input', 'keyevent', 'KEYCODE_MOVE_END')
+    for _ in range(6):
+        shell('input', 'keyevent', '67')
+    shell('input', 'text', SECRETS['BETA_TESTER_OTP'])
+    tap('^Continue$')
+    see('Set a 4-digit PIN')
+    tap('^Later$', scroll=True)
+    see('My schemes')
+    see('Active now|Unlocks on|Renewal due|Not yet eligible|Claimed|Claim in progress')
+    shot('worker-home')
+    done('worker: signed in and sees the schemes: ' + ', '.join(words())[:300])
+    tap('^My card$')
+    see('Valid until|Registration no|The board|You do not have a card')
+    shot('worker-card')
+    done('worker: sees the labour card')
+    tap('^Claims$')
+    time.sleep(3)
+    shot('worker-claims')
+    tap('^Help$')
+    see('Call')
+    shot('worker-help')
+    fresh_start('worker')
+    see('Active now|Unlocks on|Renewal due|Not yet eligible|Claimed|Claim in progress')
+    done('worker: still signed in after closing the app')
+    fresh('worker')
+    tap('^English$')
+    see('Your mobile number')
+    fill(0, '6000009001')
+    tap('^Send code$')
+    see('Enter the code')
+    fill(0, SECRETS['BETA_TESTER_OTP'])
+    tap('^Continue$')
+    see('Which card is yours')
+    fill(0, '1202')
+    tap('^Continue$')
+    see('Set a 4-digit PIN')
+    tap('^Later$', scroll=True)
+    tap('^My card$')
+    see('ALOSMP/2025/01202')
+    see('The board approved your card')
+    see('Camps where we met you', scroll=True)
+    shot('worker-record')
+    done('worker: one of three on a shared mobile sees only their own record')
+
+
+def fresh_start(app):
+    shell('am', 'force-stop', f'support.ankita.{app}.debug')
+    shell('am', 'start', '-n', f'support.ankita.{app}.debug/support.ankita.{app}.MainActivity')
+
+
+def office():
+    fresh('field')
+    tap('Sign in as office staff')
+    see('Username')
+    fill(0, 'hyd@demo.bocw.example')
+    fill(1, SECRETS['BETA_ADMIN_HYD_PASSWORD'])
+    tap('Sign in as office staff', scroll=True)
+    see('^Team$')
+    time.sleep(3)
+    shot('field-office-home')
+    done('office: signed in on the field app: ' + ', '.join(words())[:300])
+
+
+def tech():
+    token = call('POST', '/v1/auth/admin/login', body={'username': 'hyd@demo.bocw.example', 'password': SECRETS['BETA_ADMIN_HYD_PASSWORD']})['access_token']
+    team = call('GET', '/v1/admin/techs?limit=50', token)
+    person = next(t for t in team['items'] if t.get('status', 'active') == 'active')
+    code = call('POST', f'/v1/admin/techs/{person["id"]}/enrollment-code', token, {})
+    code = next(v for k, v in code.items() if k in ('enrollment_code', 'code'))
+    fresh('field')
+    shell('pm', 'grant', 'support.ankita.field.debug', 'android.permission.ACCESS_FINE_LOCATION')
+    shell('pm', 'grant', 'support.ankita.field.debug', 'android.permission.ACCESS_COARSE_LOCATION')
+    tap('Join with an invite')
+    see('Invite code')
+    fill(0, person['employee_code'])
+    fill(1, code)
+    tap('^Join$', scroll=True)
+    unlock()
+    see('Check in|Check out|On shift')
+    shot('field-today')
+    done('field tech: joined with a one-time code and signed in with the phone lock: ' + ', '.join(words())[:300])
+    tap('Sync now', scroll=True)
+    see('Sent \\d+, office review', seconds=60)
+    done('field tech: synced')
+    for _ in range(3):
+        adb('emu', 'geo', 'fix', '78.4867', '17.3850')
+        time.sleep(1)
+    tap('^Check in$', scroll=True)
+    see('Location ±', seconds=60)
+    site = next((n for n in nodes() if n.get('class') == 'android.widget.RadioButton'), None)
+    if site is None:
+        fail('no site to check in at')
+    shell('input', 'tap', *map(str, middle(site)))
+    tap('Sign with fingerprint and send', scroll=True)
+    unlock()
+    see('^Sent$|Sent', seconds=30)
+    shot('field-checked-in')
+    done('field tech: signed check-in accepted')
+
+
+def main():
+    shell('settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0')
+    shell('locksettings', 'set-pin', LOCK)
+    for app in ('worker', 'field'):
+        adb('install', '-r', f'{sys.argv[1]}/{app}-debug.apk')
+    adb('logcat', '-c')
+    worker()
+    office()
+    tech()
+    crash = adb('logcat', '-d', '-b', 'crash').decode(errors='replace')
+    if 'support.ankita' in crash:
+        print(crash[:3000]); raise SystemExit('FAIL: an app crashed')
+    print('APPS WITH SERVER OK')
+
+
+main()

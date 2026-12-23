@@ -45,14 +45,14 @@ class SubjectLookup(
     private val regions: RegionService,
     private val clock: java.time.Clock,
 ) {
-    /** Worker id for a (normalised) phone via phone_bidx; null for unknown or deceased/deleted workers. */
-    fun workerIdByPhone(e164: String): UUID? {
-        val bidx = blind.phone(e164) ?: return null
+    /** Workers on a (normalised) phone via phone_bidx: none for unknown or deceased/deleted workers, several when they share it (V85). */
+    fun workersByPhone(e164: String): List<UUID> {
+        val bidx = blind.phone(e164) ?: return emptyList()
         return rls.run(RlsContext.system()) {
             jdbc.query(
                 "SELECT id FROM worker WHERE phone_bidx = ? AND deleted_at IS NULL AND status <> 'deceased'",
                 { rs, _ -> rs.getObject(1, UUID::class.java) }, bidx,
-            ).firstOrNull()
+            )
         }
     }
 

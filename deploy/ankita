@@ -1,0 +1,211 @@
+#!/usr/bin/env bash
+# Runs the ankita.support beta server (SYNTHETIC data only, docs/BETA_DEPLOY.md).
+#   ankita up         create secrets on first run, load the sample data once, start everything, wait until it answers
+#   ankita testers    how testers sign in        ankita secrets   every generated secret, for your password manager
+#   ankita status     what is running            ankita logs [service]
+#   ankita backup     back up now                ankita restore FILE
+#   ankita import FILE --privacy-approved-by NAME   the NGO's workbook, on the real server only (docs/RECORDS.md)
+#   ankita update     fetch the current code and restart          ankita reseed --yes   wipe what testers typed, reload samples
+set -euo pipefail
+umask 077
+HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+STATE="${ANKITA_STATE:-/opt/ankita}"
+ENV_FILE="$STATE/beta.env"
+BACKUPS="$STATE/backups"
+KEEP="${ANKITA_KEEP_BACKUPS:-7}"
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'ankita: %s\n' "$*" >&2; exit 1; }
+
+dc() {
+  [ -f "$ENV_FILE" ] || die "not set up yet: run 'ankita up'"
+  docker compose --env-file "$ENV_FILE" -f "$HERE/compose.yml" "$@"
+}
+psql_q() { dc exec -T postgres psql -U bocw -d bocw -tAc "$1"; }
+get() { sed -n "s/^$1=//p" "$ENV_FILE"; }
+
+digits() { # N random digits, uniform
+  local out=""
+  while [ "${#out}" -lt "$1" ]; do out+="$(openssl rand -hex 64 | tr -d 'a-f\n')"; done
+  printf '%s' "${out:0:$1}"
+}
+pin() { # 4 digits that pass the apps' own "too simple" rule
+  local p
+  while :; do
+    p="$(digits 4)"
+    case "$p" in 1234|4321|0123|9876) continue ;; esac
+    [[ "$p" =~ ^(.)\1\1\1$ ]] || { printf '%s' "$p"; return; }
+  done
+}
+
+app_domain() { local d; d="$(get APP_DOMAIN)"; printf '%s' "${d:-app.ankita.support}"; }
+
+make_env() {
+  [ -f "$ENV_FILE" ] && return
+  # the volumes hold data encrypted with the old keys: new keys over old data can never work
+  if docker volume inspect ankita_pgdata >/dev/null 2>&1; then
+    die "found an existing database but no $ENV_FILE. Put your saved copy of that file back first."
+  fi
+  mkdir -p "$STATE"
+  local tmp a
+  tmp="$(mktemp "$STATE/.env.XXXXXX")"
+  {
+    echo "API_DOMAIN=${API_DOMAIN:-api.ankita.support}"
+    echo "APP_DOMAIN=${APP_DOMAIN:-app.ankita.support}"
+    echo "TLS_LINE=${TLS_LINE:-}"
+    echo "DB_OWNER_PASSWORD=$(openssl rand -hex 24)"
+    echo "DB_APP_PASSWORD=$(openssl rand -hex 24)"
+    echo "S3_ACCESS_KEY=$(openssl rand -hex 10)"
+    echo "S3_SECRET_KEY=$(openssl rand -hex 24)"
+    echo "ML_SERVICE_TOKEN=$(openssl rand -hex 32)"
+    echo "BOCW_MASTER_KEY=$(openssl rand -base64 32)"
+    echo "BOCW_BLIND_INDEX_KEY=$(openssl rand -base64 32)"
+    echo "BOCW_JWT_PRIVATE_KEY_PEM=$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 2>/dev/null | awk '{printf "%s\\n", $0}')"
+    echo "BETA_TESTER_OTP=$(digits 6)"
+    echo "SEED_DEMO_PIN=$(pin)"
+    for a in SUPER STATE HYD WGL; do echo "BETA_ADMIN_${a}_PASSWORD=$(openssl rand -hex 10)"; done
+  } > "$tmp"
+  grep -q 'BEGIN PRIVATE KEY' "$tmp" || die "could not create the signing key"
+  mv "$tmp" "$ENV_FILE"
+  say "Created new secrets in $ENV_FILE (run 'ankita secrets' and save them in your password manager)."
+}
+
+images() {
+  say "Building the server on this machine. Slow the first time and when the code changed, quick otherwise."
+  dc build api ml-worker caddy
+}
+
+seeded() {
+  [ "$(psql_q "SELECT to_regclass('public.worker') IS NOT NULL" 2>/dev/null)" = t ] && [ "$(psql_q 'SELECT count(*) FROM worker')" -gt 0 ]
+}
+
+seed() { # extra arguments go to the generator
+  local out=/tmp/seed-output
+  local -a mount=()
+  if [ -n "${SEED_OUT_DIR:-}" ]; then mount=(-v "$SEED_OUT_DIR:/out"); out=/out; fi
+  # drops the "Demo logins" part of the output, so no sign-in detail lands in a server log
+  dc run --rm --no-deps -T "${mount[@]}" --entrypoint java api -Xmx900m -cp /app/app.jar \
+    -Dloader.main=org.bocw.platform.seed.SeedMainKt org.springframework.boot.loader.launch.PropertiesLauncher \
+    --workers="${SEED_WORKERS:-2000}" --threads=2 --out="$out" "$@" | sed '/^Demo logins/,$d'
+}
+
+records() { # the importer starts the server's own code without taking requests, so the same keys and rules apply
+  dc run --rm --no-deps -T "$@"
+}
+IMPORTER=(--entrypoint java api -Xmx900m -cp /app/app.jar -Dloader.main=org.bocw.platform.records.ImportMainKt org.springframework.boot.loader.launch.PropertiesLauncher)
+
+sample_records() { # loads once, like the seed
+  [ "$(psql_q 'SELECT count(*) FROM camp_record' 2>/dev/null || echo 0)" -gt 0 ] && return
+  say "Loading the made-up camp records."; records "${IMPORTER[@]}" --sample
+}
+
+# another web server on this machine would keep Caddy from starting: say so before the long build, not after it
+ports_free() {
+  [ -n "$(dc ps -q --status running caddy 2>/dev/null)" ] && return
+  local taken
+  taken=$({ sudo -n ss -Hltnp '( sport = :80 or sport = :443 )' || ss -Hltnp '( sport = :80 or sport = :443 )'; } 2>/dev/null || true)
+  [ -z "$taken" ] || die "something else on this machine already uses the web ports (80 and 443). Stop it, then run this again:
+$taken"
+}
+
+wait_api() {
+  for _ in $(seq 1 90); do
+    [ "$(docker inspect -f '{{.State.Health.Status}}' "$(dc ps -q api)" 2>/dev/null)" = healthy ] && return
+    sleep 3
+  done
+  dc logs --tail 60 api >&2
+  die "the server did not become healthy"
+}
+
+cmd="${1:-help}"
+shift || true
+case "$cmd" in
+  up)
+    make_env
+    ports_free
+    images
+    dc up -d --wait postgres
+    if seeded; then say "Sample data is already loaded."; else say "Loading sample data."; seed; fi
+    dc up -d --remove-orphans
+    wait_api
+    sample_records
+    say "Running. Apps use https://$(get API_DOMAIN), people sign in on the web at https://$(app_domain)"
+    say "Each certificate appears by itself within a few minutes of its name pointing at this server."
+    ;;
+  testers)
+    cat <<T
+Beta sign-ins (sample people only, never real details). On the web: https://$(app_domain)
+
+Worker       phone 6000000000 to 6000000019
+             code  $(get BETA_TESTER_OTP)   (type it when the app asks for the SMS code; no SMS is sent)
+             PIN   $(get SEED_DEMO_PIN)     (for signing in with a PIN)
+Shared phone 6000009001 is used by three made-up workers. After the code, the last 4 digits 1201 or 1202 say which.
+No phone     card number ALOSMP/2025/01205: the office finds the record and gives a one-time code
+Office       one district: hyd@demo.bocw.example    $(get BETA_ADMIN_HYD_PASSWORD)
+             whole state:  state@demo.bocw.example  $(get BETA_ADMIN_STATE_PASSWORD)
+Field tech   office staff gives a one-time code: "Give a code" on the web, or add the tech and pick "In person" in the Field app
+T
+    ;;
+  secrets)
+    say "Save all of this in your password manager. Losing the two BOCW keys makes the data and every backup unreadable."
+    cat "$ENV_FILE"
+    ;;
+  status) dc ps ;;
+  logs) dc logs --tail 200 "$@" ;;
+  backup)
+    mkdir -p "$BACKUPS"
+    work="$(mktemp -d "$BACKUPS/.part.XXXXXX")"
+    trap 'rm -r -- "${work:?}"' EXIT
+    dc exec -T postgres pg_dump -U bocw -d bocw -Fc > "$work/db.dump"
+    [ -s "$work/db.dump" ] || die "the database dump is empty"
+    docker run --rm -v ankita_s3data:/data:ro --entrypoint tar postgis/postgis:16-3.4 --xattrs --xattrs-include='user.*' -C /data -cf - . > "$work/s3.tar"
+    tar -C "$work" -cf "$work/all.tar" db.dump s3.tar
+    file="$BACKUPS/ankita-$(date -u +%Y%m%dT%H%M%SZ).tar"
+    mv "$work/all.tar" "$file"
+    # keep the newest $KEEP archives
+    find "$BACKUPS" -maxdepth 1 -type f -name 'ankita-*.tar' | sort -r | tail -n "+$((KEEP + 1))" | xargs -r rm --
+    say "Backup written: $file"
+    ;;
+  restore)
+    src="$(readlink -f "${1:?which backup file?}")"
+    [ -f "$src" ] || die "no such file: $src"
+    work="$(mktemp -d)"
+    trap 'rm -r -- "${work:?}"' EXIT
+    tar -C "$work" -xf "$src" db.dump s3.tar || die "not an ankita backup: $src"
+    dc stop caddy api ml-worker s3
+    dc up -d --wait postgres
+    dc exec -T postgres dropdb -U bocw --force bocw
+    dc exec -T postgres createdb -U bocw bocw
+    dc exec -T postgres pg_restore -U bocw -d bocw --exit-on-error < "$work/db.dump"
+    docker run --rm -i -v ankita_s3data:/data --entrypoint sh postgis/postgis:16-3.4 \
+      -c "find /data -mindepth 1 -delete && tar --xattrs --xattrs-include='user.*' -C /data -xf -" < "$work/s3.tar"
+    dc up -d
+    wait_api
+    say "Restored $src"
+    ;;
+  import)
+    file="$(readlink -f "${1:?which workbook?}")"
+    [ -f "$file" ] || die "no such file: $file"
+    [ "${2:-}" = --privacy-approved-by ] && [ -n "${3:-}" ] || die "name the person at the NGO who approved this: ankita import FILE --privacy-approved-by \"Full name\""
+    out="$STATE/imports"; mkdir -p "$out"
+    # as root inside the container, because the workbook should be readable by nobody else on this server
+    records -u 0 -v "$file:/in/workbook.xlsx:ro" -v "$out:/out" "${IMPORTER[@]}" /in/workbook.xlsx "--privacy-approved-by=$3" --out=/out
+    say "Lines to check are listed in $out (sheet positions only). Now remove the workbook from this server: rm '$file'"
+    ;;
+  update)
+    "$HERE/ankita" backup
+    # always the repository's default branch, also when the server was started from another one; the images copy these files and run as another user
+    (umask 022; git -C "$HERE" fetch --depth 1 origin HEAD && git -C "$HERE" checkout -q -B live FETCH_HEAD)
+    exec "$HERE/ankita" up
+    ;;
+  reseed)
+    [ "${1:-}" = --yes ] || die "this wipes everything testers typed in. Run 'ankita reseed --yes' to go ahead."
+    dc stop caddy api ml-worker
+    seed --reset
+    dc up -d
+    wait_api
+    sample_records
+    say "Fresh sample data loaded."
+    ;;
+  *) sed -n '2,9p' "$HERE/ankita" | sed 's/^# \{0,1\}//' ;;
+esac

@@ -1,0 +1,87 @@
+# The only public door. Certificates are automatic once each name points at this server.
+{
+	servers {
+		timeouts {
+			read_body 60s
+			read_header 10s
+		}
+	}
+}
+
+(common) {
+	{$TLS_LINE}
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+	}
+}
+
+(api) {
+	request_body {
+		max_size 5MB
+	}
+	# Caddy replaces any X-Forwarded-For a client sends with the real address.
+	reverse_proxy api:8080
+}
+
+# The API, for the apps.
+{$API_DOMAIN} {
+	import common
+
+	# Uploads and audio clips use short-lived signed links; the store itself checks each signature.
+	@signed {
+		method GET HEAD PUT
+		path /bocw-capture/*
+		query X-Amz-Signature=*
+	}
+	handle @signed {
+		request_body {
+			max_size 30MB
+		}
+		reverse_proxy s3:7070
+	}
+
+	@api path /v1/* /actuator/health
+	handle @api {
+		import api
+	}
+
+	# Everything else stays private: /internal (ml-worker jobs), /docs, /v3/api-docs, the rest of /actuator, the store's root.
+	handle {
+		respond "Not found" 404
+	}
+}
+
+# The sign-in pages (web/), with the API under the same name so that no other website can call it from a browser.
+{$APP_DOMAIN} {
+	import common
+	root * /srv/web
+
+	handle /v1/* {
+		import api
+	}
+	handle {
+		header {
+			Content-Security-Policy "default-src 'none'; connect-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+			Referrer-Policy no-referrer
+			Permissions-Policy "camera=(), microphone=(), geolocation=()"
+			Cross-Origin-Opener-Policy same-origin
+		}
+		@assets path /assets/*
+		@pages not path /assets/*
+		header @pages Cache-Control no-cache
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		# one page per language holds every screen
+		@screen path_regexp screen ^/([a-z]{2,3})/(worker|field|office)$
+		rewrite @screen /{re.screen.1}/index.html
+		file_server
+	}
+	# a wrong address shows the language list
+	handle_errors {
+		rewrite * /index.html
+		file_server
+	}
+}

@@ -23,6 +23,7 @@ class WorkerAuthService(
     private val jdbc: JdbcTemplate,
     private val encoder: PasswordEncoder,
     private val subjects: SubjectLookup,
+    private val records: WorkerRecordSignIn,
     private val clock: Clock,
     props: AppProperties,
 ) {
@@ -44,9 +45,10 @@ class WorkerAuthService(
     }
 
     /** @return worker id on success. */
-    fun login(rawPhone: String, pin: String): UUID {
-        val phone = Phone.normaliseE164(rawPhone)
-        val workerId = phone?.let(subjects::workerIdByPhone)
+    fun login(rawPhone: String?, registrationNo: String?, pin: String): UUID {
+        // a shared mobile does not say whose PIN this is: those workers use their registration number, and get the same 401 here
+        val workerId = if (!registrationNo.isNullOrBlank()) records.workerIdByRegistration(registrationNo)
+        else Phone.normaliseE164(rawPhone)?.let(subjects::workersByPhone)?.singleOrNull()
         // Atomic attempt reservation: one statement counts the attempt, applies the lock when the threshold is reached and returns
         // the hash only if the row was not already locked. Concurrent guesses therefore cannot all be evaluated against an unlocked row.
         class Attempt(val hash: String, val failedAttempts: Int)

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mark from site/BRAND.md, for dark ground: white legs, marigold top step. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M17,4h14l15,40H35.5L24,12.2 12.5,44H2z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M12,31.5h24v6H12z" />
+    <path android:fillColor="#FFFFB71B" android:pathData="M16.5,20h15v6h-15z" />
+</vector>

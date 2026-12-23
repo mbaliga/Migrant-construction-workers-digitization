@@ -1,5 +1,7 @@
 package support.ankita.worker
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
@@ -15,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -45,6 +48,7 @@ import support.ankita.worker.screens.RecordScreen
 import support.ankita.worker.screens.RenewalScreen
 import support.ankita.worker.screens.SchemeDetailScreen
 import support.ankita.worker.screens.SetPinScreen
+import support.ankita.worker.screens.StaffCodeScreen
 import support.ankita.worker.ui.LocalWorkerApp
 
 /** Routes. Phone numbers never go into routes; the pending phone lives in [LoginFlow] in memory only. */
@@ -55,6 +59,7 @@ object Routes {
     const val SET_PIN = "set_pin"
     const val PIN_LOGIN = "pin_login"
     const val FORGOT_PIN = "forgot_pin"
+    const val STAFF_CODE = "staff_code"
     const val HOME = "home"
     const val SCHEME = "scheme/{code}"
     const val RECORD = "record"
@@ -92,10 +97,13 @@ private val TABS = listOf(
 @Composable
 fun WorkerRoot(app: WorkerApp, onLanguageChanged: () -> Unit) {
     val nav = rememberNavController()
-    val start = when {
-        app.core.settings.language == null -> Routes.LANG
-        app.core.api.isSignedIn() && app.workerId != null -> Routes.HOME
-        else -> Routes.PHONE
+    // Decided once. Worked out again after signing in, it would turn into HOME, and the redrawn graph would skip the "make a PIN" screen.
+    val start = remember {
+        when {
+            app.core.settings.language == null -> Routes.LANG
+            app.core.api.isSignedIn() && app.workerId != null -> Routes.HOME
+            else -> Routes.PHONE
+        }
     }
     DisposableEffect(app) {
         app.core.sessionExpiredListener = {
@@ -108,6 +116,7 @@ fun WorkerRoot(app: WorkerApp, onLanguageChanged: () -> Unit) {
     val route = backStack?.destination?.route
     CompositionLocalProvider(LocalWorkerApp provides app) {
         Scaffold(
+            contentWindowInsets = WindowInsets(0),
             bottomBar = {
                 if (route in TABS.map { it.route }) {
                     NavigationBar {
@@ -129,18 +138,21 @@ fun WorkerRoot(app: WorkerApp, onLanguageChanged: () -> Unit) {
                 }
             },
         ) { padding ->
-            NavHost(nav, startDestination = start, modifier = Modifier.padding(padding)) {
+            NavHost(nav, startDestination = start, modifier = Modifier.padding(padding).consumeWindowInsets(padding)) {
                 composable(Routes.LANG) {
                     LanguageScreen { lang ->
                         val changed = app.core.settings.language != lang
                         app.core.settings.language = lang
-                        if (changed) onLanguageChanged() else nav.navigate(Routes.PHONE) { popUpTo(Routes.LANG) { inclusive = true } }
+                        // leave this screen first: the redrawn app comes back to wherever it was, and one tap has to be enough
+                        if (nav.previousBackStackEntry == null) nav.navigate(Routes.PHONE) { popUpTo(Routes.LANG) { inclusive = true } } else nav.popBackStack()
+                        if (changed) onLanguageChanged()
                     }
                 }
                 composable(Routes.PHONE) {
                     PhoneScreen(
                         onCodeSent = { nav.navigate(Routes.OTP) },
                         onUsePin = { nav.navigate(Routes.PIN_LOGIN) },
+                        onStaffCode = { nav.navigate(Routes.STAFF_CODE) },
                         onLanguage = { nav.navigate(Routes.LANG) },
                     )
                 }
@@ -149,11 +161,14 @@ fun WorkerRoot(app: WorkerApp, onLanguageChanged: () -> Unit) {
                         if (firstLogin) nav.navigate(Routes.SET_PIN) { popUpTo(nav.graph.id) { inclusive = true } } else nav.goHome()
                     })
                 }
+                composable(Routes.STAFF_CODE) {
+                    StaffCodeScreen(onBack = { nav.popBackStack() }, onSignedIn = { nav.navigate(Routes.SET_PIN) { popUpTo(nav.graph.id) { inclusive = true } } })
+                }
                 composable(Routes.SET_PIN) { SetPinScreen(onDone = { nav.goHome() }) }
                 composable(Routes.PIN_LOGIN) {
                     PinLoginScreen(onBack = { nav.popBackStack() }, onSignedIn = { nav.goHome() }, onForgot = { nav.navigate(Routes.FORGOT_PIN) })
                 }
-                composable(Routes.FORGOT_PIN) { ForgotPinScreen(onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() }) }
+                composable(Routes.FORGOT_PIN) { ForgotPinScreen(onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() }, onSignedIn = { nav.goHome() }) }
                 composable(Routes.HOME) {
                     HomeScreen(
                         onScheme = { nav.navigate(Routes.scheme(it)) },

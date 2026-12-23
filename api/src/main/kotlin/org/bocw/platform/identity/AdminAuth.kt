@@ -158,7 +158,7 @@ class AdminAuthService(
 }
 
 /**
- * DEV ONLY: password login against admins declared in configuration (profile `dev`). The bean does not exist unless
+ * TEST SERVERS ONLY: password login against admins declared in configuration (profiles `dev` and `beta`; ProdSecretsGuard refuses it under `prod`). The bean does not exist unless
  * `bocw.identity.dev-admin-login.enabled=true`, so the endpoint answers 404 everywhere else.
  */
 @Component

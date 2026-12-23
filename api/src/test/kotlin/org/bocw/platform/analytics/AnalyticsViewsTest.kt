@@ -1,8 +1,8 @@
 package org.bocw.platform.analytics
 
-import java.time.LocalDate
 import java.util.UUID
 import org.bocw.platform.common.Role
+import org.bocw.platform.todayInIndia
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -23,7 +23,7 @@ class AnalyticsViewsTest : AnalyticsTestBase() {
         val body = get("/v1/admin/analytics/catalog", coordinator(d)).expect(200).body()
         val relations = body["relations"].associateBy { it["name"].asText() }
         assertEquals(
-            setOf("enrollments_by_district_month", "claims_funnel", "tech_daily_metrics", "renewals_due", "claims_stuck_30d", "graph_edges_agg"), relations.keys,
+            setOf("enrollments_by_district_month", "claims_funnel", "tech_daily_metrics", "renewals_due", "claims_stuck_30d", "graph_edges_agg", "team_output_by_day", "origin_states"), relations.keys,
             "district coordinators do not see social_category_counts",
         )
         for (r in relations.values) {
@@ -76,7 +76,7 @@ class AnalyticsViewsTest : AnalyticsTestBase() {
         assertEquals(0, ask(coordinator(newDistrict()), "SELECT * FROM analytics.enrollments_by_district_month").expect(200).body()["row_count"].asInt())
         assertEquals(0, ask(adminToken(Role.DISTRICT_COORDINATOR), "SELECT * FROM analytics.claims_funnel").expect(200).body()["row_count"].asInt())
         // the same holds for the other views
-        seedEnrollments(a, 3, validUntil = LocalDate.now().plusDays(20)); seedEnrollments(b, 3, validUntil = LocalDate.now().plusDays(20))
+        seedEnrollments(a, 3, validUntil = todayInIndia().plusDays(20)); seedEnrollments(b, 3, validUntil = todayInIndia().plusDays(20))
         for (view in listOf("claims_funnel", "renewals_due", "claims_stuck_30d")) {
             val ds = rows(ask(tokenA, "SELECT district FROM analytics.$view GROUP BY district").expect(200)).map { it[0].asText() }
             assertTrue(ds.all { it == a.name }, "$view leaks other districts: $ds")
@@ -191,16 +191,16 @@ class AnalyticsViewsTest : AnalyticsTestBase() {
     @Test
     fun `the funnel counts stages and renewals and stuck claims are bucketed`() {
         val d = newDistrict()
-        val ws = seedEnrollments(d, 12, status = "approved", validUntil = LocalDate.now().plusDays(25)) +
-            seedEnrollments(d, 10, status = "approved", validUntil = LocalDate.now().plusDays(45)) +
-            seedEnrollments(d, 11, status = "approved", validUntil = LocalDate.now().plusDays(80)) +
-            seedEnrollments(d, 10, status = "approved", validUntil = LocalDate.now().plusDays(300))
+        val ws = seedEnrollments(d, 12, status = "approved", validUntil = todayInIndia().plusDays(25)) +
+            seedEnrollments(d, 10, status = "approved", validUntil = todayInIndia().plusDays(45)) +
+            seedEnrollments(d, 11, status = "approved", validUntil = todayInIndia().plusDays(80)) +
+            seedEnrollments(d, 10, status = "approved", validUntil = todayInIndia().plusDays(300))
         val scheme = owner.queryForObject("SELECT id FROM scheme ORDER BY code LIMIT 1", UUID::class.java)!!
         // 11 open claims filed 40 days ago, 1 paid
         ws.take(12).forEachIndexed { i, w ->
             owner.update(
                 "INSERT INTO claim (id, worker_id, scheme_id, claimant_type, status, filed_on, status_changed_at) VALUES (?, ?, ?, 'worker', ?, ?, now())",
-                UUID.randomUUID(), w, scheme, if (i == 0) "paid" else "filed", LocalDate.now().minusDays(40),
+                UUID.randomUUID(), w, scheme, if (i == 0) "paid" else "filed", todayInIndia().minusDays(40),
             )
         }
         val tok = coordinator(d)

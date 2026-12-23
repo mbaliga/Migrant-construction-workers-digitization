@@ -101,7 +101,7 @@ every translation; machine text is not acceptable on the listing:
 
 - App name (max 30 chars), short description (80), full description (4000). Write for a low-literacy reader: short
   sentences, and say what it does ("See your welfare benefits, renew your card, apply for help – in your language").
-- App icon 512×512 PNG (the adaptive icon from `apps/worker/src/main/res`, exported), feature graphic 1024×500.
+- App icon 512×512 and feature graphic 1024×500: in `apps/play/` for both apps (the words on the graphics are English).
 - At least 4 phone screenshots per language (sign-in, Home with scheme chips, Listen, Renewal), taken from the
   debug build against the staging backend with **synthetic** worker data. Never use a real worker's details.
 - Contact email and website `https://ankita.support`. No personal phone numbers.

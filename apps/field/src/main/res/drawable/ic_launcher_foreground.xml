@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The mark on marigold (site/BRAND.md: there the top step is white), so the two apps are easy to tell apart. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FF7A6BFF" android:pathData="M32,64 C32,50 41,40 54,40 C67,40 76,50 76,64 Z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M28,64 L80,64 L80,70 L28,70 Z" />
-    <path android:fillColor="#FFFFFFFF" android:pathData="M51,36 L57,36 L57,52 L51,52 Z" />
+    <group android:translateX="30" android:translateY="28.5">
+        <path android:fillColor="#FF0B5563" android:pathData="M17,4h14l15,40H35.5L24,12.2 12.5,44H2z" />
+        <path android:fillColor="#FF0B5563" android:pathData="M12,31.5h24v6H12z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M16.5,20h15v6h-15z" />
+    </group>
 </vector>

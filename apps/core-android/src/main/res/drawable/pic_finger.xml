@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by site/tools/android_pictures.py from site/src/art.mjs. Do not edit. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp" android:height="64dp" android:viewportWidth="64" android:viewportHeight="64">
+    <path android:pathData="M10.5 32C10.5 47.44 20.13 59.95 32 59.95C43.87 59.95 53.5 47.44 53.5 32C53.5 16.56 43.87 4.05 32 4.05C20.13 4.05 10.5 16.56 10.5 32Z" android:fillColor="#FF0B5563" />
+    <path android:pathData="M19.1 51.35C16.95 25.55 21.25 14.8 32 14.8C42.75 14.8 47.05 25.55 44.9 51.35M25.98 53.5C24.48 34.15 25.55 23.4 32 23.4C38.45 23.4 39.52 34.15 38.02 53.5M32 32V53.5" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.44" />
+</vector>

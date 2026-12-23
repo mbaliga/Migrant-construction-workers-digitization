@@ -16,7 +16,7 @@ data class AppProperties(
         val issuer: String = "bocw-platform",
         /**
          * ES256 signing key: PKCS#8 PEM of an EC P-256 private key (env BOCW_JWT_PRIVATE_KEY_PEM; literal `\n` accepted).
-         * Blank = generate an EPHEMERAL key at startup (dev/test only, tokens die with the process; refused under profile `prod`).
+         * Blank = generate an EPHEMERAL key at startup (dev/test only, tokens die with the process; refused under the profiles `prod` and `beta`).
          */
         val privateKeyPem: String = "",
         val accessTtlMinutes: Long = 15,
@@ -25,6 +25,8 @@ data class AppProperties(
     data class Identity(
         val otpTtlSeconds: Long = 300,
         val otpMaxAttempts: Int = 5,
+        /** Beta server only (no real SMS there): one 6-digit code every sample worker can sign in with. Blank = random codes. Refused outside profile `beta`. */
+        val testerOtp: String = "",
         val otpPerPhonePerHour: Int = 5,
         val otpPerIpPerHour: Int = 30,
         val pinMaxFailures: Int = 5,
@@ -64,7 +66,7 @@ data class AppProperties(
         val tokenTtlMinutes: Long = 10,
     )
 
-    /** Dev-only admin password login (profile `dev` sets enabled=true) plus the demo admins seeded at startup. */
+    /** Test-only admin password login (profiles `dev` and `beta` set enabled=true; refused under `prod`) plus the demo admins seeded at startup. */
     data class DevAdminLogin(
         val enabled: Boolean = false,
         val admins: List<DevAdmin> = emptyList(),

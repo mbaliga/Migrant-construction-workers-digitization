@@ -7,7 +7,7 @@ const BOARD = { free: ['1800 3070 8787', '180030708787'], office: [['040 2344 77
   address: ['Telangana Building and Other Construction Workers Welfare Board', '1-1-18/73, T. Anjaiah Karmika Samkshema Bhavan', 'RTC X Roads, Chikkadpally', 'Hyderabad 500020'] };
 
 /** Everything a page needs in one language. `hi` is read aloud for Urdu on phones that have no Urdu voice. */
-export function site(lang, t, c, hi) {
+export function site(lang, t, c, hi, n) {
   const say = (tag, k, cls = '') => `<${tag}${cls ? ` class="${cls}"` : ''} data-say${lang === 'ur' ? ` data-hi="${esc(hi[k])}"` : ''}>${esc(t[k])}</${tag}>`;
   const to = (page) => `/${lang}/${page}`;
   const num = (label, tel) => `<a class="tel" href="tel:${tel}"><bdi>${label}</bdi></a>`;
@@ -16,10 +16,10 @@ export function site(lang, t, c, hi) {
   const row = ([p, h, d, extra = '']) => `<li>${pic(p)}<div>${say('h3', h)}${d ? say('p', d) : ''}${extra}</div></li>`;
   const rows = (items, cls = '') => `<ul class="rows ${cls}">${items.map(row).join('')}</ul>`;
   const grid = (items, cls = '') => `<ul class="grid ${cls}">${items.map(([p, k]) => `<li>${pic(p)}${say('span', k)}</li>`).join('')}</ul>`;
-  const steps = (items) => `<ol class="steps">${items.map(([p, h, d], i) => `<li><div class="tread">${pic(p)}<b>${i + 1}</b></div><div>${say('h3', h)}${say('p', d)}</div></li>`).join('')}</ol>`;
+  const steps = (items) => `<ol class="steps">${items.map(([p, h, d], i) => `<li><div class="tread">${pic(`${p}clear`)}<b>${i + 1}</b></div><div>${say('h3', h)}${say('p', d)}</div></li>`).join('')}</ol>`;
   const h2 = (k) => say('h2', k);
   const sect = (body, cls = '') => `<section${cls ? ` class="${cls}"` : ''}><div class="wrap">${body}</div></section>`;
-  const top = (p, h, d, cls = '', extra = '') => `<section class="top ${cls}"><div class="wrap">${pic(p)}<div>${say('h1', h)}${d ? say('p', d, 'lede') : ''}${extra}</div></div></section>`;
+  const top = (p, h, d, cls = '', extra = '') => `<section class="top ${cls}"><div class="wrap">${pic(`${p}clear`)}<div>${say('h1', h)}${d ? say('p', d, 'lede') : ''}${extra}</div></div></section>`;
 
   const needs = [['register', 'need_register', 'register'], ['renew', 'need_renew', 'renew'], ['benefits', 'need_benefits', 'benefits'], ['help', 'need_help', 'help'], ['accident', 'need_accident', 'accident']];
   const tiles = (skip) => `<nav class="need" aria-label="${esc(t.need_h)}">${needs.filter((n) => n[2] !== skip).map(([p, k, page]) => `<a class="n-${page}" href="${to(page)}">${pic(p)}${say('span', k)}</a>`).join('')}</nav>`;
@@ -27,9 +27,27 @@ export function site(lang, t, c, hi) {
   const cheats = sect(`${h2('cheat_h')}<ul class="grid three">${[['secret', 'cheat1'], ['receipt', 'cheat2'], ['cheat', 'cheat3']].map(([p, k]) => `<li>${pic(p)}${say('span', k)}</li>`).join('')}</ul>`, 'cheats');
   const cardSteps = steps([['form', 's1', 's1p'], ['agree', 's2', 's2p'], ['board', 's3', 's3p'], ['card', 's4', 's4p']]);
   const fee = (list) => `<div class="fees">${list.map(([n, k]) => `<p>${say('span', k)}<strong data-say="${n}"><bdi>₹${n}</bdi></strong></p>`).join('')}</div>`;
-  const door = (d, p, h, w) => `<li>${pic(p)}${say('h2', h)}${say('p', w)}${c.doors[d].open && c.doors[d].url ? `<a class="btn" href="${esc(c.doors[d].url)}">${esc(t.m_signin)}</a>` : say('p', 'notopen', 'shut')}</li>`;
+  const opened = (d) => c.doors[d].open && c.doors[d].url;
+  // `w` tells how the app signs in; for field workers that is not how the web does it, so the line goes when the web door opens.
+  const door = (d, p, h, w) => `<li>${pic(`${p}clear`)}${say('h2', h)}${opened(d) && d === 'tech' ? '' : say('p', w)}${opened(d) ? `<a class="btn" href="${esc(c.doors[d].url.replace('{lang}', lang))}">${esc(t.m_signin)}</a>` : say('p', 'notopen', 'shut')}</li>`;
   const points = (keys) => `<ul class="points">${keys.map((k) => say('li', k)).join('')}</ul>`;
-  const part = (p, h, body) => `<section class="part"><div class="wrap">${pic(p)}<div>${h2(h)}${body}</div></div></section>`;
+  const part = (p, h, body) => `<section class="part"><div class="wrap">${pic(`${p}clear`)}<div>${h2(h)}${body}</div></div></section>`;
+
+  // Public counts, from src/numbers.json. They are already rounded down, so every one of them is shown with a plus.
+  const more = (x) => `${x.toLocaleString('en-US')}+`, pct = (x, of) => `${Math.round(x / of * 1e4) / 100}%`;
+  const count = (x, plus = true) => `<strong class="big" data-count="${x}"${plus ? ' data-plus' : ''}><bdi>${plus ? more(x) : x}</bdi></strong>`;
+  const figure = ([p, x, k, plus]) => `<li>${pic(`${p}clear`)}<p data-say="${esc(`${plus === false ? x : more(x)} ${t[k]}`)}"${lang === 'ur' ? ` data-hi="${esc(`${plus === false ? x : more(x)} ${hi[k]}`)}"` : ''}>${count(x, plus)}<span>${esc(t[k])}</span></p></li>`;
+  const figuresList = `<ul class="figures">${[['worker', n.signed_up, 'n_signed'], ['card', n.card_approved, 'n_card'], ['place', n.districts.length, 'n_dist', false], ['benefits', n.benefits, 'n_ben', false]].map(figure).join('')}</ul>`;
+  const strip = (all, part, max) => `<svg class="strip-bar" aria-hidden="true"><rect class="all" width="${pct(all, max)}" height="100%"/><rect class="lines" width="${pct(all, max)}" height="100%" fill="url(#hatch)"/>${part ? `<rect class="part-of" width="${pct(part, max)}" height="100%"/>` : ''}</svg>`;
+  const table = (heads, body) => `<details class="table"><summary>${esc(t.as_table)}</summary><table><thead><tr>${heads.map((k) => `<th scope="col">${esc(t[k])}</th>`).join('')}</tr></thead><tbody>${body.map(([h, ...v]) => `<tr><th scope="row">${esc(h)}</th>${v.map((x) => `<td><bdi>${more(x)}</bdi></td>`).join('')}</tr>`).join('')}</tbody></table></details>`;
+  const monthName = (m) => `${t[`mo_${+m.slice(5)}`]} ${m.slice(0, 4)}`, best = n.months.reduce((a, b, i, l) => (b[1] > l[a][1] ? i : a), 0), top3 = 3000, w = 100 / n.months.length;
+  const months = () => `<figure class="months" tabindex="0" role="img" aria-label="${esc(`${t.month_h}. ${monthName(n.months[best][0])}: ${more(n.months[best][1])}`)}" data-names="${esc(n.months.map((m) => monthName(m[0])).join('|'))}" data-values="${n.months.map((m) => more(m[1])).join('|')}" data-at="${best}">
+<p class="readout"><span>${esc(monthName(n.months[best][0]))}</span> <strong><bdi>${more(n.months[best][1])}</bdi></strong></p>
+<svg aria-hidden="true">${[1000, 2000].map((y) => `<line x2="100%" y1="${pct(top3 - y, top3)}" y2="${pct(top3 - y, top3)}"/><text x="0" y="${pct(top3 - y, top3)}" dy="-5">${y.toLocaleString('en-US')}</text>`).join('')}<line class="ground" x2="100%" y1="100%" y2="100%"/>
+${n.months.map(([m, v], i) => { const at = `x="${pct(i + .1, n.months.length)}" width="${(w * .8).toFixed(2)}%" y="${pct(top3 - v, top3)}" height="${pct(v, top3)}"`; return m === n.counted_on.slice(0, 7) ? `<g${i === best ? ' class="on"' : ''}><rect class="all" ${at}/><rect ${at} fill="url(#hatch)"/></g>` : `<g${i === best ? ' class="on"' : ''}><rect ${at}/></g>`; }).join('')}</svg>
+<div class="ticks" aria-hidden="true">${n.months.filter((m) => /-0[17]$/.test(m[0])).map(([m]) => `<span>${esc(t[`mo_${+m.slice(5)}`])}<br>${m.slice(0, 4)}</span>`).join('')}</div></figure>`;
+  const hatch = '<svg class="defs" width="0" height="0" aria-hidden="true"><defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2" height="6" fill="#0b5563"/></pattern></defs></svg>';
+  const key = (cls, k) => `<span class="key"><svg aria-hidden="true">${cls === 'part-of' ? '' : '<rect class="all" width="100%" height="100%"/>'}<rect ${cls === 'part-of' ? 'class="part-of"' : 'fill="url(#hatch)"'} width="100%" height="100%"/></svg>${say('span', k)}</span>`;
 
   const ngo = c.ngo, comp = c.grievance;
   const us = ngo.phone || ngo.whatsapp
@@ -39,8 +57,9 @@ export function site(lang, t, c, hi) {
 
   const pages = {
     home: { title: 'home_title', about: 'home_p', body: `
-<section class="hero"><div class="wrap"><div class="words">${say('h1', 'home_h')}${say('p', 'home_p', 'lede')}${Object.values(c.doors).some((d) => d.open) ? '' : say('p', 'home_ready', 'ready')}</div></div><div class="stage">${scene()}</div></section>
+<section class="hero"><div class="wrap"><div class="words">${say('h1', 'home_h')}${say('p', 'home_p', 'lede')}${Object.values(c.doors).some((d) => d.open) ? '' : say('p', 'home_ready', 'ready')}</div></div><div class="stage">${scene(lang === 'ur')}</div></section>
 ${sect(`${h2('need_h')}${tiles()}`, 'first')}
+${sect(`${h2('num_h')}${figuresList}<a class="btn" href="${to('numbers')}">${esc(t.num_more)}${arrow}</a>`, 'numbers')}
 ${sect(`${h2('for_h')}${grid([['mason', 't_mason'], ['carpenter', 't_carpenter'], ['painter', 't_painter'], ['electrician', 't_electrician'], ['plumber', 't_plumber'], ['labourer', 't_labourer']], 'six')}${say('p', 'for_p', 'soft')}`, 'mist')}
 ${sect(`${h2('how_h')}${cardSteps}<a class="btn" href="${to('register')}">${esc(t.more)}${arrow}</a>`)}
 ${cheats}` },
@@ -68,34 +87,43 @@ ${sect(`<div class="notes">${say('p', 'nocard', 'strong')}${say('p', 'amount')}$
 ${cheats}${again('benefits')}` },
 
     accident: { title: 'acc_h', about: 'acc_call_p', body: `
-${top('accident', 'acc_h', '', 'brick', `<a class="call" href="tel:112">${pic('phonecall')}${say('span', 'acc_call')}</a>${say('p', 'acc_call_p', 'lede')}`)}
+${top('accident', 'acc_h', '', 'brick', `<a class="call" href="tel:112">${pic('phonecallclear')}${say('span', 'acc_call')}</a>${say('p', 'acc_call_p', 'lede')}`)}
 ${sect(steps([['clinic', 'a1', 'a1p'], ['police', 'a2', 'a2p'], ['papers', 'a3', 'a3p'], ['board', 'a4', 'a4p']]))}
 ${part('nominee', 'acc_who', '')}
-${sect(`${h2('help_board')}<p>${say('span', 'help_free')} ${num(...BOARD.free)}</p>`, 'mist')}
+${sect(`${h2('help_board')}<p>${say('span', 'help_office')}</p>${BOARD.office.map((n) => num(...n)).join('')}<p>${say('span', 'help_free')}</p>${num(...BOARD.free)}`, 'mist')}
 ${again('accident')}` },
 
     help: { title: 'help_h', about: 'help_board_p', body: `
 ${top('help', 'help_h')}
 ${sect(`<ul class="rows contacts">
-<li>${pic('worker')}<div>${say('h2', 'help_us')}${us}</div></li>
-<li>${pic('board')}<div>${say('h2', 'help_board')}${say('p', 'help_board_p')}
-<p>${say('span', 'help_free')}</p>${num(...BOARD.free)}${digits(BOARD.free[1])}
+<li>${pic('workerclear')}<div>${say('h2', 'help_us')}${us}</div></li>
+<li>${pic('boardclear')}<div>${say('h2', 'help_board')}${say('p', 'help_board_p')}
 <p>${say('span', 'help_office')}</p>${BOARD.office.map((n) => num(...n)).join('')}
+<p>${say('span', 'help_free')}</p>${num(...BOARD.free)}${digits(BOARD.free[1])}
 <address lang="en" dir="ltr">${BOARD.address.join('<br>')}</address>
-<a class="out" href="${BOARD.web}" rel="noopener">${pic('web')}${say('span', 'help_web')}</a></div></li>
+<a class="out" href="${BOARD.web}" rel="noopener">${pic('webclear')}${say('span', 'help_web')}</a></div></li>
 </ul>`)}
 ${sect(`<ul class="quick"><li class="red"><a href="tel:112">${pic('accident')}${say('span', 'help_112')}<b data-say="1 1 2">112</b></a></li><li><a href="tel:181">${pic('woman')}${say('span', 'help_181')}<b data-say="1 8 1">181</b></a></li><li><a href="tel:1930">${pic('cheat')}${say('span', 'help_1930')}<b data-say="1 9 3 0">1930</b></a></li></ul>`, 'mist')}
 ${part('complaint', 'help_complaint', comp.name ? `<p>${esc(comp.name)}</p>${comp.phone ? num(esc(comp.phone), comp.phone.replace(/[^+\d]/g, '')) : ''}${comp.email ? `<p><bdi>${esc(comp.email)}</bdi></p>` : ''}` : say('p', 'help_complaint_wait', 'soon'))}
 ${again('help')}` },
 
+    numbers: { title: 'num_h', about: 'num_p', body: `${hatch}
+${top('worker', 'num_h', 'num_p')}
+${sect(figuresList, 'numbers')}
+${sect(`${h2('path_h')}<ol class="path">${[['formclear', 'path_1', n.signed_up, ''], ['agreeclear', 'path_2', n.card_approved, 'path_2p'], ['cardclear', 'path_3', n.card_received, 'path_3p']].map(([p, k, x, d]) => `<li>${pic(p)}<div>${say('h3', k)}<strong class="mid" data-say="${more(x)}"><bdi>${more(x)}</bdi></strong><svg class="strip-bar" aria-hidden="true"><rect class="part-of" width="${pct(x, n.signed_up)}" height="100%"/></svg>${d ? say('p', d, 'soft') : ''}</div></li>`).join('')}</ol>`, 'mist')}
+${sect(`${h2('month_h')}${months()}<p class="keys">${key('all', 'month_now')}</p>${say('p', 'month_p', 'soft')}${table(['t_month', 'n_signed'], n.months.map(([m, v]) => [monthName(m), v]))}`)}
+${sect(`${h2('dist_h')}<ul class="districts">${n.districts.map(([d, a, b]) => `<li><h3>${esc(t[`dist_${d}`])}</h3><strong class="mid"><bdi>${more(a)}</bdi></strong>${strip(a, b, n.districts[0][1])}</li>`).join('')}</ul><p class="keys">${key('all', 'path_1')}${key('part-of', 'path_2')}</p>${say('p', 'path_2p', 'soft')}${table(['t_dist', 'path_1', 'path_2'], n.districts.map(([d, a, b]) => [t[`dist_${d}`], a, b]))}`, 'line')}
+${sect(`${h2('not_h')}${points(['not_1', 'not_2', 'not_3'])}`, 'mist')}
+${again()}` },
+
     about: { title: 'about_h', about: 'about_p', body: `
-${top('family', 'about_h', 'about_p')}
+${top('field', 'about_h', 'about_p')}
 ${sect(`<div class="two even"><div>${h2('do_h')}${rows([['form', 'do1'], ['calendar', 'do2'], ['benefits', 'do3']])}</div><div>${h2('only_h')}${rows([['card', 'only1'], ['agree', 'only2'], ['pay', 'only3']])}</div></div>`)}
 ${sect(who, 'mist')}
 ${again()}` },
 
-    'sign-in': { title: 'sign_h', about: 'sign_wait', body: `
-${top('secret', 'sign_h', Object.values(c.doors).some((d) => d.open) ? '' : 'sign_wait')}
+    'sign-in': { title: 'sign_h', about: Object.keys(c.doors).some(opened) ? 'home_p' : 'sign_wait', body: `
+${top('secret', 'sign_h', Object.keys(c.doors).some(opened) ? '' : 'sign_wait')}
 ${sect(`<ul class="doors">${door('worker', 'worker', 'd_worker', 'd_worker_p')}${door('tech', 'field', 'd_field', 'd_field_p')}${door('admin', 'desk', 'd_office', 'd_office_p')}</ul>${say('p', 'sign_cheat', 'strong')}`)}
 ${again()}` },
 

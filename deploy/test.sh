@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Checks a freshly started beta stack from the outside, the way a phone sees it. Used by .github/workflows/beta-server.yml.
+# Expects `ankita up` to have run with API_DOMAIN mapped to 127.0.0.1, TLS_LINE="tls internal", ANKITA_STATE and SEED_OUT_DIR set.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+A=deploy/ankita
+ENV_FILE="${ANKITA_STATE:?}/beta.env"
+get() { sed -n "s/^$1=//p" "$ENV_FILE"; }
+dc() { docker compose --env-file "$ENV_FILE" -f deploy/compose.yml "$@"; }
+URL="https://$(get API_DOMAIN)"
+APP="https://$(get APP_DOMAIN)"
+T="$(mktemp -d)"
+dc cp caddy:/data/caddy/pki/authorities/local/root.crt "$T/ca.crt"
+export CURL_CA_BUNDLE="$T/ca.crt"
+
+expect() { # WANT DESCRIPTION curl-args...
+  local want="$1" what="$2" got; shift 2
+  got="$(curl -s -o "$T/body" -w '%{http_code}' "$@")" || true
+  [[ "$got" =~ ^($want)$ ]] || { echo "FAIL: $what: wanted $want, got $got"; head -c 600 "$T/body"; exit 1; }
+  echo "ok   $what ($got)"
+}
+json=(-H 'content-type: application/json')
+wait_up() { for _ in $(seq 1 60); do curl -sf "$URL/actuator/health" >/dev/null && return; sleep 2; done; echo "FAIL: not back up"; exit 1; }
+
+echo "== private things are private"
+expect 404 "ml-worker endpoint, even with the right token" -X POST "$URL/internal/v1/jobs/claim" -H "X-Service-Token: $(get ML_SERVICE_TOKEN)" "${json[@]}" -d '{}'
+for p in / /internal /docs /swagger-ui/index.html /v3/api-docs /actuator /actuator/env /bocw-capture /bocw-capture/x /health "/v1/../internal/v1/jobs/claim" "/v1/%2e%2e/internal/v1/jobs/claim"; do
+  expect '400|401|403|404' "GET $p" --path-as-is "$URL$p"
+done
+expect '400|403' "made-up signature on the file store" -X PUT "$URL/bocw-capture/x?X-Amz-Signature=00" -d x
+published="$(docker ps --format '{{.Names}} {{.Ports}}' | grep -E '0\.0\.0\.0|\[::\]' | awk '{print $1}' | sort -u)"
+[ "$published" = ankita-caddy-1 ] || { echo "FAIL: ports published by: $published"; exit 1; }; echo "ok   only the front door publishes ports"
+if dc exec -T ml-worker python -c "import urllib.request as u; u.urlopen('https://example.com', timeout=5)" 2>/dev/null; then echo "FAIL: ml-worker reaches the internet"; exit 1; fi
+echo "ok   ml-worker cannot reach the internet"
+
+echo "== the web pages"
+for p in / /te/ /ur/worker /en/office /favicon.svg; do expect 200 "GET $p on the web" "$APP$p"; done
+for p in /internal/v1/jobs/claim /docs /v3/api-docs /actuator/env /actuator/health /bocw-capture/x /xx/worker /.env; do expect 404 "GET $p on the web" "$APP$p"; done
+curl -sI "$APP/te/worker" | tr -d '\r' > "$T/head"
+grep -qi "^content-security-policy: default-src 'none'; connect-src 'self'; script-src 'self'" "$T/head" || { echo "FAIL: no content security policy"; cat "$T/head"; exit 1; }
+grep -qi '^cache-control: no-cache' "$T/head" || { echo "FAIL: pages may be cached"; exit 1; }
+curl -sI "$APP$(curl -s "$APP/te/" | grep -o '/assets/app-[a-z0-9]*\.js')" | grep -qi 'immutable' || { echo "FAIL: assets are not cached"; exit 1; }
+curl -sI -H 'Origin: https://elsewhere.example' "$APP/v1/auth/me" | grep -qi '^access-control-allow' && { echo "FAIL: another website may call the API"; exit 1; }
+echo "ok   headers"
+
+echo "== sign-ins"
+expect 200 "health" "$URL/actuator/health"
+expect 401 "published dev admin password" -X POST "$URL/v1/auth/admin/login" "${json[@]}" -d '{"username":"super@demo.bocw.example","password":"dev-super-1234"}'
+expect 200 "office staff with this server's password" -X POST "$URL/v1/auth/admin/login" "${json[@]}" -d "{\"username\":\"hyd@demo.bocw.example\",\"password\":\"$(get BETA_ADMIN_HYD_PASSWORD)\"}"
+ADMIN="$(jq -r .access_token "$T/body")"
+expect 200 "office staff sees the field team" "$URL/v1/admin/techs?limit=5" -H "authorization: Bearer $ADMIN"
+expect 401 "published worker PIN" -X POST "$URL/v1/auth/worker/pin/login" "${json[@]}" -d '{"phone":"6000000001","pin":"4321"}'
+expect 202 "worker asks for a code" -X POST "$URL/v1/auth/worker/otp/request" "${json[@]}" -d '{"phone":"6000000001"}'
+expect 401 "wrong code" -X POST "$URL/v1/auth/worker/otp/verify" "${json[@]}" -d '{"phone":"6000000001","code":"000000"}'
+expect 200 "tester code" -X POST "$URL/v1/auth/worker/otp/verify" "${json[@]}" -d "{\"phone\":\"6000000001\",\"code\":\"$(get BETA_TESTER_OTP)\"}"
+WORKER="$(jq -r .access_token "$T/body")"
+expect 200 "worker sees their schemes" "$URL/v1/me/schemes" -H "authorization: Bearer $WORKER"
+expect 403 "worker is kept out of admin" "$URL/v1/admin/techs" -H "authorization: Bearer $WORKER"
+echo "== the camp records"
+expect 200 "the made-up workbook is loaded" "$URL/v1/records?registration_no=ALOSMP/2025/01205" -H "authorization: Bearer $ADMIN"
+[ "$(jq '.items | length' "$T/body")" = 1 ] || { echo "FAIL: the made-up records are missing"; exit 1; }
+RECORD="$(jq -r '.items[0].worker_id' "$T/body")"
+expect 200 "office staff sees a shortened record" "$URL/v1/workers/$RECORD/record" -H "authorization: Bearer $ADMIN"
+grep -q Balaiah "$T/body" && { echo "FAIL: a name without a reason"; exit 1; }
+expect 200 "a worker sees their own record" "$URL/v1/me/record" -H "authorization: Bearer $WORKER"
+expect 403 "a worker cannot open another one" "$URL/v1/workers/$RECORD/record" -H "authorization: Bearer $WORKER"
+expect 409 "a shared number asks whose card it is" -X POST "$URL/v1/auth/worker/otp/verify" "${json[@]}" -d "$(curl -s -X POST "$URL/v1/auth/worker/otp/request" "${json[@]}" -d '{"phone":"6000009001"}' > /dev/null; echo "{\"phone\":\"6000009001\",\"code\":\"$(get BETA_TESTER_OTP)\"}")"
+printf 'not a workbook' > "$T/real.xlsx"
+if $A import "$T/real.xlsx" --privacy-approved-by "Nobody" > "$T/import" 2>&1; then echo "FAIL: a test server took a real workbook"; exit 1; fi
+grep -q "Real records may not be loaded here" "$T/import" || { echo "FAIL: the importer stopped for another reason"; tail -5 "$T/import"; exit 1; }; echo "ok   a test server refuses a real workbook"
+
+if dc logs 2>&1 | grep -qF -e "$(get BETA_TESTER_OTP)" -e "$(get BETA_ADMIN_HYD_PASSWORD)" -e "$(get BOCW_MASTER_KEY)"; then echo "FAIL: a secret is in the logs"; exit 1; fi
+echo "ok   no sign-in secret in the logs"
+
+echo "== in a real browser"
+BASE="$APP" OTP="$(get BETA_TESTER_OTP)" PIN="$(get SEED_DEMO_PIN)" STAFF=state@demo.bocw.example PASSWORD="$(get BETA_ADMIN_STATE_PASSWORD)" node web/test/browser.mjs
+
+echo "== full field flow: signed shift, scan upload, form reading (mock)"
+API_URL="$URL" ML_WORKER_URL=http://127.0.0.1:9 CREDS="${SEED_OUT_DIR:?}/demo-credentials.json" scripts/smoke.sh
+
+echo "== backup and restore"
+objects() { docker run --rm -v ankita_s3data:/data:ro --entrypoint sh postgis/postgis:16-3.4 -c 'find /data -type f | sort | xargs -r sha256sum'; }
+bundles() { dc exec -T postgres psql -U bocw -d bocw -tAc 'SELECT count(*) FROM capture_bundle'; }
+"$A" backup
+objects > "$T/before"; b="$(bundles)"
+[ -s "$T/before" ] || { echo "FAIL: no stored file to test with"; exit 1; }
+dc exec -T postgres psql -q -U bocw -d bocw -c 'CREATE TABLE restore_probe (x int)'
+docker run --rm -v ankita_s3data:/data --entrypoint sh postgis/postgis:16-3.4 -c 'find /data -type f -delete'
+"$A" restore "$(find "$ANKITA_STATE/backups" -name 'ankita-*.tar' | sort | tail -1)"
+wait_up
+objects > "$T/after"; cmp "$T/before" "$T/after"
+[ "$(bundles)" = "$b" ] || { echo "FAIL: bundle count changed"; exit 1; }
+[ -z "$(dc exec -T postgres psql -U bocw -d bocw -tAc "SELECT to_regclass('public.restore_probe')")" ] || { echo "FAIL: the database was not replaced"; exit 1; }
+expect 200 "session from before the restore still works" "$URL/v1/me/schemes" -H "authorization: Bearer $WORKER"
+
+echo "== a second 'up' keeps the data"
+"$A" up | tee "$T/up"; grep -q 'already loaded' "$T/up"
+echo; echo "BETA STACK OK"

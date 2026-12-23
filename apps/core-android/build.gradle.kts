@@ -1,5 +1,5 @@
 // Android adapters shared by both apps: Keystore signer + biometric prompt, encrypted local store, WorkManager sync,
-// on-device speech (Listen / voice question), the inline Hyle-style theme, crash handler stub.
+// on-device speech (Listen / voice question), Ankita's look (site/BRAND.md), crash handler stub.
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)

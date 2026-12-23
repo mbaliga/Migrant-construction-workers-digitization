@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import java.time.Instant
 import kotlinx.coroutines.launch
 import support.ankita.api.http.ApiException
 import support.ankita.api.model.ConsentRequest
@@ -39,14 +40,15 @@ import support.ankita.api.model.ConsentView
 import support.ankita.api.model.DependantView
 import support.ankita.api.model.EnrollmentView
 import support.ankita.api.model.WorkerDetail
+import support.ankita.api.model.WorkerRecord
 import support.ankita.api.model.WorkerFields
 import support.ankita.api.validation.FormRules
 import support.ankita.core.ui.BigButton
-import support.ankita.core.ui.CapsuleField
 import support.ankita.core.ui.Dates
 import support.ankita.core.ui.ErrorPanel
 import support.ankita.core.ui.ErrorText
 import support.ankita.core.ui.FullSheetConfirm
+import support.ankita.core.ui.InputField
 import support.ankita.core.ui.Load
 import support.ankita.core.ui.Loading
 import support.ankita.core.ui.QuietButton
@@ -58,9 +60,17 @@ import support.ankita.worker.R
 import support.ankita.worker.Routes
 import support.ankita.worker.ui.LocalWorkerApp
 import support.ankita.worker.ui.WScreen
-import java.time.Instant
 
-private data class RecordData(val worker: WorkerDetail, val enrollment: EnrollmentView?, val stale: Boolean)
+private data class RecordData(val worker: WorkerDetail, val enrollment: EnrollmentView?, val record: WorkerRecord?, val stale: Boolean)
+
+/** What the board has said, in words. A card without a known end date is "approved", never "good". */
+private fun cardWords(r: WorkerRecord): Int = when (r.cardStatus) {
+    "approved" -> R.string.w_card_approved
+    "waiting" -> R.string.w_card_waiting
+    "renewal" -> R.string.w_card_renewing
+    "not_approved", "rejected" -> R.string.w_card_refused
+    else -> R.string.w_card_none
+}
 
 private fun latest(list: List<EnrollmentView>): EnrollmentView? = list.maxByOrNull { it.validUntil ?: "" }
 
@@ -74,7 +84,8 @@ fun RecordScreen(onOpen: (String) -> Unit, onSignedOut: () -> Unit) {
         val id = app.workerId ?: error("not signed in")
         val w = app.core.api.worker(id)
         val e = runCatching { app.core.api.enrollments(id) }.getOrNull()
-        RecordData(w.value, e?.value?.let(::latest), w.isStale)
+        val r = runCatching { app.core.api.myRecord() }.getOrNull()
+        RecordData(w.value, e?.value?.let(::latest), r?.value, w.isStale)
     }
     if (confirmSignOut) {
         FullSheetConfirm(stringResource(R.string.w_sign_out_confirm), stringResource(R.string.w_sign_out), onConfirm = {
@@ -90,8 +101,14 @@ fun RecordScreen(onOpen: (String) -> Unit, onSignedOut: () -> Unit) {
         listOfNotNull(
             d.worker.fullName,
             d.worker.aadhaarLast4?.let { stringResource(R.string.w_aadhaar_last4, it) },
-            d.enrollment?.registrationNo?.let { stringResource(R.string.w_registration_no, it) },
+            (d.enrollment?.registrationNo ?: d.record?.registrationNo)?.let { stringResource(R.string.w_registration_no, it) },
             d.enrollment?.validUntil?.let { stringResource(R.string.w_valid_until, Dates.day(it)) },
+            d.record?.let { stringResource(cardWords(it)) },
+            when (d.record?.takeIf { it.cardStatus == "approved" }?.cardReceived) {
+                "yes" -> stringResource(R.string.w_card_got)
+                "no" -> stringResource(R.string.w_card_not_got)
+                else -> null
+            },
         )
     }.orEmpty()
     WScreen(stringResource(R.string.w_record_title), lines.joinToString(". "), onBack = null) {
@@ -103,7 +120,14 @@ fun RecordScreen(onOpen: (String) -> Unit, onSignedOut: () -> Unit) {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         lines.forEachIndexed { i, l -> Text(l, style = if (i == 0) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge) }
-                        s.value.enrollment?.let { StateChip(if (it.status == "active") StateGlyph.FULL else StateGlyph.HALF, stringResource(R.string.w_status, it.status)) }
+                    }
+                }
+                val camps = s.value.record?.camps.orEmpty()
+                if (camps.isNotEmpty()) {
+                    Text(stringResource(R.string.w_camps), style = MaterialTheme.typography.titleMedium)
+                    camps.forEach { c ->
+                        val place = listOfNotNull(c.site, c.mandal, c.district).distinct().joinToString(", ")
+                        Text((c.date?.let { Dates.day(it) } ?: stringResource(R.string.w_camp_no_date)) + "\n" + place, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }
@@ -134,7 +158,7 @@ fun RenewalScreen(onBack: () -> Unit, onHelp: () -> Unit) {
             is Load.Ready -> {
                 Text(dueText, style = MaterialTheme.typography.titleLarge)
                 Text(how, style = MaterialTheme.typography.bodyLarge)
-                BigButton(stringResource(R.string.w_help_call), onHelp, icon = Icons.Filled.Call, accent = true)
+                BigButton(stringResource(R.string.w_help_call), onHelp, icon = Icons.Filled.Call)
             }
         }
     }
@@ -196,11 +220,11 @@ fun DetailsScreen(onBack: () -> Unit) {
             is Load.Failed -> ErrorPanel(stringResource(ErrorText.of(s.error)), load.reload)
             is Load.Ready -> {
                 Text(note, style = MaterialTheme.typography.bodyMedium)
-                CapsuleField(address, { address = it }, stringResource(R.string.w_present_address), singleLine = false)
-                CapsuleField(account, { account = it.filter(Char::isDigit).take(20) }, stringResource(R.string.w_bank_account), keyboard = KeyboardType.Number)
-                CapsuleField(bank, { bank = it }, stringResource(R.string.w_bank_name))
-                CapsuleField(ifsc, { ifsc = it.uppercase().take(11); ifscError = null }, stringResource(R.string.w_ifsc), error = ifscError)
-                BigButton(stringResource(R.string.w_save), icon = Icons.Filled.Check, enabled = !busy, accent = true, onClick = {
+                InputField(address, { address = it }, stringResource(R.string.w_present_address), singleLine = false)
+                InputField(account, { account = it.filter(Char::isDigit).take(20) }, stringResource(R.string.w_bank_account), keyboard = KeyboardType.Number)
+                InputField(bank, { bank = it }, stringResource(R.string.w_bank_name))
+                InputField(ifsc, { ifsc = it.uppercase().take(11); ifscError = null }, stringResource(R.string.w_ifsc), error = ifscError)
+                BigButton(stringResource(R.string.w_save), icon = Icons.Filled.Check, enabled = !busy, onClick = {
                     val w = s.value
                     if (ifsc.isNotBlank() && FormRules.ifsc(ifsc) != null) {
                         ifscError = ifscBad

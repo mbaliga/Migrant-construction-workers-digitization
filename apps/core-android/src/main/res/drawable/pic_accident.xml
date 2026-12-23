@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by site/tools/android_pictures.py from site/src/art.mjs. Do not edit. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp" android:height="64dp" android:viewportWidth="64" android:viewportHeight="64">
+    <path android:pathData="M3 20H37V50H3V20Z" android:fillColor="#FFFFFFFF" />
+    <path android:pathData="M3 20H37V50H3V20Z" android:fillColor="#FFEEF6F5" />
+    <path android:pathData="M37 27H49L60 39V50H37V27Z" android:fillColor="#FF0B5563" />
+    <path android:pathData="M41 31H48L54 38H41V31Z" android:fillColor="#FFD8EBEA" />
+    <path android:pathData="M3 44H60V50H3V44Z" android:fillColor="#FFC4432A" />
+    <path android:pathData="M16 25H23V30H28V37H23V42H16V37H11V30H16V25Z" android:fillColor="#FFC4432A" />
+    <path android:pathData="M32 14H37C38.1 14 39 14.9 39 16V18C39 19.1 38.1 20 37 20H32C30.9 20 30 19.1 30 18V16C30 14.9 30.9 14 32 14Z" android:fillColor="#FFFFB71B" />
+    <path android:pathData="M9.5 51C9.5 54.59 12.41 57.5 16 57.5C19.59 57.5 22.5 54.59 22.5 51C22.5 47.41 19.59 44.5 16 44.5C12.41 44.5 9.5 47.41 9.5 51Z" android:fillColor="#FF06343E" />
+    <path android:pathData="M40.5 51C40.5 54.59 43.41 57.5 47 57.5C50.59 57.5 53.5 54.59 53.5 51C53.5 47.41 50.59 44.5 47 44.5C43.41 44.5 40.5 47.41 40.5 51Z" android:fillColor="#FF06343E" />
+    <path android:pathData="M13.5 51C13.5 52.38 14.62 53.5 16 53.5C17.38 53.5 18.5 52.38 18.5 51C18.5 49.62 17.38 48.5 16 48.5C14.62 48.5 13.5 49.62 13.5 51Z" android:fillColor="#FFFFFFFF" />
+    <path android:pathData="M44.5 51C44.5 52.38 45.62 53.5 47 53.5C48.38 53.5 49.5 52.38 49.5 51C49.5 49.62 48.38 48.5 47 48.5C45.62 48.5 44.5 49.62 44.5 51Z" android:fillColor="#FFFFFFFF" />
+</vector>

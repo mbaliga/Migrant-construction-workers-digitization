@@ -96,7 +96,6 @@ fun ShiftScreen(kind: ShiftEvent.Kind, onDone: () -> Unit) {
             BigButton(
                 stringResource(R.string.f_sign_and_send),
                 icon = Icons.Filled.Lock,
-                accent = true,
                 enabled = !busy && siteId != null && fix != null && app.identity != null,
                 onClick = {
                     val id = app.identity ?: return@BigButton

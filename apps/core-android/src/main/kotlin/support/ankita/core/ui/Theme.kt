@@ -1,110 +1,128 @@
 package support.ankita.core.ui
 
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import support.ankita.core.R
 
-/**
- * Hyle-style tokens, inline until the hyle-design-system submodule is added (see DECISIONS.md):
- * accent #7A6BFF, ink-filled primary, capsule shapes, light and dark; provenance colours always paired with a word
- * (radium = on this phone, cyan = cloud); state shown as glyph + word, never colour alone.
- * Font: Inter in Hyle; the system sans-serif stands in until the font files ship with the design system.
- */
+/** Ankita's look, as written in site/BRAND.md: the website, the web sign-in and both apps share it. */
 object Tokens {
-    val Accent = Color(0xFF7A6BFF)
-    val AccentDark = Color(0xFF9C90FF)
-    val Ink = Color(0xFF17161D)
-    val Paper = Color(0xFFFAFAFC)
-    val Night = Color(0xFF111118)
-    val NightSurface = Color(0xFF1C1B24)
-    val RadiumLight = Color(0xFF138A4B)
-    val RadiumDark = Color(0xFF52F59A)
-    val CyanLight = Color(0xFF007C99)
-    val CyanDark = Color(0xFF5CE1FF)
-    val AlertLight = Color(0xFFB3261E)
-    val AlertDark = Color(0xFFFFB4AB)
-    val WarnLight = Color(0xFF8A5A00)
-    val WarnDark = Color(0xFFFFCF70)
+    /** The mark, buttons, links. */
+    val Peacock = Color(0xFF0B5563)
+
+    /** The ground: the strip at the top. */
+    val Deep = Color(0xFF06343E)
+
+    /** The first screen, money, the treads of steps, the beta notice. Always with ink on it. */
+    val Marigold = Color(0xFFFFB71B)
+
+    /** Accidents, warnings and the Listen button. Nothing else. */
+    val Brick = Color(0xFFC4432A)
+    val Mist = Color(0xFFE4F0EF)
+    val Ink = Color(0xFF12272C)
+    val Soft = Color(0xFF47626A)
+    val Line = Color(0xFFC6DBD9)
+
+    val Corner = RoundedCornerShape(6.dp)
 
     /** Minimum touch target: gloves and sunlight. */
     val Touch = 56.dp
     val BigTouch = 72.dp
 }
 
-@Immutable
-data class ExtraColors(val radium: Color, val cyan: Color, val alert: Color, val warn: Color, val accent: Color)
-
-val LocalExtraColors = staticCompositionLocalOf { ExtraColors(Tokens.RadiumLight, Tokens.CyanLight, Tokens.AlertLight, Tokens.WarnLight, Tokens.Accent) }
-
-private val Light = lightColorScheme(
-    primary = Tokens.Ink,
-    onPrimary = Tokens.Paper,
-    secondary = Tokens.Accent,
+/** One look for bright sun and cheap screens: there is no dark version, whatever the phone is set to. */
+private val Colours = lightColorScheme(
+    primary = Tokens.Peacock,
+    onPrimary = Color.White,
+    primaryContainer = Tokens.Mist,
+    onPrimaryContainer = Tokens.Ink,
+    secondary = Tokens.Peacock,
     onSecondary = Color.White,
-    tertiary = Tokens.Accent,
-    background = Tokens.Paper,
+    secondaryContainer = Tokens.Marigold,
+    onSecondaryContainer = Tokens.Ink,
+    tertiary = Tokens.Marigold,
+    onTertiary = Tokens.Ink,
+    background = Color.White,
     onBackground = Tokens.Ink,
     surface = Color.White,
     onSurface = Tokens.Ink,
-    surfaceVariant = Color(0xFFEDEBF7),
-    onSurfaceVariant = Color(0xFF45434F),
-    error = Tokens.AlertLight,
+    surfaceVariant = Tokens.Mist,
+    onSurfaceVariant = Tokens.Soft,
+    surfaceTint = Color.White,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Tokens.Mist,
+    surfaceContainer = Tokens.Mist,
+    surfaceContainerHigh = Color.White,
+    surfaceContainerHighest = Tokens.Mist,
+    outline = Tokens.Peacock,
+    outlineVariant = Tokens.Line,
+    inverseSurface = Tokens.Deep,
+    inverseOnSurface = Color.White,
+    inversePrimary = Tokens.Marigold,
+    error = Tokens.Brick,
+    onError = Color.White,
 )
 
-private val Dark = darkColorScheme(
-    primary = Tokens.Paper,
-    onPrimary = Tokens.Ink,
-    secondary = Tokens.AccentDark,
-    onSecondary = Tokens.Ink,
-    tertiary = Tokens.AccentDark,
-    background = Tokens.Night,
-    onBackground = Tokens.Paper,
-    surface = Tokens.NightSurface,
-    onSurface = Tokens.Paper,
-    surfaceVariant = Color(0xFF2A2934),
-    onSurfaceVariant = Color(0xFFCAC7D6),
-    error = Tokens.AlertDark,
+// Anek holds its weights in one file per script (Android 8 and later read them); each file also has the Latin letters and digits.
+@OptIn(ExperimentalTextApi::class)
+private fun anek(file: Int) = FontFamily(
+    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map {
+        Font(file, it, variationSettings = FontVariation.Settings(it, FontStyle.Normal))
+    },
 )
 
-private val Sans = FontFamily.SansSerif
+private val AnekTelugu = anek(R.font.anek_telugu)
+private val AnekDevanagari = anek(R.font.anek_devanagari)
 
-private val Type = Typography(
-    headlineMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 28.sp, lineHeight = 34.sp),
-    titleLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp),
-    titleMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Medium, fontSize = 18.sp, lineHeight = 24.sp),
-    bodyLarge = TextStyle(fontFamily = Sans, fontSize = 18.sp, lineHeight = 26.sp),
-    bodyMedium = TextStyle(fontFamily = Sans, fontSize = 16.sp, lineHeight = 22.sp),
-    labelLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 22.sp),
-)
+/** The type family for a language code. */
+fun typeFor(language: String?): FontFamily = if (language == "hi") AnekDevanagari else AnekTelugu
 
-private val CapsuleShapes = Shapes(
-    small = RoundedCornerShape(50),
-    medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(28.dp),
+/** Nothing under 15 sp. Lines are tall enough for the marks above and below Telugu and Hindi letters. */
+private fun typography(family: FontFamily): Typography {
+    fun style(size: TextUnit, line: TextUnit, weight: FontWeight = FontWeight.Normal) = TextStyle(fontFamily = family, fontWeight = weight, fontSize = size, lineHeight = line)
+    return Typography(
+        headlineMedium = style(28.sp, 36.sp, FontWeight.Bold),
+        headlineSmall = style(24.sp, 32.sp, FontWeight.Bold),
+        titleLarge = style(22.sp, 30.sp, FontWeight.Bold),
+        titleMedium = style(20.sp, 27.sp, FontWeight.SemiBold),
+        titleSmall = style(17.sp, 24.sp, FontWeight.SemiBold),
+        bodyLarge = style(19.sp, 28.sp),
+        bodyMedium = style(17.sp, 24.sp),
+        bodySmall = style(15.sp, 21.sp),
+        labelLarge = style(19.sp, 26.sp, FontWeight.Bold),
+        labelMedium = style(15.sp, 20.sp, FontWeight.SemiBold),
+        labelSmall = style(15.sp, 20.sp, FontWeight.Medium),
+    )
+}
+
+private val TeluguType = typography(AnekTelugu)
+private val HindiType = typography(AnekDevanagari)
+
+private val Corners = Shapes(
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(6.dp),
+    medium = RoundedCornerShape(10.dp),
+    large = RoundedCornerShape(10.dp),
+    extraLarge = RoundedCornerShape(10.dp),
 )
 
 @Composable
-fun AnkitaTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    val extra = if (dark) {
-        ExtraColors(Tokens.RadiumDark, Tokens.CyanDark, Tokens.AlertDark, Tokens.WarnDark, Tokens.AccentDark)
-    } else {
-        ExtraColors(Tokens.RadiumLight, Tokens.CyanLight, Tokens.AlertLight, Tokens.WarnLight, Tokens.Accent)
-    }
-    CompositionLocalProvider(LocalExtraColors provides extra) {
-        MaterialTheme(colorScheme = if (dark) Dark else Light, typography = Type, shapes = CapsuleShapes, content = content)
-    }
+fun AnkitaTheme(content: @Composable () -> Unit) {
+    val hindi = LocalConfiguration.current.locales[0].language == "hi"
+    MaterialTheme(colorScheme = Colours, typography = if (hindi) HindiType else TeluguType, shapes = Corners, content = content)
 }

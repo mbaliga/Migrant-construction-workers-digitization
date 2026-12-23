@@ -2,13 +2,13 @@ package org.bocw.platform.voice
 
 import com.fasterxml.jackson.databind.JsonNode
 import java.security.MessageDigest
-import java.time.LocalDate
 import java.util.UUID
 import org.bocw.platform.capture.CaptureTestBase
 import org.bocw.platform.capture.hex
 import org.bocw.platform.common.AuthenticatedPrincipal
 import org.bocw.platform.common.Role
 import org.bocw.platform.identity.RolePermissions
+import org.bocw.platform.todayInIndia
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -137,7 +137,7 @@ class VoiceTest : CaptureTestBase() {
     @Test
     fun `public clip - miss is queued, the ml-worker renders it through a presigned PUT, then hits share it`() {
         val w = newWorker()
-        val date = LocalDate.now().plusDays(400).toString()
+        val date = todayInIndia().plusDays(400).toString()
         val req = mapOf("phrase_id" to "listen.unlocks_on", "params" to mapOf("date" to date), "lang" to "en")
         val first = call("/v1/voice/tts", workerTok(w), req).expect(202).body()
         assertEquals("queued", first["status"].asText())
@@ -256,7 +256,7 @@ class VoiceTest : CaptureTestBase() {
     @Test
     fun `listen builds a playlist from the eligibility rows, with an ETag`() {
         val w = newWorker()
-        val unlocks = LocalDate.now().plusDays(200)
+        val unlocks = todayInIndia().plusDays(200)
         owner.update(
             """INSERT INTO eligibility (worker_id, scheme_id, state, unlocks_on, reason, reason_code) VALUES (?, ?, 'unlocks_on', ?, 'Unlocks later', 'unlock_wait')
                ON CONFLICT (worker_id, scheme_id) DO UPDATE SET state = EXCLUDED.state, unlocks_on = EXCLUDED.unlocks_on, reason_code = EXCLUDED.reason_code""",

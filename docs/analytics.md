@@ -11,7 +11,7 @@ Admins get de-identified numbers in three ways, all through the API and all audi
 `field_tech` and `worker` tokens get 403 on all of them; there is no endpoint for social category: it is reachable only through
 `ask` on `analytics.social_category_counts`, which needs the `view_social_category` permission (super_admin, state_admin).
 
-## Schema `analytics` (migrations V60, V61)
+## Schema `analytics` (migrations V60, V61, V84)
 
 | Relation | Kind | Grain | Notes |
 |---|---|---|---|
@@ -20,6 +20,8 @@ Admins get de-identified numbers in three ways, all through the API and all audi
 | `tech_daily_metrics` | view over the nightly rollup table | tech employee code, day | hours_on_site, enrollments, median_capture_min, fields_corrected_pct, bundles_rejected, claims_followed_up, km_travelled; no names |
 | `renewals_due` | view | district, bucket | disjoint buckets `due_30` (0-30 days), `due_60` (31-60), `due_90` (61-90) |
 | `claims_stuck_30d` | view | district, scheme | open claims filed more than 30 days ago |
+| `team_output_by_day` | view | district, day | registered, forms, claims_filed, claims_paid: totals of the team's work for trend lines, tagged `[metric]` like `tech_daily_metrics` and never split by anything about the workers |
+| `origin_states` | view | district, month, home state | workers per home state (state level only) |
 | `social_category_counts` | rollup TABLE | region, month, category | filled nightly by the app; never per worker |
 
 No relation holds names, phone numbers, Aadhaar data, addresses, exact dates of birth, worker ids or free text.
