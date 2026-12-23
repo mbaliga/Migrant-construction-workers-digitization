@@ -3,12 +3,13 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { crc32, deflateSync } from 'node:zlib';
-import { ART, pictures, markPaths } from '../../site/src/art.mjs';
+import { pictures, markPaths } from '../../site/src/art.mjs';
 const { Resvg } = createRequire(process.cwd() + '/')('@resvg/resvg-js');
 
 const out = new URL('../Ankita/Assets.xcassets/', import.meta.url);
-const USED = `sms code secret web benefits form register help card renew late calendar marriage birth training pension death accident funeral nominee family agree list
-  bank place board pay papers phonecall complaint cheat woman worker finger stop field`.split(/\s+/);
+// The rule in site/BRAND.md: a picture has its colour square only where it is a tile of its own in a grid or a list. Everywhere else it stands straight on the page.
+const TILES = 'marriage birth training pension death accident funeral woman cheat nominee family renew place agree web benefits form help'.split(' ');
+const STRAIGHT = 'sms code secret card benefits form register help renew calendar nominee family agree list place board pay complaint stop field'.split(' ');
 const json = (dir, body) => { mkdirSync(new URL(dir, out), { recursive: true }); writeFileSync(new URL(dir + 'Contents.json', out), JSON.stringify({ ...body, info: { author: 'xcode', version: 1 } }, null, 2) + '\n'); };
 const png = (svg, width) => new Resvg(svg, { fitTo: { mode: 'width', value: width } }).render().asPng();
 const svg = (w, h, body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">${body}</svg>`;
@@ -19,11 +20,14 @@ const image = (name, data) => {
 
 rmSync(out, { recursive: true, force: true });
 json('', {});
-for (const name of USED) {
-  const [w, h, body] = pictures[name] ?? [64, 64, ART[name] ?? (() => { throw new Error('no picture called ' + name); })()];
-  image('p-' + name, png(svg(w, h, body), 360)); // 120 points wide at 3x
-}
-image('scene', png(svg(...pictures.scene), 1440));
+const picture = (asset, name, longest) => {
+  if (!pictures[name]) throw new Error('no picture called ' + name);
+  const [w, h, body] = pictures[name];
+  image(asset, png(svg(w, h, body), Math.round(w * longest / Math.max(w, h))));
+};
+for (const name of TILES) picture('tile-' + name, name, 540); // up to 180 points at 3x
+for (const name of STRAIGHT) picture('p-' + name, name + 'clear', 390);
+image('scene', png(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="900 0 900 540">${pictures.scene[2]}</svg>`, 1320)); // the end half, as the website shows it on a phone
 const P = '#0b5563', D = '#06343e', M = '#ffb71b';
 image('mark', png(svg(48, 48, markPaths(P, M)), 288));
 image('mark-deep', png(svg(48, 48, markPaths(D, '#ffffff')), 288));
@@ -46,7 +50,7 @@ json('AppIcon.appiconset/', { images: [
   { appearances: [{ appearance: 'luminosity', value: 'tinted' }], filename: 'icon-tinted.png', idiom: 'universal', platform: 'ios', size: '1024x1024' }] });
 for (const [f, ...c] of [['icon', P, '#ffffff', M], ['icon-dark', D, '#ffffff', M], ['icon-tinted', '#000000', '#ffffff', '#9a9a9a']]) writeFileSync(new URL(`AppIcon.appiconset/${f}.png`, out), icon(...c));
 
-for (const [name, hex] of Object.entries({ Marigold: M, AccentColor: P })) {
+for (const [name, hex] of Object.entries({ Sky: '#9fd8ea', AccentColor: P })) {
   const [red, green, blue] = [1, 3, 5].map((i) => '0x' + hex.slice(i, i + 2).toUpperCase());
   json(`${name}.colorset/`, { colors: [{ idiom: 'universal', color: { 'color-space': 'srgb', components: { alpha: '1.000', red, green, blue } } }] });
 }

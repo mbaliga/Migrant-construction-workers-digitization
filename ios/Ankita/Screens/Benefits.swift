@@ -138,7 +138,7 @@ struct RenewalScreen: View {
     @State private var tries = 0
 
     var body: some View {
-        Screen(title: { $0("renew_h") }, picture: "renew", ground: .marigold, back: app.back, read: { w in [status(w), w("renew_how")] }) {
+        Screen(title: { $0("renew_h") }, picture: "renew", back: app.back, read: { w in [status(w), w("renew_how")] }) {
             Loaded(load: load, retry: { load = .waiting; tries += 1 }) { card in
                 SavedNotice(isSaved: card.isSaved)
                 Row(picture: "calendar", title: status(app.words), detail: {

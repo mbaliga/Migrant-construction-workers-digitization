@@ -61,7 +61,8 @@ struct CardScreen: View {
     private func face(_ lines: [String]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 14) {
-                Picture(name: "worker", size: 86).background(Color.white, in: RoundedRectangle(cornerRadius: 6)).clipShape(RoundedRectangle(cornerRadius: 6))
+                Image(systemName: "person.fill").resizable().scaledToFit().padding(.horizontal, 12).padding(.top, 14) // never a face: the plain profile icon
+                    .foregroundStyle(Color.brick).frame(width: 78, height: 92, alignment: .bottom).background(Color.cream).clipShape(RoundedRectangle(cornerRadius: 6)).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
                         Text(line).style(i == 0 ? .sub : .small).foregroundStyle(.white)

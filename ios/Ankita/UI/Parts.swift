@@ -1,13 +1,20 @@
 import SwiftUI
 
-/// A drawing from the brand's own set. The words beside it say the same thing, so VoiceOver skips it.
+/// A picture from the brand's own set: tools and things, never people. The words beside it say the same thing, so VoiceOver skips it.
+/// It stands straight on the page. One that has only a colour square, because it is always a tile of a list, shows that.
 struct Picture: View {
     let name: String
     var size: CGFloat = 84
 
     var body: some View {
-        Image("p-" + name).resizable().scaledToFit().frame(width: size, height: size).accessibilityHidden(true)
+        if Picture.standsAlone(name) {
+            Image("p-" + name).resizable().scaledToFit().frame(width: size, height: size).accessibilityHidden(true)
+        } else {
+            Image("tile-" + name).resizable().frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: size * 0.12)).accessibilityHidden(true)
+        }
     }
+
+    static func standsAlone(_ name: String) -> Bool { UIImage(named: "p-" + name) != nil }
 }
 
 /// Peacock button for the main thing to do; white with an edge for the others. Always at least 60 points tall, for gloves and wet hands.
@@ -53,23 +60,21 @@ struct Press: ButtonStyle {
     }
 }
 
-/// A big picture over a few words, on mist with a peacock edge: the website's way round.
+/// A big picture in its colour square over a few words.
 struct Tile: View {
     let picture: String
     let title: String
-    var gold = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 10) {
-                Picture(name: picture, size: 80)
+            VStack(spacing: 0) {
+                Image("tile-" + picture).resizable().scaledToFit()
                 Text(title).style(.body, bold: true).multilineTextAlignment(.center).foregroundStyle(Color.ink)
+                    .padding(.horizontal, 8).padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 14)
-            .frame(maxWidth: .infinity, minHeight: 156, maxHeight: .infinity)
-            .background(gold ? Color.marigold : .mist)
-            .overlay(alignment: .bottom) { Rectangle().fill(Color.peacock).frame(height: 6) }
+            .background(Color.mist)
             .clipShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(Press())
@@ -206,7 +211,7 @@ struct Climb: View {
             ForEach(1..<5) { i in
                 VStack(spacing: 4) {
                     if i == reached {
-                        Image(systemName: status == "rejected" ? "xmark" : status == "paid" ? "checkmark" : "figure.stand")
+                        Image(systemName: status == "rejected" ? "xmark" : status == "paid" ? "checkmark" : "hourglass")
                             .font(.system(size: 22, weight: .bold)).foregroundStyle(status == "rejected" ? Color.brick : .deep)
                     }
                     Rectangle().fill(i <= reached ? (status == "rejected" && i == reached ? Color.brick : .marigold) : .line)

@@ -135,7 +135,11 @@ final class WordsTests: XCTestCase {
     }
 
     func testEveryPictureIsThere() {
-        for name in ["sms", "code", "secret", "web", "benefits", "form", "register", "help", "renew", "calendar", "marriage", "birth", "training", "pension", "death", "accident", "funeral",
-                     "nominee", "family", "agree", "list", "place", "board", "pay", "complaint", "cheat", "woman", "worker", "stop", "field"] { XCTAssertNotNil(UIImage(named: "p-" + name), name) }
+        for name in ["marriage", "birth", "training", "pension", "death", "accident", "funeral", "woman", "cheat", "nominee", "family", "renew", "place", "agree", "web", "benefits", "form", "help"] {
+            XCTAssertNotNil(UIImage(named: "tile-" + name), name)
+        }
+        for name in ["sms", "code", "secret", "card", "benefits", "form", "register", "help", "renew", "calendar", "nominee", "family", "agree", "list", "place", "board", "pay", "complaint", "stop", "field"] {
+            XCTAssertNotNil(UIImage(named: "p-" + name), name)
+        }
     }
 }

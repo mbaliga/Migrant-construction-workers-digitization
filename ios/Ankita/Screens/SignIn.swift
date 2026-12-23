@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The first screen: every language in its own letters, over the building site from the website.
+/// The first screen: every language in its own letters, over the big picture from the website.
 struct LanguageScreen: View {
     @EnvironmentObject var app: AppModel
     private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
@@ -8,39 +8,49 @@ struct LanguageScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             TrialStrip()
-            ScrollView {
-                VStack(spacing: 14) {
-                    HStack(spacing: 10) {
-                        Image("mark-deep").resizable().frame(width: 46, height: 46)
-                        Text("Ankita").style(.title, in: .en).foregroundStyle(Color.deep)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .padding(.top, 14)
-                    LazyVGrid(columns: columns, spacing: 12) {
-                        ForEach(Language.allCases) { l in
-                            Button { app.choose(l) } label: {
-                                Text(l.name).style(.heading, in: l).foregroundStyle(Color.ink)
-                                    .frame(maxWidth: .infinity, minHeight: 76)
-                                    .background(Color.white)
-                                    .overlay(alignment: .bottom) { Rectangle().fill(Color.peacock).frame(height: 6) }
-                                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                            }
-                            .buttonStyle(Press())
-                            .environment(\.layoutDirection, .leftToRight)
-                            .accessibilityIdentifier("language-\(l.rawValue)")
-                        }
-                    }
+            // Every language in sight at once, with the big picture in the room that is left. On a small phone, or with large letters, the list scrolls instead.
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: 0) {
+                    choices
+                    Color.sky.frame(minHeight: 120, idealHeight: 120, maxHeight: .infinity)
+                        .overlay(alignment: .bottomTrailing) { Image("scene").resizable().scaledToFill().accessibilityHidden(true) }
+                        .clipped()
+                        .environment(\.layoutDirection, .leftToRight)
                 }
-                .padding(.horizontal, 20).padding(.bottom, 12)
+                ScrollView { choices }
             }
-            Image("scene").resizable().scaledToFit().accessibilityHidden(true)
-                .environment(\.layoutDirection, .leftToRight)
             Text(app.words("notgov")).style(.small).foregroundStyle(.white).multilineTextAlignment(.center)
                 .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 4)
                 .frame(maxWidth: .infinity)
                 .background(Color.deep.ignoresSafeArea(edges: .bottom))
         }
-        .background(Color.marigold.ignoresSafeArea())
+        .background(Color.sky.ignoresSafeArea())
+    }
+
+    private var choices: some View {
+        VStack(spacing: 14) {
+            HStack(spacing: 10) {
+                Image("mark").resizable().frame(width: 46, height: 46)
+                Text("Ankita").style(.title, in: .en).foregroundStyle(Color.peacock)
+            }
+            .accessibilityElement(children: .combine)
+            .padding(.top, 14)
+            LazyVGrid(columns: columns, spacing: 12) {
+                ForEach(Language.allCases) { l in
+                    Button { app.choose(l) } label: {
+                        Text(l.name).style(.heading, in: l).foregroundStyle(Color.ink)
+                            .frame(maxWidth: .infinity, minHeight: 70)
+                            .background(Color.white)
+                            .overlay(alignment: .bottom) { Rectangle().fill(Color.peacock).frame(height: 6) }
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(Press())
+                    .environment(\.layoutDirection, .leftToRight)
+                    .accessibilityIdentifier("language-\(l.rawValue)")
+                }
+            }
+        }
+        .padding(.horizontal, 20).padding(.bottom, 12)
     }
 }
 
@@ -118,7 +128,7 @@ struct PhoneScreen: View {
     @State private var phone = ""
 
     var body: some View {
-        Screen(title: { $0("phone_h") }, picture: "sms", ground: .marigold, read: { [$0("phone_p"), $0("send_code"), $0("use_pin"), $0("staff_use")] }) {
+        Screen(title: { $0("phone_h") }, picture: "sms", ground: .sky, read: { [$0("phone_p"), $0("send_code"), $0("use_pin"), $0("staff_use")] }) {
             if app.wasSignedOut { Notice(text: app.words("e_session")) }
             Field(title: app.words("phone_h"), text: $phone, keyboard: .phonePad, content: .telephoneNumber, id: "phone")
             Text(app.words("phone_p")).style(.body).foregroundStyle(Color.ink)
@@ -148,7 +158,7 @@ struct CodeScreen: View {
     @State private var code = ""
 
     var body: some View {
-        Screen(title: { $0("otp_h") }, picture: "code", ground: .marigold, back: { steps.removeLast() }, read: { [$0("otp_p"), $0("cheat1")] }) {
+        Screen(title: { $0("otp_h") }, picture: "code", ground: .sky, back: { steps.removeLast() }, read: { [$0("otp_p"), $0("cheat1")] }) {
             Text(app.words("otp_p")).style(.body).foregroundStyle(Color.ink)
             Digits(text: $code, count: 6, label: app.words("otp_h"), content: .oneTimeCode, id: "code")
             WrongLine(key: work.problem)
@@ -179,7 +189,7 @@ struct WhichCardScreen: View {
     @State private var last = ""
 
     var body: some View {
-        Screen(title: { $0("many_h") }, picture: "card", ground: .marigold, back: { steps = [] }, read: { [$0("many_p")] }) {
+        Screen(title: { $0("many_h") }, picture: "card", ground: .sky, back: { steps = [] }, read: { [$0("many_p")] }) {
             Text(app.words("many_p")).style(.body).foregroundStyle(Color.ink)
             Field(title: app.words("last"), text: $last, keyboard: .numbersAndPunctuation, id: "last")
             WrongLine(key: work.problem)
@@ -206,7 +216,7 @@ struct StaffCodeScreen: View {
     @State private var code = ""
 
     var body: some View {
-        Screen(title: { $0("staff_h") }, picture: "field", ground: .marigold, back: { steps.removeLast() }, read: { [$0("staff_p")] }) {
+        Screen(title: { $0("staff_h") }, picture: "field", ground: .sky, back: { steps.removeLast() }, read: { [$0("staff_p")] }) {
             Text(app.words("staff_p")).style(.body).foregroundStyle(Color.ink)
             Field(title: app.words("staff_h"), text: Binding(get: { code }, set: { code = $0.uppercased() }), keyboard: .asciiCapable, id: "code")
             WrongLine(key: work.problem)
@@ -265,7 +275,7 @@ struct SetPinScreen: View {
     @State private var again = ""
 
     var body: some View {
-        Screen(title: { $0("pinset_h") }, picture: "secret", ground: .marigold, read: { [$0("pinset_p")] }) {
+        Screen(title: { $0("pinset_h") }, picture: "secret", ground: .sky, read: { [$0("pinset_p")] }) {
             Text(app.words("pinset_p")).style(.body).foregroundStyle(Color.ink)
             Text(app.words("pin")).style(.body, bold: true)
             Digits(text: $pin, count: 4, label: app.words("pin"), isSecret: true, id: "pin")
@@ -295,7 +305,7 @@ struct UsePinScreen: View {
     @State private var pin = ""
 
     var body: some View {
-        Screen(title: { $0("pinin_h") }, picture: byCard ? "card" : "secret", ground: .marigold, back: { steps.removeLast() }, read: { [$0(byCard ? "reg_p" : "phone_h"), $0("pin"), $0(byCard ? "staff_use" : "forgot")] }) {
+        Screen(title: { $0("pinin_h") }, picture: byCard ? "card" : "secret", ground: .sky, back: { steps.removeLast() }, read: { [$0(byCard ? "reg_p" : "phone_h"), $0("pin"), $0(byCard ? "staff_use" : "forgot")] }) {
             if byCard {
                 Field(title: app.words("reg_p"), text: Binding(get: { card }, set: { card = $0.uppercased() }), keyboard: .asciiCapable, id: "card-number")
             } else {
@@ -336,7 +346,7 @@ struct NewPinScreen: View {
     @State private var pin = ""
 
     var body: some View {
-        Screen(title: { $0("reset_h") }, picture: "secret", ground: .marigold, back: { steps.removeLast() }, read: { [$0(isDone ? "pin_done" : "reset_p")] }) {
+        Screen(title: { $0("reset_h") }, picture: "secret", ground: .sky, back: { steps.removeLast() }, read: { [$0(isDone ? "pin_done" : "reset_p")] }) {
             if isDone {
                 Notice(text: app.words("pin_done"), kind: .good)
                 BigButton(title: app.words("m_signin")) { steps = [.usePin] }

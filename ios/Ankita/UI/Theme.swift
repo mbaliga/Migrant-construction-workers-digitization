@@ -10,6 +10,8 @@ extension Color {
     static let ink = Color(red: 0x12 / 255, green: 0x27 / 255, blue: 0x2c / 255)
     static let soft = Color(red: 0x47 / 255, green: 0x62 / 255, blue: 0x6a / 255)
     static let line = Color(red: 0xc6 / 255, green: 0xdb / 255, blue: 0xd9 / 255)
+    static let sky = Color(red: 0x9f / 255, green: 0xd8 / 255, blue: 0xea / 255)
+    static let cream = Color(red: 0xff / 255, green: 0xf6 / 255, blue: 0xdf / 255)
     static let note = Color(red: 0xff / 255, green: 0xf3 / 255, blue: 0xd1 / 255)
 }
 
