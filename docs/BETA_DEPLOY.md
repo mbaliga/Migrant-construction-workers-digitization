@@ -65,6 +65,11 @@ The *Android beta* workflow builds both apps against `https://api.ankita.support
   signed with a throwaway key, so uninstall the old one before installing a newer one.
 - `ankita-play-bundles`: for Google Play. Unsigned until the upload key below exists.
 
+The look, the pictures and the launcher icons follow [site/BRAND.md](../site/BRAND.md): Ankita is a white ladder on peacock, Ankita Field a peacock
+ladder on marigold. The worker app is in English, Telugu and Hindi; the Field app is in English.
+*Apps with server* uses both apps on an emulator against this whole server: a worker's code, the office password, and a field tech who joins with a
+one-time code and signs a check-in.
+
 ## 4. Google Play internal testing
 
 These need the account holder; none of them can be automated.
@@ -83,6 +88,7 @@ These need the account holder; none of them can be automated.
 6. In each app: **Test and release → Testing → Internal testing → Create new release**, accept Play App Signing, upload that app's bundle, then
    **Next** and **Save and publish**.
 7. **Testers** tab: create an email list (up to 100 people per app), save, copy the opt-in link and send it to them.
+8. When you fill in **Main store listing**, the app icon and feature graphic for both apps are ready in [apps/play](../apps/play).
 
 Internal testing can start before the store listing is finished. Every wider track needs the privacy page live, the data safety form and the
 rest of [PLAY_RELEASE.md](PLAY_RELEASE.md). Internal-track builds carry the beta sign-in; the release workflow never puts it on another track.
