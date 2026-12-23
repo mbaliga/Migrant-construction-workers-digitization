@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 APKS, SIZE, DENSITY, FONT, PART = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
 WIDTH, HEIGHT = map(int, SIZE.split('x'))
 MANY, WHOLE, STAFF_NEW, STAFF_KNOWN, PHONE = '111111', '123456', '9876543211', '9876543212', '9876543210'
-bad = []
+bad, pressed = [], []
 
 
 class StandIn(BaseHTTPRequestHandler):
@@ -165,9 +165,10 @@ def tap(text):
     for i in range(12):
         n = find(text)
         if n is not None and whole(n, HEIGHT):
-            while i and (again := find(text)) is not None and box(again) != box(n):
-                n = again        # still gliding after the swipe: a tap would only stop it
+            while (again := find(text)) is not None and box(again) != box(n):
+                n = again        # still moving: a tap would only stop it, or land beside it
             press(n)
+            pressed.append(f'"{text}" at {box(n)}')
             time.sleep(1)
             return
         swipe(HEIGHT * 9 // 10, up=i < 6)
@@ -213,7 +214,7 @@ def look(where, button, *entries):
                 break
             swipe(HEIGHT * 9 // 10, up=k < 5)
         else:
-            raise SystemExit(f'FAIL: {where}: no box "{label}"; on screen: {[w for x in tree().iter("node") if (w := x.get("text"))]}')
+            raise SystemExit(f'FAIL: {where}: no box "{label}"; pressed last: {pressed[-2:]}; on screen: {[(w, box(x)) for x in tree().iter("node") if (w := x.get("text"))]}')
         press(there)
         top = wait_keyboard(True, 8)
         if top is None:
