@@ -13,7 +13,7 @@ The name is always written in the letters of the page it is on: Ankita, అం�
 
 | Name | Value | Where |
 |---|---|---|
-| Peacock | `#0b5563` | The mark, buttons, links, the cheats band |
+| Peacock | `#0b5563` | The mark, buttons, links |
 | Deep | `#06343e` | The ground: top strip, footer |
 | Marigold | `#ffb71b` | Money, the treads of steps, the main thing in many pictures |
 | Brick | `#c4432a` | Accidents, warnings, the Listen button. Nothing else. |
@@ -42,6 +42,7 @@ Digits are always 0 to 9, because that is how fees and phone numbers are printed
 - **One bold thing fills the square.** It must stand at least 4 to 1 against its ground; the build stops if it does not. Check it in grey and at 64 pixels.
 - **Grounds change from picture to picture.** Peacock and marigold are the anchors; sky, deep blue, leaf, pink, cream and brick go between them.
   Two pictures next to each other in a group never share a ground.
+- **The alert strip** ("Stay safe from cheats") is the one place three colours meet edge to edge: marigold, brick and sky, a whole section for each warning. The joins slant, top to the right, and mirror for Urdu; on a phone the sections stack as bands with slanted joins. Each picture stands straight on its section with no square, in a drawing made for that colour (`ALERT` in `art/pictures.mjs`; the build stops if one is too faint). Words are ink on marigold and sky, white on brick. No other section gets this treatment, so it keeps meaning "careful".
 - **Squares are for tiles only:** a picture that is a tile of its own in a grid or a list, like the benefits, the papers and "What do you need?".
   Everywhere else it stands straight on the page with no ground: page headers, section headers, steps, figures, notices and buttons.
   It keeps its sides and a pale shadow. White or marigold things would fade on a pale page, so there they turn peacock, brick or leaf (`CLEAR` in `art/pictures.mjs`).

@@ -143,15 +143,17 @@ function box(svg) {
   return [Math.floor(a), Math.floor(b), Math.ceil(c), Math.ceil(e)];
 }
 /** [width, height, drawing], cut close, so that it can stand on a line. */
-export function clear(n) {
+export function clear(n, own) {
   set.size = 1.7; reseed(100 + Object.keys(PICS).indexOf(n) * 37);
-  const parts = CLEAR[n] || PICS[n][2], draw = (sh) => parts.map((p) => typeof p === 'string' ? (sh ? '' : p) : typeof p === 'function' ? p(sh) : put(p[0], p[1], { ...p[2], ...(p[2]?.drop === undefined && { drop: [14, 16] }), shade: sh })).join('');
+  const parts = (!own && CLEAR[n]) || PICS[n][2], draw = (sh) => parts.map((p) => typeof p === 'string' ? (sh ? '' : p) : typeof p === 'function' ? p(sh) : put(p[0], p[1], { ...p[2], ...(p[2]?.drop === undefined && { drop: [14, 16] }), shade: sh })).join('');
   const o = `<g opacity=".2">${draw('#06343e')}</g>${draw(null)}`, [a, b, c, e] = box(o);
   return [c - a, e - b, `<g transform="translate(${-a} ${-b})">${o}</g>`];
 }
 /** The ones the site stands on a page, and their main colour. The ambulance is the odd one out: it stands on brick. */
 const STANDING = { worker: 'P', card: 'P', place: 'B', benefits: 'P', form: 'P', agree: 'P', board: 'D', register: 'P', renew: 'P', help: 'D', field: 'P', secret: 'D', accident: 'W', phonecall: 'B', calendar: 'P', pay: 'G', receipt: 'P',
   clinic: 'P', police: 'D', papers: 'P', getapp: 'P', sms: 'D', code: 'D', finger: 'P', nominee: 'P', late: 'D', complaint: 'D', web: 'P', list: 'P', eye: 'B', stop: 'B', bin: 'P', family: 'D', desk: 'D' };
+/** The three on the alert strip stand on its own colours: the lock on marigold, the receipt on brick, the phone on sky. */
+const ALERT = { secret: ['D', 'M'], receipt: ['W', 'B'], cheat: ['D', 'S'] };
 export function all() {
   const out = {}, weak = [];
   Object.entries(PICS).forEach(([n, [g, main, parts]], i) => {
@@ -162,6 +164,7 @@ export function all() {
   });
   if (weak.length) throw new Error(`The main thing is too close to its ground (needs 4 to 1): ${weak.join(', ')}`);
   for (const [n, c] of Object.entries(STANDING)) { const k = contrast(col(c), n === 'accident' ? '#c4432a' : '#e4f0ef'); if (k < 2.8) throw new Error(`${n} is too faint without its ground: ${k.toFixed(1)}`); out[`${n}clear`] = clear(n); }
+  for (const [n, [c, g]] of Object.entries(ALERT)) { const k = contrast(col(c), GROUND[g][0]); if (k < 4) throw new Error(`${n} is too faint on the alert strip: ${k.toFixed(1)}`); out[`${n}alertclear`] = clear(n, true); }
   out.scene = scene(); out.scenertl = scene(true); return out;
 }
 if (process.argv[1]?.endsWith('pictures.mjs') && process.argv[2]) fs.writeFileSync(process.argv[2], JSON.stringify(all()).replace(/([\]"]),"(?=[a-z]+":)/g, '$1,\n"') + '\n');
