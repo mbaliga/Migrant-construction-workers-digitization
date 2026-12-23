@@ -86,7 +86,7 @@ def fill(which, text):
 
 def fresh(app):
     shell('pm', 'clear', f'support.ankita.{app}.debug')
-    shell('am', 'start', '-W', '-n', f'support.ankita.{app}.debug/support.ankita.{app}.MainActivity')
+    shell('am', 'start', '-n', f'support.ankita.{app}.debug/support.ankita.{app}.MainActivity')
 
 
 def unlock():
@@ -171,7 +171,7 @@ def worker():
 
 def fresh_start(app):
     shell('am', 'force-stop', f'support.ankita.{app}.debug')
-    shell('am', 'start', '-W', '-n', f'support.ankita.{app}.debug/support.ankita.{app}.MainActivity')
+    shell('am', 'start', '-n', f'support.ankita.{app}.debug/support.ankita.{app}.MainActivity')
 
 
 def office():
