@@ -399,17 +399,25 @@ class WorkerService(
     private fun office(): AuthenticatedPrincipal = CurrentActor.requireStaffPerm(Perms.HIDE_WORKER, Role.SUPER_ADMIN, Role.STATE_ADMIN, Role.DISTRICT_COORDINATOR)
 
     /** Hidden records in the caller's districts, newest first. Records that were erased for good are not among them. */
-    fun hidden(limit: Int): List<HiddenWorker> {
-        office()
+    fun hidden(limit: Int): List<HiddenWorker> { office(); return hidden(limit, full = false) }
+
+    /** For a field tech when the family of a worker who cannot answer comes: names in full, to compare with their papers. */
+    fun hiddenForTech(limit: Int): List<HiddenWorker> {
+        CurrentActor.requirePerm(Perms.CONFIRM_ERASE); CurrentActor.require(Role.FIELD_TECH); CurrentActor.requireNotEmulated()
+        return hidden(limit, full = true)
+    }
+
+    private fun hidden(limit: Int, full: Boolean): List<HiddenWorker> {
         val rows = tx.runAsCurrent {
             named.query(
-                """SELECT w.id, w.full_name_enc, w.present_district, w.deleted_at, w.deleted_reason, w.hidden_by_role FROM worker w
+                """SELECT w.id, w.full_name_enc, w.present_district, w.deleted_at, w.deleted_reason, w.hidden_by_role,
+                          EXISTS (SELECT 1 FROM erase_request e WHERE e.worker_id = w.id AND e.status = 'open' AND e.expires_at > :now AND (e.path = 'family' OR e.worker_confirmed_at IS NOT NULL)) FROM worker w
                     WHERE w.deleted_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM erase_request e WHERE e.worker_id = w.id AND e.status = 'done')
-                    ORDER BY w.deleted_at DESC, w.id LIMIT :limit""", mapOf("limit" to limit),
+                    ORDER BY w.deleted_at DESC, w.id LIMIT :limit""", mapOf("limit" to limit, "now" to java.sql.Timestamp.from(clock.instant())),
             ) { rs, _ ->
                 val id = rs.getObject(1, UUID::class.java)
-                val name = try { columns.forRow("worker", id, id).dec("full_name_enc", rs.getBytes(2))?.let(Masking::name) } catch (e: CryptoException) { null }
-                name?.let { HiddenWorker(id, it, rs.getString(3), rs.getTimestamp(4).toInstant(), rs.getString(5), rs.getString(6)) }
+                val name = try { columns.forRow("worker", id, id).dec("full_name_enc", rs.getBytes(2))?.let { if (full) it else Masking.name(it) } } catch (e: CryptoException) { null }
+                name?.let { HiddenWorker(id, it, rs.getString(3), rs.getTimestamp(4).toInstant(), rs.getString(5), rs.getString(6), rs.getBoolean(7)) }
             }.filterNotNull()
         }
         audit.record("worker.hidden_list", "worker", null, detail = mapOf("count" to rows.size.toString()))
@@ -424,6 +432,7 @@ class WorkerService(
                 """SELECT w.phone_enc FROM worker w WHERE w.id = :id AND w.deleted_at IS NOT NULL
                       AND NOT EXISTS (SELECT 1 FROM erase_request e WHERE e.worker_id = w.id AND e.status = 'done') FOR UPDATE""", mapOf("id" to id),
             ) { rs, _ -> java.util.Optional.ofNullable(rs.getBytes(1)) }.firstOrNull() ?: throw NotFoundException("Worker not found", "worker_not_found")
+            erasure.dropFamily(id)
             val bidx = phone.map { columns.forRow("worker", id, id).dec("phone_enc", it) }.map { columns.blind.phone(it) }.orElse(null)
             named.update(
                 """UPDATE worker SET deleted_at = NULL, deleted_reason = NULL, hidden_by = NULL, hidden_by_role = NULL, phone_bidx = :b,
@@ -448,7 +457,7 @@ class WorkerService(
     fun erase(id: UUID, reason: String?): EraseResponse {
         val admin = CurrentActor.requireStaffPerm(Perms.MANAGE_USERS, Role.SUPER_ADMIN)
         val why = PiiAccess.requireReason(reason)
-        erasure.finish(id, admin)       // the worker's and a field tech's checks have to be there (409 `checks_missing`); this call is the third
+        erasure.finish(id, admin)       // the worker's and a field tech's checks have to be there (409 `checks_missing`); this call is the third. On the family's way: a hidden record, their yes with the papers, one admin; this call is the second admin
         audit.record("worker.erase", "worker", id, why)
         val bundleIds = tx.runAsCurrent {
             if (named.queryForObject("SELECT count(*) FROM worker WHERE id = :id", mapOf("id" to id), Int::class.java) == 0) throw NotFoundException("Worker not found", "worker_not_found")

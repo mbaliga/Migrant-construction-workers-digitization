@@ -13,7 +13,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.test.web.servlet.MvcResult
 
-/** One mobile number for everybody, roles and people an admin manages, hiding a record, and the three checks before one is deleted for good. */
+/** One mobile number for everybody, roles and people an admin manages, hiding a record, the three checks before one is deleted for good, and the steps for a worker who cannot answer. */
 class AccessAndDeletionTest : EnrollmentTestBase() {
     private val pin = "482159"
 
@@ -269,5 +269,109 @@ class AccessAndDeletionTest : EnrollmentTestBase() {
         assertTrue(runCatching { keyService.destroyKeys(id) }.isFailure)
         assertTrue(runCatching { owner.update("INSERT INTO erase_request (id, worker_id, status, asked_by, asked_by_role, expires_at) VALUES (?, ?, 'done', ?, 'super_admin', now())", UUID.randomUUID(), id, id) }.isFailure)
         assertFalse(AppProperties().unlinkedBundleErasure, "a form without a worker has nobody to ask either")
+    }
+
+    // ================================================================== a worker who cannot answer: hidden, family, two admins
+
+    private val papers = mapOf("cannot" to "died", "name" to "Lakshmi Devi", "relation" to "spouse", "papers" to listOf("death_certificate", "family_proof"))
+    private fun family(id: UUID, token: String, change: Map<String, Any> = emptyMap()) = post("/v1/workers/$id/erasure/family", token, papers + change)
+
+    /** A second admin with a sign-in of their own. */
+    private fun otherAdmin(): String { val phone = randomPhone(); addPerson(phone, roleId("Admin"), name = "Second Admin"); return token(phone, "office") }
+
+    @Test
+    fun `the worker cannot answer - hidden, then the family with papers, then two admins, in that order`() {
+        val phone = randomPhone(); val tech = newTechIn(); val sup = superToken(); val second = otherAdmin()
+        val id = workerId(createWorker(tech, workerBody(phone = phone)))
+        fun erase(t: String) = post("/v1/admin/workers/$id/erase", t, mapOf("reason" to "the family asked"))
+        fun approve(t: String) = post("/v1/admin/workers/$id/erasure/approve", t)
+        fun code(r: MvcResult, status: Int = 409) = r.expect(status).body()["code"].asText()
+
+        // 1. hidden first
+        assertEquals("not_hidden", code(family(id, tech.token)))
+        delete("/v1/workers/$id", tech.token, "reason" to "died").expect(204)
+        val seen = get("/v1/erasures/hidden", tech.token).expect(200).body().first { it["worker_id"].asText() == "$id" }
+        assertFalse(seen["name"].asText().contains("***")); assertFalse(seen["asked"].asBoolean())
+        assertTrue(get("/v1/erasures/hidden", newTechIn().token).expect(200).body().none { it["worker_id"].asText() == "$id" })
+        for (t in listOf(sup, stateToken())) get("/v1/erasures/hidden", t).expect(403)
+
+        // 2. the family, before a field tech of this area who has seen the papers; no admin before that
+        assertEquals("erasure_not_found", code(approve(sup), 404)); assertEquals("checks_missing", code(erase(sup)))
+        family(id, sup).expect(403); family(id, newTechIn().token).expect(404)
+        for ((k, v) in listOf("papers" to listOf("family_proof"), "papers" to listOf("death_certificate"), "papers" to listOf("family_proof", "death_certificate", "a letter"), "name" to " ", "relation" to "friend", "cannot" to "busy")) {
+            assertEquals(k, problemFields(family(id, tech.token, mapOf(k to v))).single().first)
+        }
+        val asked = family(id, tech.token).expect(200).body()
+        assertEquals("family", asked["path"].asText()); assertEquals("Lakshmi Devi", asked["family"]["name"].asText()); assertEquals(listOf("first_admin"), asked["missing"].map { it.asText() })
+        assertEquals("already_asked", code(family(id, tech.token)))
+        assertTrue(get("/v1/admin/workers/hidden", sup).expect(200).body().first { it["worker_id"].asText() == "$id" }["asked"].asBoolean())
+        val office = get("/v1/erasures", sup).expect(200)
+        assertFalse(office.text().contains("Lakshmi Devi"))
+        assertTrue(office.body().first { it["worker_id"].asText() == "$id" }["family"]["name"].asText().contains("***"))
+
+        // 3. one admin, who cannot be the second one too
+        assertEquals(listOf("first_admin"), erase(sup).expect(409).body()["missing"].map { it.asText() })
+        for (t in listOf(tech.token, stateToken())) approve(t).expect(403)
+        assertTrue(approve(sup).expect(200).body()["you_approved"].asBoolean()); approve(sup).expect(200)
+        assertEquals("same_person", code(erase(sup)))
+        assertEquals("approved_already", code(approve(second)))
+        assertFalse(get("/v1/erasures", second).expect(200).body().first { it["worker_id"].asText() == "$id" }["you_approved"].asBoolean())
+
+        // 4. another admin
+        assertTrue(erase(second).expect(200).body()["keys_destroyed"].asInt() > 0)
+        erase(second).expect(200)                                                                                        // a repeat changes nothing
+        assertTrue(get("/v1/erasures/hidden", tech.token).expect(200).body().none { it["worker_id"].asText() == "$id" })
+        assertNull(owner.queryForObject("SELECT family_name_enc FROM erase_request WHERE worker_id = ? AND status = 'done'", ByteArray::class.java, id))
+        family(id, tech.token).expect(404)
+        assertEquals(0, owner.queryForObject("SELECT count(*) FROM audit_log WHERE detail::text LIKE '%Lakshmi%' OR reason LIKE '%Lakshmi%'", Int::class.java))
+    }
+
+    @Test
+    fun `the family's yes ends when the record comes back, and never replaces a worker who has answered`() {
+        val phone = randomPhone(); val tech = newTechIn(); val sup = superToken()
+        val id = workerId(createWorker(tech, workerBody(phone = phone))); giveConsents(tech, id); activate(tech, id).expect(200)
+        delete("/v1/workers/$id", tech.token, "reason" to "moved away").expect(204)
+        val away = mapOf("cannot" to "cannot_reach", "papers" to listOf("family_proof"))
+        family(id, tech.token, away).expect(200); post("/v1/admin/workers/$id/erasure/approve", sup).expect(200)
+
+        // the worker turns up: the office brings the record back, and all of it starts again
+        post("/v1/admin/workers/$id/restore", sup).expect(204)
+        assertTrue(get("/v1/erasures", sup).expect(200).body().none { it["worker_id"].asText() == "$id" })
+        val me = workerLogin(phone)["access_token"].asText()
+        assertFalse(get("/v1/me/erasure", me).expect(200).body()["open"].asBoolean())
+        post("/v1/me/erasure", me).expect(200)
+        assertEquals("not_family", post("/v1/admin/workers/$id/erasure/approve", sup).expect(409).body()["code"].asText())
+        delete("/v1/workers/$id", tech.token, "reason" to "entered twice").expect(204)
+        assertEquals("already_asked", family(id, tech.token, away).expect(409).body()["code"].asText())                  // the worker's own yes stands
+
+        // a request that only waited for the worker gives way to the family
+        val other = workerId(createWorker(tech))
+        post("/v1/workers/$other/erasure", tech.token, mapOf("reason" to "asked at the site")).expect(200)
+        delete("/v1/workers/$other", tech.token, "reason" to "died").expect(204)
+        assertEquals("family", family(other, tech.token).expect(200).body()["path"].asText())
+        delete("/v1/workers/$other/erasure", sup).expect(204)                                                            // an admin says no: it stays hidden
+        assertFalse(get("/v1/admin/workers/hidden", sup).expect(200).body().first { it["worker_id"].asText() == "$other" }["asked"].asBoolean())
+    }
+
+    @Test
+    fun `on the family's way too, one person is one check, and the database holds the order`() {
+        val region = newRegion(); val phone = randomPhone()
+        addPerson(phone, roleId("Field tech"), region)
+        val t = token(phone, "field"); val colleague = newTechIn(region)
+        val id = workerId(createWorker(colleague, workerBody(phone = phone)))
+        delete("/v1/workers/$id", colleague.token, "reason" to "test").expect(204)
+        assertEquals("same_person", family(id, t).expect(409).body()["code"].asText())                                   // hiding gave the mobile back, and still it is theirs
+        // a field tech who is an admin as well cannot approve what they checked
+        val both = randomPhone(); addPerson(both, roleId("Field tech"), region); addPerson(both, roleId("Admin"), name = "Second Admin")
+        family(id, token(both, "field")).expect(200)
+        assertEquals("same_person", post("/v1/admin/workers/$id/erasure/approve", token(both, "office")).expect(409).body()["code"].asText())
+
+        val done = "UPDATE erase_request SET status = 'done', admin_id = (SELECT id FROM admin_user WHERE role = 'super_admin' LIMIT 1) WHERE worker_id = ?"
+        assertTrue(runCatching { owner.update(done, id) }.isFailure, "no first admin")
+        assertTrue(runCatching { owner.update(done.replace("SET ", "SET first_admin_at = now(), first_admin_id = (SELECT id FROM admin_user WHERE role = 'super_admin' LIMIT 1), "), id) }.isFailure, "one admin twice")
+        assertTrue(runCatching { owner.update("UPDATE erase_request SET family_papers = '{death_certificate}' WHERE worker_id = ?", id) }.isFailure, "papers")
+        val shown = newWorker(region = region)
+        assertTrue(runCatching { owner.update("INSERT INTO erase_request (id, worker_id, asked_by, asked_by_role, path, cannot, family_relation, family_papers, family_confirmed_at, tech_id, tech_confirmed_at, expires_at) SELECT gen_random_uuid(), ?, asked_by, asked_by_role, path, cannot, family_relation, family_papers, now(), tech_id, now(), expires_at FROM erase_request WHERE worker_id = ?", shown, id) }.isFailure, "not hidden")
+        assertTrue(runCatching { keyService.destroyKeys(id) }.isFailure)
     }
 }
