@@ -27,6 +27,7 @@ jobs:
   test:
     strategy:
       fail-fast: false
+      max-parallel: 3 # GitHub lends about four Macs at once, and gives up a job that waits too long for one
       matrix:
         part:
           - { name: rules and English, only: "-only-testing:AnkitaTests -only-testing:AnkitaUITests/ScreensTests/testEveryScreen -only-testing:AnkitaUITests/ScreensTests/testWrongCode" }
