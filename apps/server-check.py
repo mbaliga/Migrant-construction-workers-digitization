@@ -41,7 +41,7 @@ def phone_state():
     """Is it the phone (asleep, locked, busy) or the app?"""
     for what, words in (('power', 'mWakefulness=|mLastUserActivityTime=|mStayOn='), ('window', 'mCurrentFocus|mFocusedApp|isKeyguardShowing|mDreamingLockscreen')):
         print(shell(f"dumpsys {what} | grep -E '{words}'", check=False))
-    print(adb('logcat', '-d', '-t', '400', 'AndroidRuntime:E', 'ActivityManager:W', 'ActivityTaskManager:I', 'keystore2:W', '*:S', check=False).decode(errors='replace')[-5000:])
+    print(adb('logcat', '-d', 'AndroidRuntime:E', 'ActivityManager:I', 'ActivityTaskManager:I', '*:S', check=False).decode(errors='replace')[-5000:])
 
 
 def words(ns=None):
@@ -93,9 +93,37 @@ def fill(which, text):
     shell('input', 'text', "'" + text + "'")
 
 
+def in_front(pattern, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        if re.search(r'mCurrentFocus=Window\{.*' + pattern, shell('dumpsys window | grep mCurrentFocus', check=False)):
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def launch(app):
+    """Opens the app and waits until its window is in front. A start that Android drops is asked for once more; a crash still fails the run at the end."""
+    package = f'support.ankita.{app}.debug'
+    for _ in range(2):
+        shell('am', 'start', '-n', f'{package}/support.ankita.{app}.MainActivity')
+        if in_front(re.escape(package), 30):
+            return
+        print(f'     {app}: not in front after 30 s')
+        phone_state()
+    raise SystemExit(f'FAIL: {app} does not open')
+
+
+def home():
+    # stopping or wiping the app that is in front brings up the home screen, and an app opened before that is drawn gets lost on a slow machine
+    shell('input', 'keyevent', 'KEYCODE_HOME')
+    in_front('[Ll]auncher', 30)
+
+
 def fresh(app):
+    home()
     shell('pm', 'clear', f'support.ankita.{app}.debug')
-    shell('am', 'start', '-n', f'support.ankita.{app}.debug/support.ankita.{app}.MainActivity')
+    launch(app)
 
 
 def unlock():
@@ -181,8 +209,9 @@ def worker():
 
 
 def fresh_start(app):
+    home()
     shell('am', 'force-stop', f'support.ankita.{app}.debug')
-    shell('am', 'start', '-n', f'support.ankita.{app}.debug/support.ankita.{app}.MainActivity')
+    launch(app)
 
 
 def office():
@@ -237,10 +266,6 @@ def tech():
 
 def main():
     shell('settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0')
-    print('screen goes off after', shell('settings', 'get', 'system', 'screen_off_timeout').strip(), 'ms')
-    # with a PIN set, a phone that falls asleep between two steps is locked, and nothing can be opened or read any more
-    shell('svc', 'power', 'stayon', 'true')
-    shell('settings', 'put', 'system', 'screen_off_timeout', '1800000')
     shell('locksettings', 'set-pin', LOCK)
     for app in ('worker', 'field'):
         adb('install', '-r', f'{sys.argv[1]}/{app}-debug.apk')
