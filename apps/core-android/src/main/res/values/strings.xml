@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="core_beta_notice">Beta: sample data only. Do not enter anyone\'s real details.</string>
     <string name="core_listen">Listen</string>
     <string name="core_stop">Stop</string>
     <string name="core_back">Back</string>
@@ -29,4 +30,5 @@
     <string name="core_err_rate_limited">Too many tries. Please wait a little.</string>
     <string name="core_err_not_configured">This sign-in is not set up yet.</string>
     <string name="core_err_generic">Something went wrong. Please try again.</string>
+    <string name="core_name">Ankita</string>
 </resources>

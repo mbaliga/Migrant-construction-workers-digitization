@@ -103,7 +103,8 @@ jobs:
       - name: Check the admin sign-in settings (field app)
         # Not secrets: repository VARIABLES (Settings > Secrets and variables > Actions > Variables). Without an issuer the release
         # build has no admin sign-in at all (the dev password login exists in debug builds only).
-        if: inputs.app == 'field'
+        # The internal track is the beta (docs/BETA_DEPLOY.md): its builds use the beta server's own office sign-in instead.
+        if: inputs.app == 'field' && inputs.track != 'internal'
         env:
           OIDC_ISSUER: ${{ vars.OIDC_ISSUER }}
           OIDC_CLIENT_ID: ${{ vars.OIDC_CLIENT_ID }}
@@ -136,9 +137,12 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           OIDC_ISSUER: ${{ vars.OIDC_ISSUER }}
           OIDC_CLIENT_ID: ${{ vars.OIDC_CLIENT_ID }}
+          TRACK: ${{ inputs.track }}
         run: |
           oidc=()
-          if [ "$APP" = "field" ]; then
+          if [ "$TRACK" = internal ]; then
+            oidc+=("-Pbeta=true")   # beta notice + beta sign-in; never on the closed, open or production tracks
+          elif [ "$APP" = "field" ]; then
             oidc+=("-PoidcIssuer=$OIDC_ISSUER")
             [ -z "$OIDC_CLIENT_ID" ] || oidc+=("-PoidcClientId=$OIDC_CLIENT_ID")
           fi

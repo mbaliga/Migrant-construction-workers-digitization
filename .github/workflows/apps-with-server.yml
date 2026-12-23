@@ -1,0 +1,64 @@
+# The two Android apps used on an emulator against the real beta server stack (deploy/): sign-ins of all three kinds and a signed check-in.
+name: Apps with server
+on:
+  push:
+    paths: ["apps/**", "shared-model/**", "api/**", "deploy/**", ".github/workflows/apps-with-server.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apps-with-server-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  use:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      API_DOMAIN: api.ankita.test
+      APP_DOMAIN: app.ankita.test
+      TLS_LINE: tls internal
+      SEED_WORKERS: "400"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Start the server and build the apps
+        run: |
+          echo "127.0.0.1 $API_DOMAIN $APP_DOMAIN" | sudo tee -a /etc/hosts
+          export ANKITA_STATE="$RUNNER_TEMP/ankita" SEED_OUT_DIR="$RUNNER_TEMP/seed"
+          mkdir -p "$ANKITA_STATE" "$SEED_OUT_DIR" && chmod 777 "$SEED_OUT_DIR"
+          echo "ANKITA_STATE=$ANKITA_STATE" >> "$GITHUB_ENV"; echo "BETA_ENV=$ANKITA_STATE/beta.env" >> "$GITHUB_ENV"
+          (deploy/ankita up > up.log 2>&1; echo $? > up.code) &
+          ./gradlew -p apps -Papps.android=true --console=plain :worker:assembleDebug :field:assembleDebug
+          wait
+          [ "$(cat up.code)" = 0 ] || { tail -80 up.log; exit 1; }
+          mkdir -p apks && cp apps/*/build/outputs/apk/debug/*-debug.apk apks/ && ls -l apks
+          # debug builds talk to this machine's port 8080; the server itself publishes only its web door
+          docker run -d --name door --network ankita_edge -p 127.0.0.1:8080:8080 ankita-web:local caddy reverse-proxy --from :8080 --to api:8080
+          sleep 3; curl -fsS http://127.0.0.1:8080/actuator/health
+      - name: Start an emulator
+        run: |
+          export ANDROID_AVD_HOME="$HOME/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"; image="system-images;android-34;google_apis;x86_64"
+          (yes || true) | "$sdk/sdkmanager" --install emulator platform-tools "$image" > /dev/null
+          echo no | "$sdk/avdmanager" create avd -n t -k "$image" --device pixel_5 > /dev/null
+          echo 'hw.keyboard=yes' >> "$ANDROID_AVD_HOME/t.avd/config.ini"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          timeout 200 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' \
+            || { tail -40 emulator.log; exit 1; }
+      - name: Use both apps
+        run: python3 apps/server-check.py apks
+      - name: Server log
+        if: failure()
+        run: docker compose --env-file "$BETA_ENV" -f deploy/compose.yml logs --tail 60 api || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: app-pictures, path: shots/*, retention-days: 14 }

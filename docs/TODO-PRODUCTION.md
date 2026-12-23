@@ -24,7 +24,8 @@
 - [ ] Schedule monthly `audit_log_ensure_partition(next_month)`; partitions exist only through 2028-12, rows beyond land in the default partition
 - [ ] Audit hash-chain verification job and external anchoring (periodic head hash to WORM storage) so truncation of the tail is detectable
 - [ ] change_log pruning/compaction and a cursor-expiry policy for devices that stay offline for long
-- [ ] TLS is assumed to terminate at the edge; add HSTS, trusted-proxy configuration, CORS allow-list for the admin console, and rate limiting at the gateway
+- [ ] TLS is assumed to terminate at the edge; add HSTS, trusted-proxy configuration, and rate limiting at the gateway (the web sign-in is served from the same origin as its API, so it needs no CORS allow-list)
+- [ ] `analytics.team_output_by_day` and `analytics.origin_states` read the base tables on every call; move them into the nightly rollup before the worker table grows past about a million rows
 - [ ] API container: Dockerfile build was not verified in this environment (TLS interception blocked the Gradle download inside docker build); run `docker compose build` in CI and add an image scan
 - [ ] CI runs on GitHub-hosted runners with Docker for Testcontainers; add dependency/vulnerability scanning and SBOM
 
@@ -184,7 +185,6 @@ Consolidated list of everything that stands between this build and a real deploy
 - [ ] No certificate pinning for `api.ankita.support`; decide after the hosting/CDN choice (pin the intermediate, with a backup pin)
 - [ ] `https://ankita.support/.well-known/assetlinks.json` with the field app's Play app-signing SHA-256, else invite links open the browser instead of the app
 - [ ] OIDC issuer/client id for the field app are build properties with empty defaults; register the client at the NGO IdP and pass `-PoidcIssuer/-PoidcClientId` in the release workflow
-- [ ] Inter font not bundled (system font); add the Hyle font subset if the design review needs it; add hyle and shared-libraries as submodules
 - [ ] Field enrol is a skeleton: the `DocumentCapture` seam has no scanner/OCR yet (fields-only bundles), no voice notes, no upload of files to the returned URLs
 - [ ] Apps call proposed endpoints (`/v1/me/profile`, `/v1/me/tech-summary`, `/v1/admin/dashboard/{card}`, `/v1/me/schemes/{code}/listen`, ...) that must be deployed and added to docs/openapi.yaml; until then the apps fall back or show "not available yet"
 - [ ] Signing out in the field app drops queued offline edits that were not yet pushed; warn and offer "sync first" before sign-out

@@ -28,6 +28,8 @@ in each operation's description.
 
 ## Authentication flows
 
+Step by step for each client, with the signing details for iPhone and the web: [`SIGN_IN.md`](SIGN_IN.md).
+
 All tokens are ES256 JWTs (`Authorization: Bearer ...`, 15 min by default) with claims `sub`, `role`, `region_ids`, `perms`, `device_id`; refresh with
 `POST /v1/auth/refresh` (rotating refresh token), end a session with `POST /v1/auth/logout`, inspect with `GET /v1/auth/me`.
 
@@ -126,7 +128,7 @@ Details and the proof that the cursor cannot skip rows: [`sync.md`](sync.md). **
 | `POST /v1/admin/workers`, `PATCH /v1/admin/workers/{id}` | Office add / override of a worker (`override_worker`). Same body, validation, dedupe and consent rules as the tech endpoint plus `reason` (10-500 characters; 422 `reason.required` / `reason.too_short`); create needs `region_id`. PATCH needs `If-Match: "<version>"` (428 `if_match_required`); a stale version is 409 `version_conflict` with `conflict_id`, i.e. an override never auto-wins. Records get `record_source` `admin_direct` / `admin_override`; an append-only `record_override` row (field names, versions, reason, never values) is written and its id returned in `X-Record-Override`. |
 | `POST/PATCH /v1/admin/workers/{id}/dependants[/{dependantId}]`, `POST/PUT /v1/admin/workers/{id}/nominees`, `PATCH .../nominees/{nomineeId}`, `POST /v1/admin/workers/{id}/enrollments`, `PATCH /v1/admin/enrollments/{id}` | The same add / override pattern for family and enrollments. |
 | `GET /v1/admin/workers/{id}/overrides` | Who added or changed what and why (field names only), any admin in the region. |
-| `GET /v1/admin/dashboard/{overview\|field-team\|renewals}` | Canned dashboards over the analytics views with the same guard, region scoping, `<10` suppression and audit as `ask`. Overview: enrollments by district/status, funnel met -> paid, renewals 30/60/90, claims stuck > 30 days, category totals (only with `view_social_category`, else listed in `omitted_tiles`). |
+| `GET /v1/admin/dashboard/{overview\|field-team\|renewals\|activity\|workers}` | Canned dashboards over the analytics views with the same guard, region scoping, `<10` suppression and audit as `ask`. Overview: enrollments by district/status, funnel met -> paid, renewals 30/60/90, claims stuck > 30 days, category totals (only with `view_social_category`, else listed in `omitted_tiles`). `activity?from=&to=`: the team's work per day, for trends. `workers`: home states, funnel and stuck claims for the whole area. |
 | `GET /v1/workers/{id}/social-category` | Needs `view_social_category`; every read is audited. Never part of lists or exports. |
 | `GET /v1/admin/workers/{id}/eligibility?as_of=` | Eligibility as of a date, with the rule that decided it. |
 | `GET/POST/PUT/DELETE /v1/admin/scheme-rules` | Scheme rule management (super/state admin); changes queue an eligibility recompute. |

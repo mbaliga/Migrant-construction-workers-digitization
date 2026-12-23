@@ -186,7 +186,7 @@ class ClaimService(
         val cutoff = today().minusDays(days.toLong())
         val rows = tx.runAsCurrent {
             named.query(
-                "$select WHERE c.deleted_at IS NULL AND c.status IN ('filed', 'under_review') AND coalesce(c.filed_on, c.status_changed_at::date) <= :cutoff ORDER BY coalesce(c.filed_on, c.status_changed_at::date), c.id LIMIT :lim OFFSET :off",
+                "$select WHERE c.deleted_at IS NULL AND c.status IN ('filed', 'under_review') AND coalesce(c.filed_on, (c.status_changed_at AT TIME ZONE 'Asia/Kolkata')::date) <= :cutoff ORDER BY coalesce(c.filed_on, (c.status_changed_at AT TIME ZONE 'Asia/Kolkata')::date), c.id LIMIT :lim OFFSET :off",
                 mapOf("cutoff" to java.sql.Date.valueOf(cutoff), "lim" to limit + 1, "off" to offset),
             ) { rs, _ -> view(rs) }
         }

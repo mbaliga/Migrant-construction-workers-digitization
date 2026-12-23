@@ -11,18 +11,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Face
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,7 +26,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -46,12 +38,14 @@ import support.ankita.api.schemes.HomeChip
 import support.ankita.api.schemes.SchemeChips
 import support.ankita.api.voice.VoiceIntent
 import support.ankita.api.voice.VoiceIntents
+import support.ankita.core.R.drawable as Pictures
 import support.ankita.core.ui.BigButton
 import support.ankita.core.ui.Dates
 import support.ankita.core.ui.ErrorPanel
 import support.ankita.core.ui.ErrorText
 import support.ankita.core.ui.Load
 import support.ankita.core.ui.Loading
+import support.ankita.core.ui.Picture
 import support.ankita.core.ui.QuietButton
 import support.ankita.core.ui.StateChip
 import support.ankita.core.ui.StateGlyph
@@ -76,13 +70,16 @@ fun chipLabel(c: HomeChip): ChipLabel = when (c.kind) {
     ChipKind.UNKNOWN -> ChipLabel(StateGlyph.EMPTY, stringResource(R.string.w_chip_unknown))
 }
 
-/** Icon-first: one picture per kind of benefit. */
-fun benefitIcon(c: SchemeChip): ImageVector = when (c.benefitType) {
-    "education", "scholarship" -> Icons.Filled.Star
-    "death", "accident", "funeral" -> Icons.Filled.Favorite
-    "maternity", "marriage" -> Icons.Filled.Face
-    "medical", "health" -> Icons.Filled.Info
-    else -> if (c.renewalDue) Icons.Filled.Warning else Icons.Filled.DateRange
+/** One picture for each benefit, by the server's scheme code: the same ones the website uses. */
+fun benefitPicture(schemeCode: String): Int = when (schemeCode) {
+    "DEATH_NATURAL" -> Pictures.pic_death
+    "DEATH_ACCIDENTAL" -> Pictures.pic_accident
+    "FUNERAL_EXPENSES" -> Pictures.pic_funeral
+    "EDU_SCHOLARSHIP" -> Pictures.pic_training
+    "MATERNITY" -> Pictures.pic_birth
+    "MARRIAGE_ASSISTANCE" -> Pictures.pic_marriage
+    "PENSION" -> Pictures.pic_pension
+    else -> Pictures.pic_benefits
 }
 
 /** W6: home, my schemes. Works offline from the last saved list (shown as such). */
@@ -105,7 +102,7 @@ fun HomeScreen(onScheme: (String) -> Unit, onAsk: () -> Unit, onRenewal: () -> U
                 chips.zip(labels).forEach { (c, label) ->
                     Card(Modifier.fillMaxWidth().clickable { onScheme(c.chip.schemeCode) }) {
                         Row(Modifier.padding(16.dp).heightIn(min = Tokens.BigTouch), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(benefitIcon(c.chip), contentDescription = null, modifier = Modifier.size(40.dp))
+                            Picture(benefitPicture(c.chip.schemeCode))
                             Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(c.chip.name, style = MaterialTheme.typography.titleMedium)
                                 StateChip(label.glyph, label.word)
@@ -117,7 +114,7 @@ fun HomeScreen(onScheme: (String) -> Unit, onAsk: () -> Unit, onRenewal: () -> U
                 QuietButton(stringResource(support.ankita.core.R.string.core_retry), load.reload, icon = Icons.Filled.Refresh)
             }
         }
-        BigButton(stringResource(R.string.w_ask), onAsk, icon = Icons.Filled.Call, accent = true)
+        BigButton(stringResource(R.string.w_ask), onAsk, icon = Icons.Filled.Call)
     }
 }
 
@@ -142,13 +139,13 @@ fun SchemeDetailScreen(code: String, onBack: () -> Unit, onStartClaim: () -> Uni
             is Load.Loading -> Loading(Modifier.heightIn(min = 200.dp))
             is Load.Failed -> ErrorPanel(stringResource(ErrorText.of(s.error)), load.reload)
             is Load.Ready -> if (chip != null && home != null && label != null) {
-                Icon(benefitIcon(chip), contentDescription = null, modifier = Modifier.size(56.dp))
+                Picture(benefitPicture(chip.schemeCode), size = 112.dp)
                 StateChip(label.glyph, label.word)
                 if (chip.reason.isNotBlank()) Text(chip.reason, style = MaterialTheme.typography.bodyLarge)
                 amount?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
                 nomineeLines.forEach { Text(it, style = MaterialTheme.typography.bodyLarge) }
-                if (home.kind == ChipKind.ACTIVE) BigButton(stringResource(R.string.w_start_claim), onStartClaim, accent = true)
-                if (home.kind == ChipKind.RENEWAL_DUE) BigButton(stringResource(R.string.w_see_renewal), onRenewal, accent = true)
+                if (home.kind == ChipKind.ACTIVE) BigButton(stringResource(R.string.w_start_claim), onStartClaim)
+                if (home.kind == ChipKind.RENEWAL_DUE) BigButton(stringResource(R.string.w_see_renewal), onRenewal)
             } else {
                 ErrorPanel(stringResource(support.ankita.core.R.string.core_err_not_found), null)
             }
@@ -179,7 +176,7 @@ fun AskScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
                 val intent = if (text == null) VoiceIntent.UNKNOWN else VoiceIntents.match(text)
                 val route = when (intent) {
                     VoiceIntent.SCHOLARSHIP -> runCatching {
-                        app.core.api.mySchemes().value.firstOrNull { it.benefitType == "education" || it.schemeCode.contains("scholar") }
+                        app.core.api.mySchemes().value.firstOrNull { it.schemeCode.contains("scholar", ignoreCase = true) }
                     }.getOrNull()?.let { Routes.scheme(it.schemeCode) } ?: Routes.HOME
                     VoiceIntent.MY_SCHEMES -> Routes.HOME
                     VoiceIntent.CLAIM_STATUS -> Routes.CLAIMS
@@ -200,7 +197,7 @@ fun AskScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
     }
     WScreen(stringResource(R.string.w_ask_title), stringResource(R.string.w_ask_hint), onBack = onBack) {
         Text(stringResource(R.string.w_ask_hint), style = MaterialTheme.typography.bodyLarge)
-        BigButton(stringResource(R.string.w_ask_speak), icon = Icons.Filled.Call, accent = true, enabled = !listening, onClick = {
+        BigButton(stringResource(R.string.w_ask_speak), icon = Icons.Filled.Call, enabled = !listening, onClick = {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) ask()
             else permission.launch(Manifest.permission.RECORD_AUDIO)
         })

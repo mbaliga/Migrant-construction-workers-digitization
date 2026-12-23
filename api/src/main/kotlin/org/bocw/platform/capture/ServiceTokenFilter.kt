@@ -5,11 +5,11 @@ import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import java.security.MessageDigest
 import org.bocw.platform.common.AppProperties
+import org.bocw.platform.common.DeployProfiles
 import org.bocw.platform.common.SecurityContributor
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.env.Environment
-import org.springframework.core.env.Profiles
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.core.context.SecurityContextHolder
@@ -63,7 +63,7 @@ class ServiceTokenConfig {
     fun serviceTokenContributor(props: AppProperties, env: Environment): SecurityContributor {
         val token = props.mlWorker.serviceToken
         check(token.isNotBlank()) { "bocw.ml-worker.service-token (ML_SERVICE_TOKEN) must be set" }
-        check(!(env.acceptsProfiles(Profiles.of("prod")) && token == ServiceAuth.DEV_DEFAULT_TOKEN)) { "ML_SERVICE_TOKEN must not be the development default under profile prod" }
+        check(!(DeployProfiles.isPublic(env) && token == ServiceAuth.DEV_DEFAULT_TOKEN)) { "ML_SERVICE_TOKEN must not be the development default under profile prod or beta" }
         return SecurityContributor { http ->
             http.addFilterAfter(ServiceTokenFilter(token), UsernamePasswordAuthenticationFilter::class.java)
         }

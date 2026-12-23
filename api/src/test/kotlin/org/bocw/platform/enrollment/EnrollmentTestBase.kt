@@ -8,6 +8,7 @@ import org.bocw.platform.crypto.FieldCipher
 import org.bocw.platform.crypto.KeyService
 import org.bocw.platform.fieldops.FieldopsTestBase
 import org.bocw.platform.identity.AdminDemo
+import org.bocw.platform.todayInIndia
 import org.bocw.shared.enums.DocumentAttached
 import org.bocw.shared.enums.DurationUnit
 import org.bocw.shared.enums.MembershipTerm
@@ -76,7 +77,7 @@ abstract class EnrollmentTestBase : FieldopsTestBase() {
     var nameCounter = 0
     fun uniqueName(): String = "Fakeperson${UUID.randomUUID().toString().replace("-", "").take(8)} Testsurname"
 
-    fun today(): LocalDate = LocalDate.now()
+    fun today(): LocalDate = todayInIndia()
     fun dobYearsAgo(years: Int): String = today().minusYears(years.toLong()).toString()
 
     fun workerBody(name: String = uniqueName(), phone: String? = randomPhone(), extra: Map<String, Any?> = emptyMap()): MutableMap<String, Any?> {

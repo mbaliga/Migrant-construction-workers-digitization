@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import java.time.Instant
 import kotlinx.coroutines.launch
 import support.ankita.api.http.ApiException
 import support.ankita.api.model.ConsentRequest
@@ -42,11 +43,11 @@ import support.ankita.api.model.WorkerDetail
 import support.ankita.api.model.WorkerFields
 import support.ankita.api.validation.FormRules
 import support.ankita.core.ui.BigButton
-import support.ankita.core.ui.CapsuleField
 import support.ankita.core.ui.Dates
 import support.ankita.core.ui.ErrorPanel
 import support.ankita.core.ui.ErrorText
 import support.ankita.core.ui.FullSheetConfirm
+import support.ankita.core.ui.InputField
 import support.ankita.core.ui.Load
 import support.ankita.core.ui.Loading
 import support.ankita.core.ui.QuietButton
@@ -58,7 +59,6 @@ import support.ankita.worker.R
 import support.ankita.worker.Routes
 import support.ankita.worker.ui.LocalWorkerApp
 import support.ankita.worker.ui.WScreen
-import java.time.Instant
 
 private data class RecordData(val worker: WorkerDetail, val enrollment: EnrollmentView?, val stale: Boolean)
 
@@ -134,7 +134,7 @@ fun RenewalScreen(onBack: () -> Unit, onHelp: () -> Unit) {
             is Load.Ready -> {
                 Text(dueText, style = MaterialTheme.typography.titleLarge)
                 Text(how, style = MaterialTheme.typography.bodyLarge)
-                BigButton(stringResource(R.string.w_help_call), onHelp, icon = Icons.Filled.Call, accent = true)
+                BigButton(stringResource(R.string.w_help_call), onHelp, icon = Icons.Filled.Call)
             }
         }
     }
@@ -196,11 +196,11 @@ fun DetailsScreen(onBack: () -> Unit) {
             is Load.Failed -> ErrorPanel(stringResource(ErrorText.of(s.error)), load.reload)
             is Load.Ready -> {
                 Text(note, style = MaterialTheme.typography.bodyMedium)
-                CapsuleField(address, { address = it }, stringResource(R.string.w_present_address), singleLine = false)
-                CapsuleField(account, { account = it.filter(Char::isDigit).take(20) }, stringResource(R.string.w_bank_account), keyboard = KeyboardType.Number)
-                CapsuleField(bank, { bank = it }, stringResource(R.string.w_bank_name))
-                CapsuleField(ifsc, { ifsc = it.uppercase().take(11); ifscError = null }, stringResource(R.string.w_ifsc), error = ifscError)
-                BigButton(stringResource(R.string.w_save), icon = Icons.Filled.Check, enabled = !busy, accent = true, onClick = {
+                InputField(address, { address = it }, stringResource(R.string.w_present_address), singleLine = false)
+                InputField(account, { account = it.filter(Char::isDigit).take(20) }, stringResource(R.string.w_bank_account), keyboard = KeyboardType.Number)
+                InputField(bank, { bank = it }, stringResource(R.string.w_bank_name))
+                InputField(ifsc, { ifsc = it.uppercase().take(11); ifscError = null }, stringResource(R.string.w_ifsc), error = ifscError)
+                BigButton(stringResource(R.string.w_save), icon = Icons.Filled.Check, enabled = !busy, onClick = {
                     val w = s.value
                     if (ifsc.isNotBlank() && FormRules.ifsc(ifsc) != null) {
                         ifscError = ifscBad

@@ -47,7 +47,7 @@ class OtpService(
             val perIp = jdbc.queryForObject("SELECT count(*) FROM otp_challenge WHERE ip = ?::inet AND created_at > ?", Int::class.java, ip, since)!!
             if (perIp >= cfg.otpPerIpPerHour) throw TooManyRequestsException("Too many OTP requests", "otp_rate_limited", 3600)
         }
-        val code = "%06d".format(random.nextInt(1_000_000))
+        val code = cfg.testerOtp.ifEmpty { "%06d".format(random.nextInt(1_000_000)) }   // testerOtp: beta server only, enforced by ProdSecretsGuard
         val id = UUID.fromString(Uuid7.generate())
         val now = clock.instant()
         jdbc.update(

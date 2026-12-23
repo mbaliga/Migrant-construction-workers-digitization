@@ -17,6 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -26,16 +28,14 @@ import support.ankita.api.signing.BundleSigning
 import support.ankita.api.signing.Canonical
 import support.ankita.api.validation.FormRules
 import support.ankita.core.ui.BigButton
-import support.ankita.core.ui.CapsuleField
 import support.ankita.core.ui.ErrorText
+import support.ankita.core.ui.InputField
 import support.ankita.core.ui.QuietButton
 import support.ankita.core.ui.StateChip
 import support.ankita.core.ui.StateGlyph
 import support.ankita.field.R
 import support.ankita.field.ui.FScreen
 import support.ankita.field.ui.LocalFieldApp
-import java.time.Instant
-import java.time.temporal.ChronoUnit
 
 /** One scanned page, already hashed; the bytes stay in app storage until the upload URL arrives. */
 data class ScannedPage(val id: String, val docType: String, val sha256: String, val contentType: String, val size: Long)
@@ -82,10 +82,10 @@ fun EnrollScreen(onDone: () -> Unit, capture: DocumentCapture = NoDocumentCaptur
             1 -> {
                 Text(stringResource(R.string.f_step_details), style = MaterialTheme.typography.titleMedium)
                 val phoneError = phone.takeIf { it.isNotBlank() }?.let { FormRules.phone(it) }
-                CapsuleField(name, { name = it.take(100) }, stringResource(R.string.f_full_name))
-                CapsuleField(phone, { phone = it.filter(Char::isDigit).take(10) }, stringResource(R.string.f_phone), keyboard = KeyboardType.Phone,
+                InputField(name, { name = it.take(100) }, stringResource(R.string.f_full_name))
+                InputField(phone, { phone = it.filter(Char::isDigit).take(10) }, stringResource(R.string.f_phone), keyboard = KeyboardType.Phone,
                     error = phoneError?.let { stringResource(support.ankita.core.R.string.core_err_validation) })
-                CapsuleField(age, { age = it.filter(Char::isDigit).take(2) }, stringResource(R.string.f_age), keyboard = KeyboardType.Number)
+                InputField(age, { age = it.filter(Char::isDigit).take(2) }, stringResource(R.string.f_age), keyboard = KeyboardType.Number)
                 BigButton(stringResource(R.string.f_next), { step = 2 }, enabled = name.isNotBlank() && phone.isNotBlank() && phoneError == null)
             }
             2 -> {
@@ -104,7 +104,7 @@ fun EnrollScreen(onDone: () -> Unit, capture: DocumentCapture = NoDocumentCaptur
                     else StateChip(StateGlyph.FULL, stringResource(R.string.f_bundle_sent))
                     BigButton(stringResource(support.ankita.core.R.string.core_back), onDone)
                 } else {
-                    BigButton(stringResource(R.string.f_sign_and_send), icon = Icons.Filled.Lock, accent = true, enabled = !busy, onClick = {
+                    BigButton(stringResource(R.string.f_sign_and_send), icon = Icons.Filled.Lock, enabled = !busy, onClick = {
                         busy = true
                         error = null
                         scope.launch {

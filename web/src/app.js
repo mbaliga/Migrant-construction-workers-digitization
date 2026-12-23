@@ -1,0 +1,252 @@
+// The sign-in pages: who are you, sign in, and the first page each person sees. docs/SIGN_IN.md is the contract with the server.
+(function () {
+  'use strict';
+  var json = function (id) { return JSON.parse(document.getElementById(id).textContent); };
+  var T = json('text'), PIC = json('pictures'), CONFIG = json('config'), LANG = document.documentElement.lang, main = document.getElementById('main');
+  var esc = function (s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); };
+  var fill = function (k, v) { return esc(T[k]).replace(/\{\w+\}/g, function () { return '<bdi>' + esc(v) + '</bdi>'; }); };
+  var say = function (tag, k, cls, v) { return '<' + tag + (cls ? ' class="' + cls + '"' : '') + ' data-say>' + fill(k, v) + '</' + tag + '>'; };
+  // Dates as printed on the card: 24-12-2026. "Today" is India's day, whatever the phone is set to.
+  var day = function (iso) { return iso.slice(0, 10).split('-').reverse().join('-'); };
+  var today = function () { return new Date(Date.now() + 19800000).toISOString().slice(0, 10); };
+
+  /* ---------- the server ---------- */
+  function Problem(status, code) { this.status = status; this.code = code; }
+  function call(method, path, body, token) {
+    var headers = { 'Accept-Language': LANG }; if (body) headers['Content-Type'] = 'application/json'; if (token) headers.Authorization = 'Bearer ' + token;
+    return fetch(path, { method: method, headers: headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', credentials: 'omit' })
+      .catch(function () { throw new Problem(0, 'offline'); })
+      .then(function (r) { return r.text().then(function (s) { var d = null; try { d = s ? JSON.parse(s) : null; } catch (e) { /* not JSON */ } if (!r.ok) throw new Problem(r.status, d && d.code); return d; }); });
+  }
+  // The session lives in this tab only and is gone when it closes, because phones and computers are shared.
+  var KEY = 'ankita', refreshing = null;
+  function session() { try { return JSON.parse(sessionStorage.getItem(KEY)); } catch (e) { return null; } }
+  function keep(tokens, mode) { sessionStorage.setItem(KEY, JSON.stringify({ a: tokens.access_token, r: tokens.refresh_token, until: Date.now() + (tokens.expires_in - 30) * 1000, mode: mode })); }
+  function drop() { sessionStorage.removeItem(KEY); }
+  // A refresh token works once, so there is one refresh at a time.
+  function refresh() {
+    if (!refreshing) {
+      var s = session();
+      refreshing = (s ? call('POST', '/v1/auth/refresh', { refresh_token: s.r }) : Promise.reject(new Problem(401, 'ended')))
+        .then(function (t) { keep(t, s.mode); }).finally(function () { refreshing = null; });
+    }
+    return refreshing;
+  }
+  function ended() { drop(); start(T.e_ended); throw new Problem(401, 'ended'); }
+  function api(method, path, body) {
+    var s = session(); if (!s) return Promise.reject(new Problem(401, 'ended'));
+    var go = function () { return call(method, path, body, session().a); };
+    var renew = function () { return refresh().catch(function (e) { if (e.status === 401 || e.status === 403) ended(); throw e; }); };
+    return (Date.now() > s.until ? renew().then(go) : go()).catch(function (e) { if (e.status === 401 && e.code !== 'ended') return renew().then(go); throw e; });
+  }
+  var get = function (path) { return api('GET', path); };
+  var trouble = function (e) { return e.status === 0 ? T.e_net : e.status === 429 ? T.e_many : T.e_server; };
+
+  /* ---------- drawing ---------- */
+  function show(html, focus) {
+    main.innerHTML = html; dispatchEvent(new Event('ankita:page'));
+    var f = main.querySelector('[data-first]'); if (f && focus !== false) f.focus({ preventScroll: true }); scrollTo(0, 0);
+  }
+  var head = function (p, k, extra, cls) { return '<section class="top ' + (cls || '') + '"><div class="wrap">' + PIC[p] + '<div>' + say('h1', k) + (extra || '') + '</div></div></section>'; };
+  var sect = function (body, cls) { return '<section' + (cls ? ' class="' + cls + '"' : '') + '><div class="wrap">' + body + '</div></section>'; };
+  var field = function (k, attrs, before, note) {
+    return '<label class="field"><span data-say>' + esc(T[k]) + '</span>' + (note ? '<small data-say>' + esc(T[note]) + '</small>' : '') + '<span class="box" dir="ltr">' + (before ? '<b aria-hidden="true">' + before + '</b>' : '') + '<input ' + attrs + ' required></span></label>';
+  };
+  var form = function (id, inner, k, links) { return sect('<form id="' + id + '" class="signin" novalidate>' + inner + '<p class="wrong" role="alert"></p><button class="btn" type="submit">' + esc(T[k]) + '</button>' + (links || '') + '</form>'); };
+  var link = function (act, k) { return '<button class="text" type="button" data-act="' + act + '">' + esc(T[k]) + '</button>'; };
+  var DIGITS = 'inputmode="numeric" pattern="[0-9]*" ';
+  function wrong(text) { var p = main.querySelector('.wrong'); if (p) { p.textContent = text || ''; p.setAttribute('data-say', ''); dispatchEvent(new Event('ankita:page')); } }
+  function busy(on) { [].forEach.call(main.querySelectorAll('button'), function (b) { b.disabled = on; }); main.setAttribute('aria-busy', on); }
+  // Runs a form: one submit at a time, the message for a refusal picked by its code.
+  function onSubmit(id, work, says) {
+    var f = document.getElementById(id);
+    f.addEventListener('submit', function (e) {
+      e.preventDefault(); wrong(''); busy(true);
+      Promise.resolve().then(function () { return work(f); }).then(function () { busy(false); }, function (x) { busy(false); if (!(x instanceof Problem)) { console.error(x); x = new Problem(500); } if (x.code !== 'ended') wrong(says && says(x) || trouble(x)); });
+    });
+  }
+  var value = function (f, name) { return f.elements[name].value.trim(); };
+
+  /* ---------- who are you ---------- */
+  function doors(note) {
+    var d = function (page, p, h, k) { return '<li><a class="door" href="/' + LANG + '/' + page + '">' + PIC[p] + say('h2', h) + say('p', k) + '</a></li>'; };
+    show(head('secret', 'who_are', note ? '<p class="note" role="status" data-say>' + esc(note) + '</p>' : '') + sect('<ul class="choices">' + d('worker', 'worker', 'd_worker', 'd_worker_p') + d('field', 'field', 'd_field', 'f_code') + d('office', 'desk', 'd_office', 'd_office_p') + '</ul>' + say('p', 'sign_cheat', 'strong')), false);
+  }
+
+  /* ---------- workers ---------- */
+  var phone = '';
+  var national = function (s) { var d = s.replace(/\D/g, ''); if (d.length === 12 && d.slice(0, 2) === '91') d = d.slice(2); if (d.length === 11 && d[0] === '0') d = d.slice(1); return /^[6-9]\d{9}$/.test(d) ? d : null; };
+  var phoneField = function () { return field('phone', 'name="phone" type="tel" autocomplete="tel-national" maxlength="16" data-first value="' + esc(phone) + '"', '+91', 'phone_p'); };
+  function takePhone(f) { var p = national(value(f, 'phone')); if (!p) { f.elements.phone.focus(); throw new Problem(400, 'invalid_phone'); } phone = p; return p; }
+  var worker401 = function (k) { return function (x) { return x.code === 'invalid_phone' ? T.e_phone : x.status === 401 || x.code === 'validation_failed' ? T[k] : null; }; };
+  function workerIn(note) {
+    show(head('worker', 'phone_h', note ? '<p class="note" role="status" data-say>' + esc(note) + '</p>' : '') + form('ask', phoneField(), 'send', link('pin', 'pin_use')) + sect(say('p', 'sign_cheat', 'strong'), 'mist'));
+    onSubmit('ask', function (f) { return askCode(takePhone(f), 'login').then(function () { typeCode('login'); }); }, worker401('e_phone'));
+  }
+  var askCode = function (p, purpose) { return call('POST', '/v1/auth/worker/otp/request', { phone: p, purpose: purpose }); };
+  function typeCode(purpose) {
+    var reset = purpose === 'pin_reset';
+    show(head('code', 'code_h', say('p', CONFIG.beta ? 'code_beta' : 'code_p', 'lede')) + form('code', field('code', 'name="code" ' + DIGITS + 'autocomplete="one-time-code" maxlength="6" class="wide" data-first') + (reset ? pinField('pin_new') : ''), reset ? 'pin_save' : 'enter', link(reset ? 'again-reset' : 'again', 'again') + link('worker', 'back')));
+    onSubmit('code', function (f) {
+      var code = value(f, 'code');
+      if (reset) return call('POST', '/v1/auth/worker/pin/reset', { phone: phone, code: code, new_pin: value(f, 'pin') }).then(function () { return pinLogin(value(f, 'pin')); });
+      return call('POST', '/v1/auth/worker/otp/verify', { phone: phone, code: code }).then(function (t) { return enter(t); });
+    }, function (x) { return x.code === 'weak_pin' ? T.pin_weak : x.code === 'invalid_pin' ? T.pin_new : x.status === 401 || x.status === 422 || x.status === 400 ? T.e_code : null; });
+  }
+  var pinField = function (k, first) { return field(k, 'name="pin" type="password" ' + DIGITS + 'autocomplete="off" maxlength="4" class="wide"' + (first ? ' data-first' : '')); };
+  var pinLogin = function (pin) { return call('POST', '/v1/auth/worker/pin/login', { phone: phone, pin: pin }).then(function (t) { return enter(t); }); };
+  function pinIn() {
+    show(head('secret', 'pin_h') + form('pin', phoneField() + pinField('pin'), 'enter', link('worker', 'code_use') + link('lost', 'pin_lost')));
+    onSubmit('pin', function (f) { takePhone(f); return pinLogin(value(f, 'pin')); }, worker401('e_pin'));
+  }
+  function lostPin() {
+    show(head('secret', 'pin_lost') + form('ask', phoneField(), 'send', link('pin', 'back')));
+    onSubmit('ask', function (f) { return askCode(takePhone(f), 'pin_reset').then(function () { typeCode('pin_reset'); }); }, worker401('e_phone'));
+  }
+
+  // Benefits by the server's code: picture, and the name in this language.
+  var SCHEMES = { DEATH_NATURAL: ['death', 'b_death'], DEATH_ACCIDENTAL: ['accident', 's_accident'], FUNERAL_EXPENSES: ['funeral', 'b_funeral'], EDU_SCHOLARSHIP: ['training', 's_scholarship'], MATERNITY: ['birth', 'b_birth'], MARRIAGE_ASSISTANCE: ['marriage', 'b_marriage'], PENSION: ['pension', 'b_pension'] };
+  var schemeName = function (code, name) { return SCHEMES[code] ? esc(T[SCHEMES[code][1]]) : esc(name || code); };
+  var schemePic = function (code) { return PIC[(SCHEMES[code] || ['benefits'])[0]]; };
+
+  function cardState(list) {
+    var now = today(), by = function (s) { return list.filter(function (e) { return s.indexOf(e.status) >= 0; }); };
+    var held = by(['approved', 'lapsed']).filter(function (e) { return e.valid_until; }).sort(function (a, b) { return a.valid_until < b.valid_until ? 1 : -1; })[0];
+    if (held && held.status === 'approved' && held.valid_until >= now) return [held.renewal_due_on && held.renewal_due_on <= now ? 'soon' : 'ok', held];
+    if (by(['submitted'])[0]) return ['checked']; if (by(['captured'])[0]) return ['filled'];
+    if (held) return ['over', held]; if (by(['rejected'])[0]) return ['refused'];
+    return ['none'];
+  }
+  var CARD_PIC = { ok: 'card', soon: 'renew', over: 'late', checked: 'board', filled: 'form', refused: 'complaint', none: 'register' };
+  function workerHome(me) {
+    var id = me.subject;
+    return Promise.all([get('/v1/workers/' + id), get('/v1/workers/' + id + '/enrollments'), get('/v1/me/schemes'), get('/v1/claims?limit=50')]).then(function (r) {
+      var who = r[0], card = cardState(r[1]), k = card[0], e = card[1], until = e && day(e.valid_until), groups = { now_h: [], with_h: [], family_h: [], later_h: [], got_h: [], not_h: [] };
+      r[2].forEach(function (s) {
+        var c = s.state_chip, g = c === 'active' || c === 'renewal_due' ? 'now_h' : c === 'claim_in_progress' ? 'with_h' : c === 'unlocks_on' ? 'later_h' : c === 'claimed' ? 'got_h' : 'not_h';
+        if (g === 'now_h' && /^(DEATH|FUNERAL)_/.test(s.scheme_code) && who.status !== 'deceased') g = 'family_h';   // the worker is covered, but it is not theirs to ask for
+        var why = c === 'unlocks_on' && s.unlocks_on ? say('p', 'opens', '', day(s.unlocks_on)) : g === 'later_h' || g === 'not_h' ? (T['r_' + s.reason_code] ? say('p', 'r_' + s.reason_code) : '') : '';
+        var nominees = (s.nominee_display || []).map(function (n) { return '<li>' + esc(n.name) + ' <bdi>' + esc(n.share_percent) + '%</bdi></li>'; }).join('');
+        groups[g].push('<li>' + schemePic(s.scheme_code) + '<div><h3 data-say>' + schemeName(s.scheme_code, s.name) + '</h3>' + why + (nominees ? '<p class="soft">' + esc(T.nom_h) + '</p><ul class="nominees">' + nominees + '</ul>' : '') + '</div></li>');
+      });
+      var open = r[3].items;
+      show('<section class="card-state ' + k + '"><div class="wrap">' + PIC[CARD_PIC[k]] + '<div><p class="who">' + esc(who.full_name) + '</p>' + say('h1', k) + (T[k + '_p'] ? say('p', k + '_p', 'lede', until) : '') +
+          (e && e.registration_no ? '<p class="reg">' + esc(T.card_no) + ' <bdi>' + esc(e.registration_no) + '</bdi></p>' : '') +
+          (k === 'soon' || k === 'over' ? '<a class="btn" href="' + CONFIG.site + '/' + LANG + '/renew">' + esc(T.how_renew) + '</a>' : k === 'none' ? '<a class="btn" href="' + CONFIG.site + '/' + LANG + '/register">' + esc(T.reg_h) + '</a>' : '') + '</div></div></section>' +
+        (open.length ? sect(say('h2', 'claims_h') + '<ul class="rows">' + open.map(function (c) { return '<li>' + schemePic(c.scheme_code) + '<div><h3 data-say>' + schemeName(c.scheme_code) + '</h3>' + say('p', 'c_' + c.status, '', c.filed_on ? day(c.filed_on) : '') + '</div></li>'; }).join('') + '</ul>') : '') +
+        '<section class="mist"><div class="wrap">' + say('h2', 'ben_h') + Object.keys(groups).filter(function (g) { return groups[g].length; }).map(function (g) { return '<div class="group ' + g + '">' + say('h3', g, 'group-h') + '<ul class="rows pair">' + groups[g].join('') + '</ul></div>'; }).join('') + say('p', 'amount', 'strong') + '</div></section>' +
+        '<section><div class="wrap two even"><form id="newpin" class="signin" novalidate>' + say('h2', 'pin_new_h') + say('p', 'pin_new_p') + pinField('pin_new') + '<p class="wrong" role="alert"></p><button class="btn" type="submit">' + esc(T.pin_save) + '</button></form>' + leave() + '</div></section>');
+      onSubmit('newpin', function (f) { return api('POST', '/v1/auth/worker/pin/set', { pin: value(f, 'pin') }).then(function () { f.outerHTML = '<div class="signin done">' + PIC.secret + say('h2', 'pin_done') + '</div>'; }); }, function (x) { return x.code === 'weak_pin' ? T.pin_weak : x.status === 400 || x.status === 422 ? T.pin_new : null; });
+    });
+  }
+  var leave = function () { return '<div class="leave">' + say('p', 'shared') + '<button class="btn quiet" type="button" data-act="out">' + esc(T.out) + '</button></div>'; };
+
+  /* ---------- field techs: this browser holds a key that cannot be copied out of it ---------- */
+  var b64 = function (buf) { return btoa(String.fromCharCode.apply(null, new Uint8Array(buf))); };
+  function store(mode, work) {
+    return new Promise(function (ok, no) {
+      var open = indexedDB.open('ankita', 1); open.onupgradeneeded = function () { open.result.createObjectStore('device'); }; open.onerror = no;
+      open.onsuccess = function () { var tx = open.result.transaction('device', mode), q = work(tx.objectStore('device')); tx.oncomplete = function () { open.result.close(); ok(q && q.result); }; tx.onerror = tx.onabort = no; };
+    });
+  }
+  var device = function () { return store('readonly', function (s) { return s.get('this'); }); };
+  // WebCrypto signs as r and s side by side; the server wants the ASN.1 form that phones produce.
+  function der(raw) {
+    var n = function (b) { b = [].slice.call(b); while (b.length > 1 && b[0] === 0) b.shift(); if (b[0] & 128) b.unshift(0); return [2, b.length].concat(b); };
+    var u = new Uint8Array(raw), body = n(u.subarray(0, 32)).concat(n(u.subarray(32))); return new Uint8Array([48, body.length].concat(body));
+  }
+  function browserName() {
+    var u = navigator.userAgent, b = /Edg\//.test(u) ? 'Edge' : /SamsungBrowser/.test(u) ? 'Samsung Internet' : /Firefox|FxiOS/.test(u) ? 'Firefox' : /Chrome|CriOS/.test(u) ? 'Chrome' : /Safari/.test(u) ? 'Safari' : 'Browser';
+    return b + ' on ' + (/Android/.test(u) ? 'Android' : /iPhone|iPad/.test(u) ? 'iPhone' : /Windows/.test(u) ? 'Windows' : /Mac OS/.test(u) ? 'Mac' : /Linux|CrOS/.test(u) ? 'Linux' : 'computer') + ' (web)';
+  }
+  function fieldLogin(d) {
+    return call('POST', '/v1/auth/tech/challenge', { employee_code: d.code }).then(function (c) {
+      var words = ['bocw-tech-login/v1', c.challenge_id, c.nonce, d.id, d.code].join('\n');
+      return crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, d.key, new TextEncoder().encode(words)).then(function (sig) {
+        return call('POST', '/v1/auth/tech/login', { employee_code: d.code, device_id: d.id, challenge_id: c.challenge_id, signature: b64(der(sig)) });
+      });
+    }).then(function (t) { return enter(t); });
+  }
+  function join(code, once) {
+    return crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']).then(function (pair) {
+      return crypto.subtle.exportKey('spki', pair.publicKey).then(function (pub) {
+        return call('POST', '/v1/devices/enroll', { employee_code: code, enrollment_code: once, public_key: b64(pub), model: browserName() });
+      }).then(function (r) { var d = { code: code, id: r.device_id, key: pair.privateKey }; return store('readwrite', function (s) { return s.put(d, 'this'); }).then(function () { return d; }); });
+    }).then(fieldLogin);
+  }
+  function fieldIn(note, fresh) {
+    if (!window.crypto || !crypto.subtle || !window.indexedDB || !window.TextEncoder) return show(head('field', 'f_h') + sect(say('p', 'f_old', 'strong')));
+    device().catch(function () { return null; }).then(function (d) {
+      var says = function (x) { return x.code === 'invalid_enrollment_code' || x.code === 'validation_failed' ? T.f_e_code : x.status === 401 ? T.f_e_in : null; };
+      note = note ? '<p class="note" role="status" data-say>' + esc(note) + '</p>' : '';
+      if (d && !fresh) {
+        show(head('field', 'f_h', note) + form('known', '<p class="known"><span data-say>' + esc(T.f_known) + '</span> <bdi>' + esc(d.code) + '</bdi></p>', 'enter', link('field-new', 'f_other')));
+        onSubmit('known', function () {
+          return fieldLogin(d).catch(function (x) { if (x.code !== 'device_revoked') throw x; return store('readwrite', function (s) { return s.delete('this'); }).then(function () { fieldIn(T.f_off, true); }); });
+        }, says);
+        return;
+      }
+      show(head('field', 'f_h', note || say('p', 'f_first', 'lede')) + form('join', field('f_code', 'name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="64" placeholder="T-123456" data-first') + field('f_once', 'name="once" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32"'), 'f_join', d ? link('field', 'back') : ''));
+      onSubmit('join', function (f) { return join(value(f, 'code').toUpperCase(), value(f, 'once')); }, says);
+    });
+  }
+  function fieldHome(me) {
+    var by = new Date(Date.now() + 19800000 + 31 * 864e5).toISOString().slice(0, 10);
+    return Promise.all([get('/v1/me/tech-summary'), get('/v1/workers?sort=renewal_due_on&renewal_due_before=' + by + '&limit=20')]).then(function (r) {
+      var s = r[0], n = function (v, k) { return '<li><strong data-say><bdi>' + esc(v) + '</bdi></strong>' + say('span', k) + '</li>'; }, list = r[1].items.filter(function (w) { return w.renewal_due_on; });
+      show(head('field', 'f_week', '<p class="lede"><bdi>' + esc(me.display_name) + '</bdi> · ' + (me.regions || []).map(function (x) { return esc(x.district || x.state); }).join(', ') + '</p>' + (s.on_shift_now ? say('p', 'f_on', 'strong') : '')) +
+        sect('<ul class="numbers">' + n(s.enrollments_this_week, 'f_forms') + n(s.workers_registered_this_week, 'f_workers') + n(Math.round(s.hours_on_site_this_week * 10) / 10, 'f_hours') + n(s.enrollments_total, 'f_total') + '</ul>' + '<p class="app-note">' + PIC.getapp + '<span data-say>' + esc(T.f_app) + '</span></p>') +
+        sect(say('h2', 'f_renew_h') + (list.length ? say('p', 'f_renew_p') + '<ul class="due">' + list.map(function (w) { return '<li><span>' + esc(w.display_name) + (w.present_district ? ' <small>' + esc(w.present_district) + '</small>' : '') + '</span><bdi>' + day(w.renewal_due_on) + '</bdi></li>'; }).join('') + '</ul>' : say('p', 'f_renew_none')), 'mist') + sect(leave()));
+    });
+  }
+
+  /* ---------- office ---------- */
+  function officeIn(note) {
+    if (!CONFIG.beta) return show(head('desk', 'o_h') + sect(say('p', 'o_none', 'strong')));
+    show(head('desk', 'o_h', note ? '<p class="note" role="status" data-say>' + esc(note) + '</p>' : '') + form('office', field('o_user', 'name="user" type="email" autocomplete="username" maxlength="200" class="wide" data-first') + field('o_pass', 'name="pass" type="password" autocomplete="current-password" maxlength="200" class="wide"'), 'enter'));
+    onSubmit('office', function (f) { return call('POST', '/v1/auth/admin/login', { username: value(f, 'user'), password: f.elements.pass.value }).then(function (t) { return enter(t); }); }, function (x) { return x.status === 401 || x.status === 422 ? T.o_e : null; });
+  }
+  function script(src) { return new Promise(function (ok, no) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = function () { no(new Problem(0, 'offline')); }; document.head.appendChild(s); }); }
+  function officeHome(me) {
+    return (window.AnkitaOffice ? Promise.resolve() : script(CONFIG.office[0]).then(function () { return script(CONFIG.office[1]); })).then(function () {
+      return window.AnkitaOffice({ me: me, api: api, show: function (h) { show(h, false); }, main: main, esc: esc, day: day, today: today, leave: '<button class="btn quiet" type="button" data-act="out">Sign out</button>', trouble: trouble });
+    });
+  }
+
+  /* ---------- the way round ---------- */
+  var PAGE = { worker: 'worker', field_tech: 'field', admin: 'office' }, HOME = { worker: workerHome, field_tech: fieldHome, admin: officeHome }, IN = { worker: workerIn, field: fieldIn, office: officeIn };
+  var here = function () { var p = location.pathname.split('/')[2]; return IN[p] ? p : ''; };
+  function enter(tokens) {
+    // the profile decides the page, not the role; a wrong turn (a worker's code typed at the office door) still lands right
+    return call('GET', '/v1/me/profile', null, tokens.access_token).then(function (me) { keep(tokens, me.ui_mode); return home(me); });
+  }
+  function home(me) {
+    var mode = session().mode; history.replaceState(null, '', '/' + LANG + '/' + PAGE[mode]); languages(); show('<div class="waiting" role="status">' + esc(T.wait) + '</div>', false);
+    return (me ? Promise.resolve(me) : get('/v1/me/profile')).then(function (m) { return HOME[mode](m); }).then(function () { document.body.setAttribute('data-in', mode); }).catch(function (e) {
+      if (e.code === 'ended') return; if (!(e instanceof Problem)) { console.error(e); e = new Problem(500); }
+      show(sect('<p class="strong" role="alert" data-say>' + esc(trouble(e)) + '</p><p><button class="btn" type="button" data-act="home">' + esc(T.retry) + '</button> <button class="btn quiet" type="button" data-act="out">' + esc(T.out) + '</button></p>'), false);
+    });
+  }
+  // Another language opens the same page.
+  function languages() { [].forEach.call(document.querySelectorAll('details.lang .names a'), function (a) { a.setAttribute('href', '/' + a.lang + '/' + here()); }); }
+  function start(note) {
+    document.body.removeAttribute('data-in'); languages();
+    if (session()) return home();
+    var p = here(); if (p) IN[p](note); else doors(note);
+  }
+  function out() {
+    var s = session(); drop(); if (s) call('POST', '/v1/auth/logout', { refresh_token: s.r }, s.a).catch(function () { /* signed out here either way */ });
+    phone = ''; start();
+  }
+  var ACT = { out: out, home: function () { home(); }, worker: function () { workerIn(); }, pin: pinIn, lost: lostPin, field: function () { fieldIn(); }, 'field-new': function () { fieldIn('', true); },
+    again: function () { again('login'); }, 'again-reset': function () { again('pin_reset'); } };
+  function again(purpose) { wrong(''); busy(true); askCode(phone, purpose).then(function () { typeCode(purpose); }, function (x) { busy(false); wrong(trouble(x)); }); }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-act]'); if (b) { ACT[b.getAttribute('data-act')](); return; }
+    var a = e.target.closest && e.target.closest('a.door'); if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); history.pushState(null, '', a.getAttribute('href')); start(); }
+  });
+  addEventListener('popstate', function () { start(); });
+  // A page brought back from the browser's memory must not show the person who has signed out since.
+  addEventListener('pageshow', function (e) { if (e.persisted) start(); });
+  start();
+})();

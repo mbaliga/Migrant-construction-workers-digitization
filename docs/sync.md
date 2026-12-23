@@ -40,7 +40,7 @@ late, never lost). Production must set `idle_in_transaction_session_timeout` and
 ## 2. Request and response
 
 ```
-GET /v1/sync                      -> initial sync: pages form a snapshot (initial: true)
+GET /v1/sync                      -> first page of an initial sync (initial: true); follow it with since until has_more is false: together the pages are the snapshot
 GET /v1/sync?since=<next_cursor>  -> changes since the cursor
 ```
 

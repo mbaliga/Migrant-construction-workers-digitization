@@ -35,4 +35,39 @@ class ProdSecretsGuardTest {
         assertThrows<IllegalStateException> { guard.prodSecretsCheck(env, AppProperties(storage = AppProperties.Storage(accessKey = "minioadmin", secretKey = "minioadmin"))) }
         assertDoesNotThrow { guard.prodSecretsCheck(MockEnvironment(), AppProperties()) }
     }
+
+    private fun beta(vararg more: String) = MockEnvironment().also { it.setActiveProfiles("beta", *more) }
+        .withProperty("spring.datasource.password", "x-real-1").withProperty("spring.flyway.password", "x-real-2")
+
+    private fun signIn(password: String = "", otp: String = "") = AppProperties(
+        storage = AppProperties.Storage(accessKey = "AKIAREAL", secretKey = "realsecret"),
+        identity = AppProperties.Identity(
+            testerOtp = otp,
+            devAdminLogin = AppProperties.DevAdminLogin(password.isNotEmpty(), listOf(AppProperties.DevAdmin("a@example.test", password))),
+        ),
+    )
+
+    @Test
+    fun `beta refuses the published secrets just like prod`() {
+        val guard = ProdSecretsGuard()
+        assertDoesNotThrow { guard.prodSecretsCheck(beta(), signIn()) }
+        assertThrows<IllegalStateException> { guard.prodSecretsCheck(beta(), AppProperties(storage = AppProperties.Storage(accessKey = "minioadmin", secretKey = "minioadmin"))) }
+        val cfg = CryptoConfig()
+        assertThrows<IllegalStateException> {
+            cfg.localKeyService(props("", ""), org.springframework.jdbc.core.JdbcTemplate(), org.springframework.jdbc.datasource.DataSourceTransactionManager(), java.time.Clock.systemUTC(), beta())
+        }
+    }
+
+    @Test
+    fun `test sign-ins work only on a beta server and never with published values`() {
+        val guard = ProdSecretsGuard()
+        assertDoesNotThrow { guard.prodSecretsCheck(beta(), signIn(password = "a-long-generated-password", otp = "407153")) }
+        assertThrows<IllegalStateException> { guard.prodSecretsCheck(beta(), signIn(password = "dev-super-1234")) }
+        assertThrows<IllegalStateException> { guard.prodSecretsCheck(beta(), signIn(password = "short")) }
+        assertThrows<IllegalStateException> { guard.prodSecretsCheck(beta(), signIn(otp = "12345")) }
+        // prod wins when both profiles are set, and a tester code outside beta is a configuration error
+        assertThrows<IllegalStateException> { guard.prodSecretsCheck(beta("prod"), signIn(otp = "407153")) }
+        assertThrows<IllegalStateException> { guard.prodSecretsCheck(beta("prod"), signIn(password = "a-long-generated-password")) }
+        assertThrows<IllegalStateException> { guard.prodSecretsCheck(MockEnvironment(), signIn(otp = "407153")) }
+    }
 }

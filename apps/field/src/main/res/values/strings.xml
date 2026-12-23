@@ -16,6 +16,7 @@
     <string name="f_staff_title">Office staff sign-in</string>
     <string name="f_oidc_go">Sign in with organisation account</string>
     <string name="f_oidc_missing">Organisation sign-in is not set up in this build.</string>
+    <string name="f_beta_title">Beta sign-in for office staff</string>
     <string name="f_dev_title">Developer sign-in (debug builds only)</string>
     <string name="f_username">Username</string>
     <string name="f_password">Password</string>
