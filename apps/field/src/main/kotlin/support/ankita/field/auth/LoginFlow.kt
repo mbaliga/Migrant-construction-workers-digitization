@@ -213,6 +213,7 @@ private fun PhoneSignIn(onBack: () -> Unit, onSignedIn: () -> Unit) {
                         if (t.needsKey) {
                             // a fresh key for this person: a key of somebody who used the phone before is never taken over
                             app.signer.delete()
+                            app.identity = null
                             app.signer.ensureKey(app)
                         }
                         val s = app.core.api.staffLogin(t, pin, app.signer.takeIf { t.needsKey }, Build.MODEL, Build.VERSION.RELEASE)

@@ -35,6 +35,7 @@ import support.ankita.worker.screens.ClaimStartScreen
 import support.ankita.worker.screens.ClaimsScreen
 import support.ankita.worker.screens.ConsentsScreen
 import support.ankita.worker.screens.DetailsScreen
+import support.ankita.worker.screens.EraseScreen
 import support.ankita.worker.screens.FamilyScreen
 import support.ankita.worker.screens.ForgotPinScreen
 import support.ankita.worker.screens.HelpScreen
