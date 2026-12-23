@@ -9,12 +9,7 @@ final class ScreensTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-fresh"]
         app.launch()
-        untilItAnswers()
     }
-
-    /// On a slow Mac the simulated iPhone can take minutes to say what is on its screen, and a plain look would fail the test meanwhile.
-    /// This asks again until it answers; what is on the screen is still checked by each test.
-    private func untilItAnswers() { app.untilItAnswers(within: 360) }
 
     private func shot(_ name: String) {
         let a = XCTAttachment(screenshot: app.screenshot(), quality: .medium)
@@ -23,23 +18,57 @@ final class ScreensTests: XCTestCase {
         add(a)
     }
 
-    private func find(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+    /// What is on the screen now. XCTest's own way of asking ends the test when a slow Mac leaves the simulated iPhone too busy to answer in time;
+    /// this one can be asked again.
+    private func look() -> XCUIElementSnapshot? { try? app.snapshot() }
 
-    @discardableResult private func tap(_ id: String, line: UInt = #line) -> XCUIElement {
-        untilItAnswers()
-        let e = find(id)
-        // Tiles further down are made only when they come into view, so look further down after a while
-        for i in 0..<20 where !e.waitForExistence(timeout: 1) { if i > 2 { app.swipeUp(velocity: .slow) } }
-        XCTAssertTrue(e.exists, "no \(id)", line: line)
-        var tries = 0
-        while !e.isHittable && tries < 8 { app.swipeUp(velocity: .slow); tries += 1 }
-        e.tap()
-        return e
+    private func find(_ id: String, in part: XCUIElementSnapshot) -> XCUIElementSnapshot? {
+        if part.identifier == id { return part }
+        for child in part.children { if let found = find(id, in: child) { return found } }
+        return nil
     }
 
-    private func see(_ id: String, line: UInt = #line) {
-        untilItAnswers()
-        XCTAssertTrue(find(id).waitForExistence(timeout: 60), "no \(id)", line: line)
+    private func first(_ type: XCUIElement.ElementType, in part: XCUIElementSnapshot) -> XCUIElementSnapshot? {
+        if part.elementType == type { return part }
+        for child in part.children { if let found = first(type, in: child) { return found } }
+        return nil
+    }
+
+    /// Touches the middle of it, once that is in sight: under the bar at the top and above the tabs or the keyboard. Looks further down for it after a while.
+    @discardableResult private func tap(_ id: String, line: UInt = #line) -> XCUIApplication {
+        let end = Date().addingTimeInterval(180)
+        var looks = 0
+        while Date() < end {
+            guard let screen = look() else { sleep(2); continue }
+            looks += 1
+            if let e = find(id, in: screen), !e.frame.isEmpty {
+                var floor = screen.frame.maxY
+                if !id.hasPrefix("tab-"), let tabs = find("tab-help", in: screen) { floor = min(floor, tabs.frame.minY) }
+                if let keys = first(.keyboard, in: screen), !keys.frame.isEmpty { floor = min(floor, keys.frame.minY) }
+                let middle = CGPoint(x: e.frame.midX, y: e.frame.midY)
+                if middle.y < floor - 8, middle.y > 60 {
+                    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: middle.x, dy: middle.y)).tap()
+                    return app
+                }
+                app.swipeUp(velocity: .slow)
+            } else if looks > 4 {
+                app.swipeUp(velocity: .slow)
+            } else { sleep(1) }
+        }
+        XCTFail("no \(id)", line: line)
+        return app
+    }
+
+    private func see(_ id: String, line: UInt = #line) { XCTAssertTrue(becomes { self.find(id, in: $0) != nil }, "no \(id)", line: line) }
+    private func gone(_ id: String, line: UInt = #line) { XCTAssertTrue(becomes { self.find(id, in: $0) == nil }, "still \(id)", line: line) }
+
+    private func becomes(_ isSo: (XCUIElementSnapshot) -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(180)
+        while Date() < end {
+            if let screen = look(), isSo(screen) { return true }
+            sleep(1)
+        }
+        return false
     }
 
     private func signIn(_ language: String, shots: Bool = false) {
@@ -141,7 +170,7 @@ final class ScreensTests: XCTestCase {
         tap("delete"); see("no"); shot("31 really delete"); tap("no")
         see("notice"); shot("32 kept")
         tap("delete"); tap("yes")
-        XCTAssertTrue(find("delete").waitForNonExistence(timeout: 60)) // said once, it cannot be said again, only taken back
+        gone("delete") // said once, it cannot be said again, only taken back
         see("keep"); shot("33 waiting for staff")
         tap("keep"); see("delete")
     }
@@ -156,7 +185,7 @@ final class ScreensTests: XCTestCase {
         tap("erasure-asked"); see("keep"); shot("35 staff asked, more ta")
         tap("delete"); see("no"); shot("36 really delete ta"); tap("no")
         see("delete"); tap("back"); see("scheme-FUNERAL_EXPENSES")
-        XCTAssertTrue(find("erasure-asked").waitForNonExistence(timeout: 60))
+        gone("erasure-asked")
     }
 
     private func walk(_ l: String) {
@@ -181,7 +210,6 @@ final class ScreensTests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-fresh", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]
         app.launch()
-        untilItAnswers()
         signIn("te"); shot("large text te")
         tap("tab-card"); see("card"); shot("large text te card")
     }
