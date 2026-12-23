@@ -39,7 +39,8 @@ async function tab(width = 390) {
 }
 // Everybody on the staff side: number, the code, the PIN. PIN 'new' makes one, as at a first sign-in.
 async function staff(t, page, number, pin = STAFF_PIN, makes = false) {
-  await t.go(page); await t.fillWhen('#ask [name=phone]', number); await t.click('#ask .btn'); await t.fillWhen('#code [name=code]', OTP); await t.click('#code .btn');
+  await t.go(page); await t.see('#ask, #known'); if (await t.js(`!!document.querySelector('#known')`)) await t.click('[data-act=field-new]');   // this browser knows somebody else already
+  await t.fillWhen('#ask [name=phone]', number); await t.click('#ask .btn'); await t.fillWhen('#code [name=code]', OTP); await t.click('#code .btn');
   await t.fillWhen('#staffpin [name=pin]', pin); if (makes) await t.fill('[name=twice]', pin); await t.click('#staffpin .btn');
 }
 const ok = (s) => console.log(`ok   ${s}`);
