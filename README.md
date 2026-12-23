@@ -4,7 +4,7 @@ Backend for a welfare platform that enrolls construction and migrant workers in 
 (pilot: Telangana BOCW Form XXVII). One Kotlin/Spring Boot modular monolith, one Postgres database, and a Python
 ml-worker for OCR and speech jobs. The OpenAPI spec is the contract for the worker app, field tech app and admin console.
 
-Docs: [`docs/architecture.md`](docs/architecture.md) (design and data model), [`docs/BUILD_BRIEF.md`](docs/BUILD_BRIEF.md)
+Before you merge: [`CONTRIBUTING.md`](CONTRIBUTING.md). Docs: [`docs/architecture.md`](docs/architecture.md) (design and data model), [`docs/BUILD_BRIEF.md`](docs/BUILD_BRIEF.md)
 (requirements and conventions), [`docs/DECISIONS.md`](docs/DECISIONS.md), [`docs/TODO-PRODUCTION.md`](docs/TODO-PRODUCTION.md),
 [`docs/openapi.yaml`](docs/openapi.yaml), [`docs/api-overview.md`](docs/api-overview.md) (endpoints per persona),
 [`docs/signing.md`](docs/signing.md), [`docs/sync.md`](docs/sync.md), [`docs/LOADTEST.md`](docs/LOADTEST.md).
