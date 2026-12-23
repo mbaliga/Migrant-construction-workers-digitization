@@ -27,6 +27,7 @@ class WorkerAuthController(
     private val otp: OtpService,
     private val pins: WorkerAuthService,
     private val subjects: SubjectLookup,
+    private val records: WorkerRecordSignIn,
     private val tokens: TokenService,
     private val audit: AuditService,
     props: AppProperties,
@@ -52,9 +53,29 @@ class WorkerAuthController(
     }
 
     @PostMapping("/otp/verify")
-    @Operation(summary = "Verify the OTP and receive tokens", description = "Wrong, expired, exhausted or unknown-phone attempts are all 401 `invalid_otp`.")
-    fun verifyOtp(@Valid @RequestBody body: OtpVerifyBody): AuthTokens =
-        login(otp.verify(body.phone, body.code, OtpPurpose.LOGIN), "otp")
+    @Operation(summary = "Verify the OTP and receive tokens", description = "Wrong, expired, exhausted or unknown-phone attempts are all 401 `invalid_otp`. When several workers share the number, a right code " +
+        "answers 409 `worker_choice_needed` with `choice_ticket` and `expires_in`: ask for the last digits of the worker's card and call /otp/choose.")
+    fun verifyOtp(@Valid @RequestBody body: OtpVerifyBody): AuthTokens = login(only(body.phone, otp.verify(body.phone, body.code, OtpPurpose.LOGIN)), "otp")
+
+    @PostMapping("/otp/choose")
+    @Operation(
+        summary = "Say which worker on a shared number is signing in",
+        description = "`last_digits`: the last four or more digits of the worker's registration or receipt number. 401 `wrong_digits` (five tries for each ticket), " +
+            "401 `invalid_choice_ticket` when it ran out, 409 `more_digits_needed` when two numbers end alike. The answer never says who else uses the number. " +
+            "After a `pin_reset` code this signs the worker in too: set the new PIN with /pin/set.",
+    )
+    fun choose(@Valid @RequestBody body: WorkerChoiceBody): AuthTokens = login(records.choose(body.choiceTicket, body.lastDigits), "otp_and_card")
+
+    @PostMapping("/code/login")
+    @Operation(
+        summary = "Sign in with a one-time code from Ankita's staff",
+        description = "For a worker without a usable mobile. The code (POST /v1/workers/{id}/sign-in-code) works once, for 24 hours; 401 `invalid_code` otherwise. " +
+            "Offer to set a PIN straight away: from then on the worker signs in with registration number and PIN.",
+    )
+    fun codeLogin(@Valid @RequestBody body: WorkerCodeLoginBody): AuthTokens = login(records.redeem(body.code), "staff_code")
+
+    private fun only(phone: String, workers: List<java.util.UUID>): java.util.UUID =
+        workers.singleOrNull() ?: throw records.choiceNeeded(org.bocw.shared.validation.Phone.normaliseE164(phone)!!)
 
     @PostMapping("/pin/set")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -69,16 +90,17 @@ class WorkerAuthController(
     @PostMapping("/pin/login")
     @Operation(
         summary = "PIN login (fallback when SMS is unavailable)",
-        description = "5 consecutive failures lock the PIN with doubling backoff (1, 2, 4 ... 60 min). Bad PIN, locked, no PIN set and unknown phone are all 401 `invalid_credentials`.",
+        description = "With `phone`, or with `registration_no` for a worker who shares a mobile or has none (a shared number is answered like an unknown one). 5 consecutive failures lock the PIN with doubling backoff (1, 2, 4 ... 60 min). Bad PIN, locked, no PIN set and unknown phone are all 401 `invalid_credentials`.",
     )
-    fun pinLogin(@Valid @RequestBody body: PinLoginBody): AuthTokens = login(pins.login(body.phone, body.pin), "pin")
+    fun pinLogin(@Valid @RequestBody body: PinLoginBody): AuthTokens = login(pins.login(body.phone, body.registrationNo, body.pin), "pin")
 
     @PostMapping("/pin/reset")
-    @Operation(summary = "Reset the PIN with an OTP", description = "Request an OTP with purpose=pin_reset first. Clears any lock and revokes existing sessions.")
+    @Operation(summary = "Reset the PIN with an OTP", description = "Request an OTP with purpose=pin_reset first. Clears any lock and revokes existing sessions. " +
+        "A shared number answers 409 `worker_choice_needed` like /otp/verify.")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun resetPin(@Valid @RequestBody body: PinResetBody) {
         WorkerAuthService.validatePin(body.newPin)
-        val workerId = otp.verify(body.phone, body.code, OtpPurpose.PIN_RESET)
+        val workerId = only(body.phone, otp.verify(body.phone, body.code, OtpPurpose.PIN_RESET))
         pins.setPin(workerId, body.newPin)
         tokens.revokeForSubject("worker", workerId, "pin_reset")
         audit.recordAs(AuditActor("worker", workerId, Role.WORKER.wire), "pin_reset", "worker", workerId)

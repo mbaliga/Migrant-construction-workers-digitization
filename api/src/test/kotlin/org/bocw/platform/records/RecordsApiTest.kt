@@ -1,0 +1,249 @@
+package org.bocw.platform.records
+
+import com.fasterxml.jackson.databind.JsonNode
+import java.util.UUID
+import org.bocw.platform.common.AppProperties
+import org.bocw.platform.enrollment.EnrollmentTestBase
+import org.bocw.platform.identity.MockOtpSender
+import org.bocw.platform.identity.OtpSender
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.mock.env.MockEnvironment
+
+/** The NGO's records end to end on the made-up workbook: loading, who may sign in as whom, and who sees what. */
+class RecordsApiTest : EnrollmentTestBase() {
+    @Autowired lateinit var importer: RecordsImporter
+    @Autowired lateinit var props: AppProperties
+
+    /**
+     * The sample people under names, mobiles and numbers of this run only, because the database is shared with the other tests.
+     * [n] is five digits: "ALOSMP/2025/01201" becomes "ALOSMP/2025/7<n>1" and so on.
+     */
+    private class Sheet(val n: String, val shared: String) {
+        val letters = n.map { "bcdfghjklm"[it - '0'] }.joinToString("")
+        fun reg(digit: Int) = "ALOSMP/2025/$n$digit"
+        fun phone(digit: Int) = "+917$n$n".take(12) + digit
+        val head = mapOf(1 to "Date of the Camp", 5 to "Community/Site", 6 to "Mandal", 7 to "Filed Worker Name", 8 to "Name of the Worker", 9 to "Mobile No", 10 to "Village",
+            11 to "Receipt No", 12 to "Labour Card Approved", 13 to "Registration No", 14 to "Labour card Delivered")
+        fun tab(name: String, vararg rows: Map<Int, String?>) = SheetTab(name, listOf(SheetRow(1, head)) + rows.mapIndexed { i, r ->
+            SheetRow(i + 2, (mapOf(1 to "45859", 5 to "Site $n", 6 to "Mandal", 7 to "Staff $n", 10 to "Village $n") + r).filterValues { it != null }.mapValues { it.value!! })
+        })
+        fun hyd(balaiahCard: String = "Pending") = tab(
+            "HYD",
+            mapOf(8 to "Yadamma $letters", 9 to shared, 11 to "RCP${n}01", 12 to "Yes", 13 to reg(1), 14 to "Yes"),
+            mapOf(8 to "Mallesh $letters", 9 to shared, 11 to "RCP${n}02", 12 to "Yes", 13 to reg(2)),
+            mapOf(8 to "Balaiah $letters", 9 to null, 11 to null, 12 to balaiahCard, 13 to reg(3)),
+            mapOf(8 to "Lakshmi $letters", 9 to phone(4), 11 to "RCP${n}04", 12 to "Yes", 13 to reg(4)),
+        )
+        fun rr() = tab("RR", mapOf(8 to "Anjaiah $letters", 9 to phone(5), 12 to "Renewal", 13 to reg(5)))
+    }
+
+    private fun sheet() = randomPhone().let { Sheet(it.takeLast(5), it) }
+    private fun load(s: Sheet, vararg tabs: SheetTab = arrayOf(s.hyd(), s.rr())) = importer.importSample(tabs.toList())
+    private fun find(s: Sheet, digit: Int, token: String): UUID? =
+        get("/v1/records", token, "registration_no" to s.reg(digit)).expect(200).body()["items"].firstOrNull()?.get("worker_id")?.asText()?.let(UUID::fromString)
+
+    private fun otp(phone: String): String {
+        mvc.perform(postJson("/v1/auth/worker/otp/request", mapOf("phone" to phone), ip = "10.77.${phone.takeLast(2).toInt()}.7")).andReturn()
+        return MockOtpSender.codeOf(sms.lastTo(phone)!!.message)
+    }
+    private fun verify(phone: String) = post("/v1/auth/worker/otp/verify", null, mapOf("phone" to phone, "code" to otp(phone)))
+    private fun mine(login: JsonNode) = get("/v1/me/record", login["access_token"].asText())
+
+    @Test
+    fun `loading twice changes nothing, and a changed line changes one person`() {
+        val s = sheet()
+        val first = load(s)
+        assertEquals(5, first.added); assertEquals(1, first.sharedPhones); assertEquals(1, first.withoutPhone)
+        val again = load(s)
+        assertEquals(0, again.added); assertEquals(0, again.changed); assertEquals(5, again.unchanged)
+        val later = load(s, s.hyd(balaiahCard = "Yes"), s.rr())
+        assertEquals(1, later.changed); assertEquals(4, later.unchanged)
+        assertEquals("approved", get("/v1/workers/${find(s, 3, superToken())}/record", superToken()).expect(200).body()["card_status"].asText())
+    }
+
+    @Test
+    fun `names, mobiles and numbers are stored encrypted, and the import does not fill the techs' phones`() {
+        val s = sheet()
+        load(s)
+        val id = find(s, 4, superToken())!!
+        val row = owner.queryForMap("SELECT w::text || r::text AS all_columns FROM worker w JOIN camp_record r ON r.worker_id = w.id WHERE w.id = ?", id)["all_columns"].toString()
+        fun hex(v: String) = v.toByteArray().joinToString("") { "%02x".format(it) }
+        for (secret in listOf("Lakshmi", s.phone(4), s.reg(4), "RCP${s.n}04", "Village ${s.n}")) assertFalse(row.contains(secret) || row.contains(hex(secret)), "stored in the clear")
+        assertEquals(0, owner.queryForObject("SELECT count(*) FROM change_log WHERE entity_id = ?", Int::class.java, id))
+    }
+
+    @Test
+    fun `a worker sees only their own record`() {
+        val s = sheet()
+        load(s)
+        val lakshmi = find(s, 4, superToken())!!
+        val login = verify(s.phone(4)).expect(200).body()
+        val r = mine(login).expect(200).body()
+        assertEquals(lakshmi.toString(), r["worker_id"].asText()); assertEquals(s.reg(4), r["registration_no"].asText())
+        assertEquals("approved", r["card_status"].asText()); assertEquals("unknown", r["card_received"].asText(), "a blank in the sheet is not a no")
+        assertEquals("Site ${s.n}", r["camps"][0]["site"].asText())
+        assertFalse(r["camps"][0].has("field_worker")); assertFalse(r.has("needs_check"))
+        val token = login["access_token"].asText()
+        val other = find(s, 1, superToken())!!
+        get("/v1/workers/$other/record", token).expect(403)
+        get("/v1/workers/$lakshmi/record", token).expect(403)
+        get("/v1/records", token).expect(403); get("/v1/records/summary", token).expect(403)
+        post("/v1/workers/$other/sign-in-code", token).expect(403)
+        get("/v1/me/record", hydToken()).expect(403)
+        get("/v1/me/record", null).expect(401)
+        assertEquals(1, auditCountFor("record.read", lakshmi))
+    }
+
+    @Test
+    fun `on a shared mobile the code alone opens nothing, and nothing says who else is there`() {
+        val s = sheet()
+        load(s)
+        val first = verify(s.shared).expect(409)
+        assertEquals("worker_choice_needed", first.body()["code"].asText()); assertFalse(first.text().contains("access_token"))
+        assertFalse(first.text().contains("Yadamma") || first.text().contains("Mallesh"))
+        val ticket = first.body()["choice_ticket"].asText()
+        fun choose(t: String, digits: String) = post("/v1/auth/worker/otp/choose", null, mapOf("choice_ticket" to t, "last_digits" to digits))
+        assertEquals("wrong_digits", choose(ticket, "0000").expect(401).body()["code"].asText())
+        val mallesh = choose(ticket, s.reg(2).takeLast(4)).expect(200).body()
+        assertEquals(s.reg(2), mine(mallesh).expect(200).body()["registration_no"].asText())
+        choose(ticket, s.reg(1).takeLast(4)).expect(401)      // the ticket worked once
+
+        val second = verify(s.shared).expect(409).body()["choice_ticket"].asText()
+        repeat(5) { choose(second, "0000").expect(401) }
+        assertEquals("invalid_choice_ticket", choose(second, s.reg(1).takeLast(4)).expect(401).body()["code"].asText())
+
+        // with a PIN: the number on the card says whose it is, the shared mobile does not
+        val t = mallesh["access_token"].asText()
+        post("/v1/auth/worker/pin/set", t, mapOf("pin" to "8264")).let { assertTrue(it.status() in 200..204) }
+        post("/v1/auth/worker/pin/login", null, mapOf("phone" to s.shared, "pin" to "8264")).expect(401)
+        val again = post("/v1/auth/worker/pin/login", null, mapOf("registration_no" to s.reg(2).lowercase(), "pin" to "8264")).expect(200).body()
+        assertEquals(s.reg(2), mine(again).expect(200).body()["registration_no"].asText())
+        post("/v1/auth/worker/pin/login", null, mapOf("registration_no" to s.reg(1), "pin" to "8264")).expect(401)
+    }
+
+    @Test
+    fun `a worker without a mobile signs in once with a code from staff`() {
+        val s = sheet()
+        load(s)
+        val balaiah = find(s, 3, superToken())!!
+        val before = post("/v1/workers/$balaiah/sign-in-code", superToken()).expect(201).body()["code"].asText()
+        val code = post("/v1/workers/$balaiah/sign-in-code", hydToken()).expect(201).body()["code"].asText()
+        assertNotEquals(before, code)
+        fun use(c: String) = post("/v1/auth/worker/code/login", null, mapOf("code" to c))
+        use(before).expect(401)                                 // a new code cancels the one before
+        val login = use(code.lowercase().replace("-", " ")).expect(200).body()
+        assertEquals(s.reg(3), mine(login).expect(200).body()["registration_no"].asText())
+        use(code).expect(401)
+        post("/v1/workers/$balaiah/sign-in-code", wglToken()).expect(404)     // another district
+        assertEquals(2, auditCountFor("worker.sign_in_code", balaiah))
+        assertEquals(0, owner.queryForObject("SELECT count(*) FROM worker_signin_code WHERE worker_id = ? AND encode(code_hash, 'escape') LIKE ?", Int::class.java, balaiah, "%$code%"))
+    }
+
+    @Test
+    fun `staff see their own districts, shortened unless they say why, and every look is logged`() {
+        val s = sheet()
+        load(s)
+        val hyd = hydToken()
+        val lakshmi = find(s, 4, hyd)!!
+        val anjaiah = find(s, 5, superToken())!!
+        assertNull(find(s, 5, hyd), "Rangareddy is not Hyderabad")
+        get("/v1/workers/$anjaiah/record", hyd).expect(404)
+        assertNull(find(s, 4, wglToken()))
+        val short = get("/v1/workers/$lakshmi/record", hyd).expect(200)
+        assertTrue(short.body()["masked"].asBoolean())
+        for (secret in listOf("Lakshmi", s.phone(4), s.reg(4), "RCP${s.n}04", "Village")) assertFalse(short.text().contains(secret), "shown without a reason")
+        val full = get("/v1/workers/$lakshmi/record", hyd, "reason" to "worker is at the desk").expect(200).body()
+        assertEquals(s.reg(4), full["registration_no"].asText()); assertEquals("Staff ${s.n}", full["camps"][0]["field_worker"].asText())
+        assertEquals(2, auditCountFor("record.read", lakshmi))
+
+        val list = get("/v1/records", hyd, "card_status" to "approved", "limit" to "2").expect(200)
+        assertEquals(2, list.body()["items"].size()); assertFalse(list.text().contains(s.letters))
+        val next = get("/v1/records", hyd, "card_status" to "approved", "limit" to "2", "after" to list.body()["next_after"].asText()).expect(200).body()
+        assertTrue(next["items"].none { a -> list.body()["items"].any { it["worker_id"] == a["worker_id"] } })
+        assertTrue(get("/v1/records", superToken(), "phone" to s.shared).expect(200).body()["items"].size() == 2)
+
+        val tech = newTechIn()
+        get("/v1/records", tech.token).expect(422)              // a field tech looks one person up, they do not page through a district
+        assertEquals(0, get("/v1/records", tech.token, "registration_no" to s.reg(4)).expect(200).body()["items"].size())
+        get("/v1/records/summary", tech.token).expect(403)
+        val counts = get("/v1/records/summary", hyd).expect(200).body()
+        assertTrue(counts["districts"].all { it["district"].asText() == "Hyderabad" }); assertTrue(counts["total"]["workers"].asInt() >= 4)
+    }
+
+    @Test
+    fun `somebody registered in the app has a record too, and the sheet joins them instead of adding them again`() {
+        val s = sheet()
+        val tech = newTechIn(hydRegion())
+        val id = workerId(createWorker(tech, workerBody(name = "Lakshmi ${s.letters}", phone = s.phone(4))))
+        assertEquals("not_applied", get("/v1/workers/$id/record", tech.token).expect(200).body()["card_status"].asText())
+        val report = load(s)
+        assertEquals(4, report.added); assertEquals(1, report.changed)
+        val r = get("/v1/workers/$id/record", tech.token).expect(200).body()
+        assertEquals("approved", r["card_status"].asText()); assertEquals("Lakshmi ${s.letters}", r["name"].asText())
+        assertEquals("tech_typed", owner.queryForObject("SELECT record_source FROM worker WHERE id = ?", String::class.java, id))
+    }
+
+    @Test
+    fun `a number that turns up on somebody else stops being a way in`() {
+        val s = sheet()
+        load(s)
+        val lakshmi = find(s, 4, superToken())!!
+        load(s, s.tab("HYD", mapOf(8 to "Venkatesh ${s.letters}", 9 to s.phone(8), 12 to "Yes", 13 to s.reg(4))))
+        assertNull(find(s, 4, superToken()))
+        assertEquals(listOf("registration_clash"), get("/v1/workers/$lakshmi/record", superToken()).expect(200).body()["needs_check"].map { it.asText() })
+        post("/v1/auth/worker/pin/login", null, mapOf("registration_no" to s.reg(4), "pin" to "8264")).expect(401)
+    }
+
+    @Test
+    fun `an erased worker does not come back with the next copy of the sheet`() {
+        val s = sheet()
+        load(s)
+        val lakshmi = find(s, 4, superToken())!!
+        post("/v1/admin/workers/$lakshmi/erase", superToken(), mapOf("reason" to "asked to be removed")).expect(200)
+        val left = owner.queryForMap("SELECT * FROM camp_record WHERE worker_id = ?", lakshmi)
+        for (c in listOf("registration_no_enc", "registration_bidx", "receipt_no_enc", "village_enc", "person_key")) assertNull(left[c], c)
+        assertEquals(0, owner.queryForObject("SELECT count(*) FROM camp_visit WHERE worker_id = ?", Int::class.java, lakshmi))
+        val again = load(s)
+        assertEquals(0, again.added); assertEquals(1, again.skipped); assertNull(find(s, 4, superToken()))
+        assertTrue(again.findings.any { it.code == "removed_earlier" })
+    }
+
+    @Test
+    fun `the report says where, never who`() {
+        val s = sheet()
+        val report = load(s, s.hyd(), s.tab("RR", mapOf(8 to "Anjaiah ${s.letters}", 9 to "12345", 1 to "some day", 13 to s.reg(5))))
+        assertEquals("sheet_line,what", report.csv().lines().first())
+        assertTrue(report.csv().contains("RR!2,mobile.unusable")); assertTrue(report.csv().contains("RR!2,date.unreadable"))
+        for (secret in listOf(s.letters, s.n, s.shared, "12345", "some day")) assertFalse((report.csv() + report.text()).contains(secret))
+    }
+
+    private fun hydRegion(): UUID { hydToken(); return owner.queryForObject("SELECT id FROM region WHERE district = 'Hyderabad' AND deleted_at IS NULL ORDER BY created_at, id LIMIT 1", UUID::class.java)!! }
+
+    // ------------------------------------------------------------------ real records stay out until everything is in place
+
+    private val realSender = object : OtpSender { override fun send(phone: String, message: String) = Unit }
+    private fun env(vararg profiles: String) = MockEnvironment().apply { setActiveProfiles(*profiles) }
+    private fun plain() = AppProperties.Identity(devAdminLogin = AppProperties.DevAdminLogin(enabled = false))
+
+    @Test
+    fun `real records are refused on a test server, without SMS codes, and without the NGO's approval`() {
+        assertThrows(ImportRefused::class.java) { importer.importReal(SampleSheet.tabs(today()), "Someone at the NGO") }
+        val good = props.copy(identity = plain())
+        fun refused(profile: String, p: AppProperties, sender: OtpSender, approval: String?) =
+            assertThrows(ImportRefused::class.java) { ImportGuard(env(profile), p, sender).real(approval) }.message!!
+        assertTrue(refused("beta", good, realSender, "Someone").contains("test server"))
+        assertTrue(refused("prod", good, sms, "Someone").contains("SMS"))
+        assertTrue(refused("prod", good, realSender, " ").contains("approved"))
+        assertTrue(refused("prod", props.copy(identity = plain().copy(testerOtp = "123456")), realSender, "Someone").contains("tester code"))
+        assertTrue(refused("prod", props, realSender, "Someone").contains("password login"))
+        ImportGuard(env("prod"), good, realSender).real("Someone at the NGO")
+        assertThrows(ImportRefused::class.java) { ImportGuard(env("prod"), good, realSender).sample() }
+    }
+}

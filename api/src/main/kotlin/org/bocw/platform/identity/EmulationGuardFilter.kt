@@ -48,7 +48,7 @@ class EmulationGuardFilter(private val audit: AuditService, private val mapper: 
         /** What a tech's app reads: profile/claims, sync, the open shift, bundles, workers, claims. */
         val ALLOWED = listOf(
             "/v1/auth/me", "/v1/me/**", "/v1/sync", "/v1/shifts/current",
-            "/v1/bundles", "/v1/bundles/**", "/v1/workers", "/v1/workers/**", "/v1/claims", "/v1/claims/**",
+            "/v1/bundles", "/v1/bundles/**", "/v1/workers", "/v1/workers/**", "/v1/records", "/v1/records/**", "/v1/claims", "/v1/claims/**",
         )
 
         /** Never under emulation, even as GET: restricted fields (the tech lacks the permission anyway). */

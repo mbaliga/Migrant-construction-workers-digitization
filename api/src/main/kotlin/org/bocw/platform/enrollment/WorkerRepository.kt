@@ -64,7 +64,7 @@ class WorkerRepository(private val named: NamedParameterJdbcTemplate, private va
         val out = LinkedHashMap<String, Any?>()
         for ((k, v) in values) when (k) {
             "full_name" -> { out["full_name_enc"] = rc.enc("full_name_enc", v as String); out["name_bidx"] = blind.name(v) }
-            "phone" -> { out["phone_enc"] = rc.enc("phone_enc", v as String?); out["phone_bidx"] = blind.phone(v) }
+            "phone" -> { out["phone_enc"] = rc.enc("phone_enc", v as String?); out["phone_bidx"] = blind.phone(v); out["phone_shared"] = false }
             "aadhaar_no" -> {
                 out["aadhaar_ref_enc"] = rc.enc("aadhaar_ref_enc", v as String?)
                 out["aadhaar_last4"] = (v as String?)?.takeLast(4)
