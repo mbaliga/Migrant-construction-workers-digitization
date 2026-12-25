@@ -284,6 +284,8 @@ class RecordsApiTest : EnrollmentTestBase() {
         fun onList(status: String) = get("/v1/records?card_status=$status&limit=100", tech.token).expect(200).body()["items"].firstOrNull { it["worker_id"].asText() == balaiah.toString() }
         assertEquals("search.required", get("/v1/records?card_status=approved", tech.token).expect(422).body().toString().let { Regex("search[.]required").find(it)?.value }); org.junit.jupiter.api.Assertions.assertNull(onList("filled"))
         val count = { get("/v1/records/summary", superToken()).expect(200).body()["total"].let { it["to_send"].asInt() to it["waiting"].asInt() } }; val was = count()
+        assertEquals("enrollment_exists", post("/v1/workers/$balaiah/enrollments", tech.token, mapOf("membership_term" to "1y")).expect(409).body()["code"].asText(), "too early")
+        owner.update("UPDATE enrollment SET renewal_due_on = current_date - 2 WHERE id = ?::uuid", next["id"].asText())
         val form = post("/v1/workers/$balaiah/enrollments", tech.token, mapOf("membership_term" to "1y")).expect(201).body()["enrollment"]
         val row = onList("filled")!!; assertEquals("approved", row["card_status"].asText()); assertEquals("filled", row["form_on_its_way"].asText()); assertEquals(was.first + 1, count().first)
         // it is not going after all: off the list, and a new one can be made
