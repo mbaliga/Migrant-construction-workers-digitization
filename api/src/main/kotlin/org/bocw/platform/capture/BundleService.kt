@@ -472,12 +472,12 @@ class BundleService(
             review.touch(id)
             review.refresh(id)
             if (req.accept == true) {
-                // a form is accepted by turning it into somebody's record (FormIntake); marking it alone would leave the worker without one
-                if (workerId == null) throw ConflictException("The form is nobody's record yet", "no_record_yet")
                 val p = review.progress(id)
                 if (p.awaitingUploads > 0 || p.pendingJobs > 0 || p.lowConfidence > 0) {
                     throw ConflictException("The bundle is not ready for acceptance", "not_ready_for_acceptance", mapOf("awaiting_uploads" to p.awaitingUploads, "pending_jobs" to p.pendingJobs, "unconfirmed_fields" to p.lowConfidence))
                 }
+                // a form is accepted by turning it into somebody's record (FormIntake); marking it alone would leave the worker without one
+                if (workerId == null) throw ConflictException("The form is nobody's record yet", "no_record_yet")
                 named.update("UPDATE capture_bundle SET review_status = 'accepted', updated_at = now(), version = version + 1 WHERE id = :b", mapOf("b" to id))
             }
             val b = visibleBundle(id, actor)!!

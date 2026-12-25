@@ -11,10 +11,35 @@ data class UploadTarget(
     val expiresAt: String? = null,
 )
 
-/** `POST /v1/bundles` answer (201 new, 200 repeat with fresh URLs for files still missing). */
+/** A form from the field as the lists show it. [workerId] is null until it is somebody's record; [recordProblem] says why it waits. */
 @Serializable
-data class BundleCreated(
+data class BundleSummary(
     val id: String,
     val status: String,
-    val uploads: List<UploadTarget> = emptyList(),
+    val version: Int,
+    val capturedAt: String,
+    val workerId: String? = null,
+    val recordProblem: String? = null,
+    val techCode: String? = null,
+    val district: String? = null,
 )
+
+/** `POST /v1/bundles` answer (201 new, 200 repeat with fresh URLs for files still missing). */
+@Serializable
+data class BundleCreated(val bundle: BundleSummary, val uploads: List<UploadTarget> = emptyList())
+
+@Serializable data class BundlePage(val items: List<BundleSummary>, val hasMore: Boolean = false)
+
+@Serializable data class BundleField(val fieldKey: String, val value: String? = null)
+
+@Serializable
+data class BundleDetail(val id: String, val status: String, val version: Int, val workerId: String? = null, val fields: List<BundleField> = emptyList()) {
+    fun value(key: String): String = fields.firstOrNull { it.fieldKey == key }?.value.orEmpty()
+}
+
+@Serializable data class FieldPatch(val fieldKey: String, val value: String)
+@Serializable data class FieldsPatch(val version: Int, val fields: List<FieldPatch>)
+@Serializable data class FormRecordBody(val workerId: String? = null)
+
+/** `POST /v1/bundles/{id}/record`: the form is a worker's record now. [signIn]: `phone`, or `staff_code` for a worker without a mobile. */
+@Serializable data class FormRecord(val bundle: BundleSummary, val workerId: String, val created: Boolean, val signIn: String)

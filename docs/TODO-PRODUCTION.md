@@ -186,7 +186,7 @@ Consolidated list of everything that stands between this build and a real deploy
 - [ ] No certificate pinning for `api.ankita.support`; decide after the hosting/CDN choice (pin the intermediate, with a backup pin)
 - [ ] `https://ankita.support/.well-known/assetlinks.json` with the field app's Play app-signing SHA-256, else invite links open the browser instead of the app
 - [ ] OIDC issuer/client id for the field app are build properties with empty defaults; register the client at the NGO IdP and pass `-PoidcIssuer/-PoidcClientId` in the release workflow
-- [ ] Field enrol is a skeleton: the `DocumentCapture` seam has no scanner/OCR yet (fields-only bundles), no voice notes, no upload of files to the returned URLs
+- [ ] Field enrolment is typed: no scanner/OCR yet (fields-only bundles), no voice notes, no upload of files to the returned URLs. A typed form becomes a worker's record on arrival (`FormIntake`)
 - [ ] Apps call proposed endpoints (`/v1/me/profile`, `/v1/me/tech-summary`, `/v1/admin/dashboard/{card}`, `/v1/me/schemes/{code}/listen`, ...) that must be deployed and added to docs/openapi.yaml; until then the apps fall back or show "not available yet"
 - [ ] Signing out in the field app drops queued offline edits that were not yet pushed; warn and offer "sync first" before sign-out
 - [ ] Crash handler is a local stub (last crash kept on the device, nothing sent); choose a privacy-reviewed crash reporter or keep none

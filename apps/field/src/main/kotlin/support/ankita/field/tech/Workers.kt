@@ -275,7 +275,7 @@ private fun FamilyForm(id: String, onDone: () -> Unit) {
 }
 
 @Composable
-private fun Choice(on: Boolean, text: String, onPick: () -> Unit) {
+internal fun Choice(on: Boolean, text: String, onPick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = on, role = Role.RadioButton, onClick = onPick), verticalAlignment = Alignment.CenterVertically) {
         RadioButton(selected = on, onClick = null)
         Text(text, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
@@ -283,7 +283,7 @@ private fun Choice(on: Boolean, text: String, onPick: () -> Unit) {
 }
 
 @Composable
-private fun Tick(on: Boolean, text: String, onChange: (Boolean) -> Unit) {
+internal fun Tick(on: Boolean, text: String, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = on, role = Role.Checkbox, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = on, onCheckedChange = null)
         Text(text, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)

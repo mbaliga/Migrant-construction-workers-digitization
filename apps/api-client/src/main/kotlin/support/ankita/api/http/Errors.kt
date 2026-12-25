@@ -20,6 +20,8 @@ data class Problem(
     val conflictId: String? = null,
     /** With `worker_choice_needed`: several workers use this phone, say which one with this ticket. */
     val choiceTicket: String? = null,
+    /** With `duplicate_phone`: the record that has this mobile, when the caller may see it. */
+    val existingWorkerId: String? = null,
 ) {
     val statusCode: Int? get() = (status as? JsonPrimitive)?.intOrNull
 }

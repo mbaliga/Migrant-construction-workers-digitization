@@ -141,7 +141,7 @@ class MeService(
             fun int(sql: String) = named.queryForObject(sql, params, Int::class.java) ?: 0
             val shifts = int("SELECT count(*) FROM shift WHERE tech_id = :t AND check_in_at >= :from AND deleted_at IS NULL")
             val hours = named.queryForObject(
-                """SELECT coalesce(sum(extract(epoch FROM (check_out_at - check_in_at))), 0) / 3600.0 FROM shift
+                """SELECT coalesce(sum(extract(epoch FROM (CASE WHEN check_in_device_at IS NOT NULL AND check_out_device_at IS NOT NULL THEN check_out_device_at - check_in_device_at ELSE check_out_at - check_in_at END))), 0) / 3600.0 FROM shift
                     WHERE tech_id = :t AND check_in_at >= :from AND check_out_at IS NOT NULL AND deleted_at IS NULL""", params, Double::class.java,
             ) ?: 0.0
             val onShift = int("SELECT count(*) FROM shift WHERE tech_id = :t AND check_out_at IS NULL AND check_in_at >= :from AND deleted_at IS NULL") > 0

@@ -8,24 +8,29 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
-import support.ankita.api.http.ApiException
-import support.ankita.api.http.OfflineException
 import org.bocw.shared.id.Uuid7
 import support.ankita.api.http.Session
 import support.ankita.api.model.Profile
+import support.ankita.api.model.ShiftDto
+import support.ankita.api.model.BundleSummary
 import support.ankita.api.signing.ShiftEvent
 import support.ankita.api.sync.LocalMirror
 import support.ankita.api.sync.MirrorSnapshot
 import support.ankita.api.sync.MirrorStore
 import support.ankita.api.sync.OpQueue
+import support.ankita.api.sync.OpenShift
+import support.ankita.api.sync.OutItem
+import support.ankita.api.sync.Outbox
+import support.ankita.api.sync.PushOutcome
+import support.ankita.api.sync.ShiftMemory
 import support.ankita.api.sync.SyncRunner
 import support.ankita.core.crash.CrashHandler
 import support.ankita.core.net.CoreServices
 import support.ankita.core.security.KeystoreSigner
 import support.ankita.core.security.PromptText
 import support.ankita.core.store.SecureFiles
+import support.ankita.core.store.SecureOutboxStore
 import support.ankita.core.store.SecureQueueStore
 import support.ankita.core.sync.SyncAgent
 import support.ankita.core.sync.SyncAgentProvider
@@ -36,14 +41,6 @@ import java.time.Instant
 /** Who this phone belongs to after joining with an invite (T0). Not secret, but kept in the encrypted store. */
 @Serializable
 data class TechIdentity(val employeeCode: String, val deviceId: String, val techId: String)
-
-/** A signed check-in/out that could not be sent yet: re-sent byte for byte, so the server sees one event. */
-/** A signed capture bundle made without signal (plan §3 T4–T9: capture fully offline); re-sent by the sync agent. */
-@Serializable
-data class PendingBundle(val id: String, val body: kotlinx.serialization.json.JsonObject, val createdAt: String)
-
-@Serializable
-data class PendingShiftEvent(val kind: String, val body: String, val createdAt: String)
 
 /** View-as-tech session (A11): the admin's own session is kept in memory and restored at the end. */
 data class Emulation(val sessionId: String, val techDisplay: String, val expiresAt: Instant, val adminSession: Session)
@@ -64,6 +61,8 @@ class FieldApp : Application(), SyncAgentProvider {
         private set
     lateinit var queue: OpQueue
         private set
+    lateinit var outbox: Outbox
+        private set
 
     private var currentActivity: WeakReference<FragmentActivity>? = null
 
@@ -80,7 +79,9 @@ class FieldApp : Application(), SyncAgentProvider {
             text = { PromptText(getString(support.ankita.core.R.string.core_biometric_title), getString(support.ankita.core.R.string.core_biometric_subtitle), getString(support.ankita.core.R.string.core_cancel)) },
         )
         mirror = LocalMirror(SecureMirrorStore(core.files))
-        queue = OpQueue(SecureQueueStore(core.files), ::newId)
+        val owner = { identity?.techId ?: "nobody" }
+        queue = OpQueue(SecureQueueStore(core.files, owner), ::newId)
+        outbox = Outbox(SecureOutboxStore(core.files, owner))
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
                 if (activity is FragmentActivity) currentActivity = WeakReference(activity)
@@ -108,42 +109,50 @@ class FieldApp : Application(), SyncAgentProvider {
             if (value == null) core.files.delete("profile.json") else core.files.write("profile.json", json.encodeToString(Profile.serializer(), value))
         }
 
-    var pendingShiftEvent: PendingShiftEvent?
-        get() = core.files.read("pending-shift.json")?.let { runCatching { json.decodeFromString(PendingShiftEvent.serializer(), it) }.getOrNull() }
+    /** The shift the server last knew this tech to be on, for when there is no signal. */
+    private val shiftFile get() = "shift-${identity?.techId ?: "nobody"}.json"
+    private var knownShift: OpenShift?
+        get() = core.files.read(shiftFile)?.let { runCatching { json.decodeFromString(OpenShift.serializer(), it) }.getOrNull() }
         set(value) {
-            if (value == null) core.files.delete("pending-shift.json") else core.files.write("pending-shift.json", json.encodeToString(PendingShiftEvent.serializer(), value))
+            if (value == null) core.files.delete(shiftFile) else core.files.write(shiftFile, json.encodeToString(OpenShift.serializer(), value))
         }
 
-    /** Signed bundles waiting for signal, oldest first (encrypted at rest like every SecureFiles entry). */
-    var pendingBundles: List<PendingBundle>
-        get() = core.files.read("pending-bundles.json")?.let { runCatching { json.decodeFromString(ListSerializer(PendingBundle.serializer()), it) }.getOrNull() } ?: emptyList()
-        private set(value) {
-            if (value.isEmpty()) core.files.delete("pending-bundles.json") else core.files.write("pending-bundles.json", json.encodeToString(ListSerializer(PendingBundle.serializer()), value))
-        }
+    /** The shift this tech is on, with the check-ins and check-outs that wait on this phone. */
+    fun openShift(): OpenShift? = ShiftMemory.now(knownShift, outbox.waiting())
 
-    /** Keeps a sealed bundle for later; the server is idempotent on the bundle id, so a re-send after a lost response is safe. */
-    fun queueBundle(id: String, body: kotlinx.serialization.json.JsonObject) = synchronized(bundleLock) {
-        pendingBundles = pendingBundles.filter { it.id != id } + PendingBundle(id, body, Instant.now().toString())
+    /** Asks the server; without signal the phone's own memory stands. */
+    suspend fun refreshShift(): ShiftDto? = core.api.currentShift().also { knownShift = ShiftMemory.of(it) }
+
+    /** Everything on this phone that the server does not have yet and still wants. */
+    fun unsent(): Int = outbox.waiting().size + queue.size()
+
+    /** What the server said to forms sent in this run of the app, by the id of the form. */
+    private val answers = java.util.concurrent.ConcurrentHashMap<String, BundleSummary>()
+    fun answerTo(formId: String): BundleSummary? = answers[formId]
+
+    /** Sends the signed check-ins and forms. One that the server refuses is set aside and does not stop the others. */
+    suspend fun flushOutbox() = outbox.flush { item ->
+        when (item.kind) {
+            OutItem.CHECK_IN -> knownShift = ShiftMemory.of(core.api.shiftEventSigned(ShiftEvent.Kind.CHECK_IN, item.body).shift)
+            OutItem.CHECK_OUT -> knownShift = ShiftMemory.of(core.api.shiftEventSigned(ShiftEvent.Kind.CHECK_OUT, item.body).shift)
+            else -> answers[item.id] = core.api.createBundle(item.body).bundle
+        }
     }
 
-    private val bundleLock = Any()
+    /** One whole pass. The edits and the feed go on even when a check-in or a form is stuck, and the other way round. */
+    suspend fun syncNow(): SyncRunner.Result {
+        val stuck = runCatching { flushOutbox() }.exceptionOrNull()
+        val r = SyncRunner(core.api, queue, mirror).runOnce { pushed -> pushed.rejected.forEach(::noteRefusedEdit) }
+        stuck?.let { throw it }
+        lastSyncAt = Instant.now().toString()
+        return r
+    }
 
-    /**
-     * Sends stored bundles in order; stops at the first network failure. A bundle the server refuses for good (4xx other than auth and
-     * rate limiting) is kept and skipped, so it is never silently lost. Returns how many are still pending.
-     */
-    suspend fun flushPendingBundles(): Int {
-        for (b in pendingBundles) {
-            try {
-                core.api.createBundle(b.body)
-                synchronized(bundleLock) { pendingBundles = pendingBundles.filter { it.id != b.id } }
-            } catch (e: OfflineException) {
-                break
-            } catch (e: ApiException) {
-                if (e.status == 401 || e.status == 429 || e.status >= 500) break
-            }
-        }
-        return pendingBundles.size
+    /** A correction the server does not take is not thrown away in silence: the tech sees whose it was and what they had changed. */
+    private fun noteRefusedEdit(e: PushOutcome.Rejected) {
+        val who = mirror.get(e.entity, e.entityId)?.str("full_name")
+        val what = e.fields.joinToString(", ") { it.replace('_', ' ') }
+        outbox.add(OutItem(e.opId, OutItem.EDIT, "", Instant.now().toString(), label = listOfNotNull(who, what).joinToString(": "), refused = e.code ?: "rejected"))
     }
 
     var lastSyncAt: String?
@@ -154,35 +163,27 @@ class FieldApp : Application(), SyncAgentProvider {
 
     fun newId(): String = synchronized(this) { Uuid7.generate() }
 
-    /** Sends a stored signed shift event; true when nothing is pending any more. */
-    suspend fun flushPendingShiftEvent(): Boolean {
-        val p = pendingShiftEvent ?: return true
-        val kind = if (p.kind == "check_out") ShiftEvent.Kind.CHECK_OUT else ShiftEvent.Kind.CHECK_IN
-        core.api.shiftEventSigned(kind, p.body)
-        pendingShiftEvent = null
-        return true
-    }
-
-    /** Background pass for techs: pending check-in/out, then push queued edits and pull the region feed. */
+    /** Background pass for techs: signed check-ins and forms, then queued edits, then the region feed. */
     override fun syncAgent(): SyncAgent = object : SyncAgent {
         override suspend fun runOnce(): Boolean {
             if (!core.api.isSignedIn() || emulation != null) return true
             if (core.tokens.current()?.role != "field_tech") return true
-            flushPendingShiftEvent()
-            flushPendingBundles()
-            SyncRunner(core.api, queue, mirror).runOnce()
-            lastSyncAt = Instant.now().toString()
+            syncNow()
             return true
         }
     }
 
-    /** Sign out: drop tokens, caches, the mirror and queued edits. The device key and identity stay unless [forgetDevice]. */
+    /**
+     * Sign out: drop tokens, caches and the copy of the region. What was not sent stays on the phone, encrypted and under this tech's own name,
+     * and goes out when they sign in again. The device key and identity stay unless [forgetDevice].
+     */
     fun signOutLocal(forgetDevice: Boolean) {
         val keep = if (forgetDevice) null else identity
+        val shift = shiftFile
         SyncWorker.cancelAll(this)
         emulation = null
         mirror.reset()
-        core.wipeLocalData()
+        core.wipeLocalData(keep = setOf(shift))
         if (forgetDevice) signer.delete()
         identity = keep
     }

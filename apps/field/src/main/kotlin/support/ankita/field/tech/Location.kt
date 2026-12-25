@@ -16,6 +16,15 @@ data class Fix(val lat: Double, val lng: Double, val accuracyM: Double, val mock
 
 /** One fresh fix from the platform LocationManager (no Play services dependency). Null when none within [timeoutMs]. */
 object Locator {
+    /** Where the phone was within the last hour: enough for a form filled in inside a building. */
+    @SuppressLint("MissingPermission")
+    fun last(context: Context): Fix? {
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        return listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
+            .filter { System.currentTimeMillis() - it.time < 3_600_000 }.maxByOrNull { it.time }
+            ?.let { Fix(it.latitude, it.longitude, if (it.hasAccuracy()) it.accuracy.toDouble() else 9999.0, LocationCompat.isMock(it)) }
+    }
+
     @SuppressLint("MissingPermission") // callers request ACCESS_FINE_LOCATION first
     suspend fun current(context: Context, timeoutMs: Long = 30_000): Fix? {
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager

@@ -25,13 +25,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import java.time.Instant
 import kotlinx.coroutines.launch
 import support.ankita.api.http.OfflineException
-import support.ankita.api.model.ShiftDto
 import support.ankita.api.model.TechSummary
 import support.ankita.api.signing.ShiftEvent
-import support.ankita.api.sync.SyncRunner
+import support.ankita.api.sync.OutItem
 import support.ankita.core.ui.BigButton
 import support.ankita.core.ui.Dates
 import support.ankita.core.ui.ErrorText
@@ -53,7 +51,9 @@ sealed interface TechScreen {
     data object Tabs : TechScreen
     data class Shift(val kind: ShiftEvent.Kind) : TechScreen
     data class Worker(val id: String) : TechScreen
-    data object Enroll : TechScreen
+    /** [again]: a form of this tech that waits (on this phone or on the server) and is to be corrected; null for a new one. */
+    data class Enroll(val again: FormSource? = null) : TechScreen
+    data object Forms : TechScreen
 }
 
 @Composable
@@ -63,7 +63,8 @@ fun TechRooms(onSignedOut: () -> Unit) {
     when (val s = screen) {
         is TechScreen.Shift -> ShiftScreen(s.kind, onDone = { screen = TechScreen.Tabs })
         is TechScreen.Worker -> WorkerDetailScreen(s.id, onBack = { screen = TechScreen.Tabs })
-        TechScreen.Enroll -> EnrollScreen(onDone = { screen = TechScreen.Tabs })
+        is TechScreen.Enroll -> EnrollScreen(onDone = { screen = if (s.again == null) TechScreen.Tabs else TechScreen.Forms }, again = s.again)
+        TechScreen.Forms -> FormsScreen(onBack = { screen = TechScreen.Tabs }, onCorrect = { screen = TechScreen.Enroll(it) })
         TechScreen.Tabs -> TabbedRooms(
             tabs = listOf(
                 Tab("today", stringResource(R.string.f_tab_today), Icons.Filled.DateRange),
@@ -76,7 +77,8 @@ fun TechRooms(onSignedOut: () -> Unit) {
             when (key) {
                 "today" -> TodayScreen(
                     onShift = { screen = TechScreen.Shift(it) },
-                    onEnroll = { screen = TechScreen.Enroll },
+                    onEnroll = { screen = TechScreen.Enroll() },
+                    onForms = { screen = TechScreen.Forms },
                 )
                 "workers" -> WorkersScreen(onOpen = { screen = TechScreen.Worker(it) })
                 else -> MeScreen(onSignedOut)
@@ -87,15 +89,18 @@ fun TechRooms(onSignedOut: () -> Unit) {
 
 /** T2 Today: shift state, own numbers, queue and sync. Works without signal from local state. */
 @Composable
-private fun TodayScreen(onShift: (ShiftEvent.Kind) -> Unit, onEnroll: () -> Unit) {
+private fun TodayScreen(onShift: (ShiftEvent.Kind) -> Unit, onEnroll: () -> Unit, onForms: () -> Unit) {
     val app = LocalFieldApp.current
     val readOnly = LocalReadOnly.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    var shift by remember { mutableStateOf<ShiftDto?>(null) }
+    var open by remember { mutableStateOf(app.openShift()) }
+    var flags by remember { mutableStateOf(emptyList<String>()) }
     var summary by remember { mutableStateOf<TechSummary?>(null) }
     var offline by remember { mutableStateOf(false) }
-    var queued by remember { mutableStateOf(app.queue.size() + app.pendingBundles.size) }
+    var queued by remember { mutableStateOf(app.unsent()) }
+    var waitingForms by remember { mutableStateOf(0) }
+    var refused by remember { mutableStateOf(app.outbox.refused()) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var tick by remember { mutableStateOf(0) }
@@ -103,7 +108,7 @@ private fun TodayScreen(onShift: (ShiftEvent.Kind) -> Unit, onEnroll: () -> Unit
     androidx.compose.runtime.LaunchedEffect(tick) {
         offline = false
         try {
-            shift = app.core.api.currentShift()
+            flags = app.refreshShift()?.integrityFlags.orEmpty()
         } catch (e: OfflineException) {
             offline = true
         } catch (e: Exception) {
@@ -111,27 +116,32 @@ private fun TodayScreen(onShift: (ShiftEvent.Kind) -> Unit, onEnroll: () -> Unit
         }
         // Optional endpoint: absent (404) or not yet deployed -> the card says so.
         summary = runCatching { app.core.api.techSummary() }.getOrNull()
-        queued = app.queue.size() + app.pendingBundles.size
+        if (!readOnly) waitingForms = runCatching { app.core.api.openBundles().items.size }.getOrDefault(0)
+        open = app.openShift()
+        queued = app.unsent()
+        refused = app.outbox.refused()
     }
 
     FScreen(stringResource(R.string.f_today_title)) {
-        val open = shift?.takeIf { it.checkOutAt == null }
-        if (open != null) {
-            StateChip(StateGlyph.FULL, stringResource(R.string.f_shift_open, Dates.dateTime(open.checkInAt)))
-            if (open.integrityFlags.isNotEmpty()) {
-                StateChip(StateGlyph.ALERT, stringResource(R.string.f_flags, open.integrityFlags.joinToString()))
-            }
+        val on = open
+        if (on != null) {
+            StateChip(StateGlyph.FULL, stringResource(R.string.f_shift_open, Dates.dateTime(on.since)))
+            if (flags.isNotEmpty()) StateChip(StateGlyph.ALERT, stringResource(R.string.f_flags, flags.joinToString()))
         } else {
             StateChip(StateGlyph.EMPTY, stringResource(R.string.f_shift_none))
         }
-        if (app.pendingShiftEvent != null) StateChip(StateGlyph.HALF, stringResource(R.string.f_pending_event))
+        if (app.outbox.waiting().any { it.isShift }) StateChip(StateGlyph.HALF, stringResource(R.string.f_pending_event))
         if (!readOnly) {
-            if (open == null) {
+            if (on == null) {
                 BigButton(stringResource(R.string.f_check_in), { onShift(ShiftEvent.Kind.CHECK_IN) }, icon = Icons.Filled.LocationOn)
             } else {
                 BigButton(stringResource(R.string.f_check_out), { onShift(ShiftEvent.Kind.CHECK_OUT) }, icon = Icons.Filled.LocationOn)
                 BigButton(stringResource(R.string.f_enroll), onEnroll, icon = Icons.Filled.Add)
             }
+            if (waitingForms + app.outbox.all().count { it.kind == OutItem.FORM } > 0) {
+                QuietButton(stringResource(R.string.f_forms_waiting, waitingForms + app.outbox.all().count { it.kind == OutItem.FORM }), onForms)
+            }
+            Refused(refused.filter { it.kind != OutItem.FORM }, onSeen = { app.outbox.remove(it); refused = app.outbox.refused() })
         } else {
             Text(stringResource(R.string.f_read_only), style = MaterialTheme.typography.bodyMedium)
         }
@@ -162,9 +172,7 @@ private fun TodayScreen(onShift: (ShiftEvent.Kind) -> Unit, onEnroll: () -> Unit
                 message = null
                 scope.launch {
                     try {
-                        app.flushPendingShiftEvent()
-                        val r = SyncRunner(app.core.api, app.queue, app.mirror).runOnce()
-                        app.lastSyncAt = Instant.now().toString()
+                        val r = app.syncNow()
                         message = context.getString(
                             R.string.f_sync_result,
                             r.push.applied.size, r.push.conflicts.size, r.push.rejected.size, r.changesPulled,
@@ -188,21 +196,47 @@ private fun MeScreen(onSignedOut: () -> Unit) {
     val app = LocalFieldApp.current
     val readOnly = LocalReadOnly.current
     val scope = rememberCoroutineScope()
-    var confirmForget by remember { mutableStateOf(false) }
     var dataSaver by remember { mutableStateOf(app.core.settings.dataSaver) }
-    if (confirmForget) {
-        FullSheetConfirm(
-            message = stringResource(R.string.f_forget_confirm),
-            confirm = stringResource(R.string.f_forget_device),
-            onConfirm = {
+    var leaving by remember { mutableStateOf<Boolean?>(null) }   // true: also remove the key
+    var unsent by remember { mutableStateOf(app.unsent()) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    fun leave(forget: Boolean) {
+        busy = true
+        scope.launch {
+            runCatching { app.core.api.logout() }
+            app.signOutLocal(forgetDevice = forget)
+            onSignedOut()
+        }
+    }
+    val forget = leaving
+    if (forget != null && unsent > 0) {
+        // unsent work first: send it, or leave it here knowingly. Nothing on this page deletes it
+        FScreen(stringResource(if (forget) R.string.f_forget_device else R.string.f_sign_out), onBack = { leaving = null; error = null }) {
+            Text(stringResource(R.string.f_unsent, unsent), style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(if (forget) R.string.f_unsent_forget else R.string.f_unsent_keep), style = MaterialTheme.typography.bodyLarge)
+            error?.let { Text("⚠ $it", color = MaterialTheme.colorScheme.error) }
+            BigButton(stringResource(R.string.f_unsent_send), enabled = !busy, icon = Icons.Filled.Refresh, onClick = {
+                busy = true
+                error = null
                 scope.launch {
-                    runCatching { app.core.api.logout() }
-                    app.signOutLocal(forgetDevice = true)
-                    onSignedOut()
+                    try {
+                        app.syncNow()
+                    } catch (e: Exception) {
+                        error = context.getString(ErrorText.of(e))
+                    }
+                    unsent = app.unsent()
+                    busy = false
+                    if (unsent == 0 && !forget) leave(false)
                 }
-            },
-            onBack = { confirmForget = false },
-        )
+            })
+            QuietButton(stringResource(if (forget) R.string.f_unsent_forget_go else R.string.f_unsent_go), enabled = !busy, onClick = { leave(forget) })
+        }
+        return
+    }
+    if (forget == true) {
+        FullSheetConfirm(message = stringResource(R.string.f_forget_confirm), confirm = stringResource(R.string.f_forget_device), onConfirm = { leave(true) }, onBack = { leaving = null })
         return
     }
     FScreen(stringResource(R.string.f_me_title)) {
@@ -216,14 +250,13 @@ private fun MeScreen(onSignedOut: () -> Unit) {
         Text(stringResource(R.string.f_mode_note), style = MaterialTheme.typography.bodyMedium)
         HorizontalDivider()
         if (!readOnly) {
-            QuietButton(stringResource(R.string.f_sign_out), icon = Icons.AutoMirrored.Filled.ExitToApp, onClick = {
-                scope.launch {
-                    runCatching { app.core.api.logout() }
-                    app.signOutLocal(forgetDevice = false)
-                    onSignedOut()
-                }
+            val lost = remember { app.core.files.unreadable() }
+            if (lost > 0) StateChip(StateGlyph.ALERT, stringResource(R.string.f_unreadable, lost))
+            QuietButton(stringResource(R.string.f_sign_out), icon = Icons.AutoMirrored.Filled.ExitToApp, enabled = !busy, onClick = {
+                unsent = app.unsent()
+                if (unsent == 0) leave(false) else leaving = false
             })
-            TextButton(onClick = { confirmForget = true }) { Text(stringResource(R.string.f_forget_device)) }
+            TextButton(onClick = { unsent = app.unsent(); leaving = true }) { Text(stringResource(R.string.f_forget_device)) }
         }
     }
 }

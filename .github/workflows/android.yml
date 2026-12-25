@@ -35,6 +35,8 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      - name: The consent notice says what the website says
+        run: python3 apps/tools/consent_notice.py --check
       # ubuntu-latest ships an Android SDK (ANDROID_HOME); AGP installs a missing platform on demand.
       # No signing secrets here, so bundleRelease produces an unsigned AAB (proves R8 + resources build).
       - name: Test, lint, build

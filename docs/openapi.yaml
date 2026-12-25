@@ -1574,6 +1574,13 @@ paths:
         required: false
         schema:
           type: string
+      - name: open
+        in: query
+        description: Only forms that are nobody's record yet
+        required: false
+        schema:
+          type: boolean
+          default: false
       - name: limit
         in: query
         required: false
@@ -1678,6 +1685,48 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/bundles/{id}/record:
+    post:
+      tags:
+      - Capture
+      summary: Make the form a worker's record
+      description: "A form that was typed in full becomes a record by itself when\
+        \ it arrives (`bundle.worker_id` in the answer of POST /v1/bundles). This\
+        \ call is for the others, after somebody put them right with PATCH /fields:\
+        \ it creates the worker, the family, the consents and the enrolment from the\
+        \ form in one go, and the worker can sign in. With `worker_id` the form is\
+        \ added to that person's record instead. Needs `work_cases`; a field tech\
+        \ finishes their own forms, the office those of its districts. Idempotent.\
+        \ 409 `duplicate_phone` with `existing_worker_id`, `consent_missing`, `not_ready_for_acceptance`,\
+        \ `worker_already_attached`; 422 `validation_failed` naming the fields."
+      operationId: record
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FormRecordRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/FormRecordResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/auth/worker/pin/set:
     post:
       tags:
@@ -1729,7 +1778,9 @@ paths:
       description: "With `phone`, or with `registration_no` for a worker who shares\
         \ a mobile or has none (a shared number is answered like an unknown one).\
         \ 5 consecutive failures lock the PIN with doubling backoff (1, 2, 4 ... 60\
-        \ min). Bad PIN, locked, no PIN set and unknown phone are all 401 `invalid_credentials`."
+        \ min). Bad PIN, locked, no PIN set and unknown phone are all 401 `invalid_credentials`.\
+        \ Failures also count for the address and for everybody together: 429 `sign_in_paused`\
+        \ then, and the way in by SMS code stays open."
       operationId: pinLogin
       requestBody:
         content:
@@ -1777,9 +1828,10 @@ paths:
       - "Auth: worker"
       summary: Request a login OTP by SMS
       description: "Always answers 202 for a well-formed phone, whether or not a worker\
-        \ is registered (no enumeration). Limits: 5 requests per phone and 30 per\
-        \ IP per hour (429). Code: 6 digits, valid 5 minutes, 5 verification attempts.\
-        \ `purpose=pin_reset` issues a code usable only at /pin/reset."
+        \ is registered (no enumeration). Limits: 5 requests per phone and hour, and\
+        \ a much higher one for each address, because a whole camp can share one (429).\
+        \ Code: 6 digits, valid 5 minutes, 5 verification attempts. `purpose=pin_reset`\
+        \ issues a code usable only at /pin/reset."
       operationId: requestOtp
       requestBody:
         content:
@@ -3463,7 +3515,8 @@ paths:
       description: "A `value` stores a `corrected` field value (confirmed by the caller);\
         \ `confirm: true` confirms the current value. `version` must be the bundle\
         \ version last read (409 `version_conflict`). `accept: true` marks the bundle\
-        \ accepted when nothing is pending or unconfirmed (409 `not_ready_for_acceptance`)."
+        \ accepted when it belongs to a worker (409 `no_record_yet` otherwise: use\
+        \ POST /record) and nothing is pending or unconfirmed (409 `not_ready_for_acceptance`)."
       operationId: patch_3
       parameters:
       - name: id
@@ -5451,6 +5504,18 @@ components:
         voice_note_count:
           type: integer
           format: int32
+        record_problem:
+          type: string
+          description: "Why the form is not a worker's record yet, after somebody\
+            \ or the server tried: `duplicate_phone`, `consent_missing`, `validation_failed`,\
+            \ ... Never a value from the form"
+        tech_code:
+          type: string
+          description: Employee code of the field tech who filled it in
+        district:
+          type:
+          - string
+          - "null"
       required:
       - captured_at
       - id
@@ -7310,6 +7375,38 @@ components:
       - files
       - jobs_enqueued
       - status
+    FormRecordRequest:
+      type: object
+      properties:
+        worker_id:
+          type: string
+          format: uuid
+          description: "Somebody who has a record already: the form is added to it,\
+            \ and nothing in the record is changed. Leave it out to make a new record"
+    FormRecordResponse:
+      type: object
+      properties:
+        bundle:
+          $ref: "#/components/schemas/BundleSummary"
+        worker_id:
+          type: string
+          format: uuid
+        created:
+          type: boolean
+          description: "false when the form was added to a record that was there already,\
+            \ or had been finished before"
+        sign_in:
+          type: string
+          description: "`phone`: the worker signs in with a code to their mobile.\
+            \ `staff_code`: no mobile, staff give them a sign-in code"
+          enum:
+          - phone
+          - staff_code
+      required:
+      - bundle
+      - created
+      - sign_in
+      - worker_id
     PinSetBody:
       type: object
       properties:

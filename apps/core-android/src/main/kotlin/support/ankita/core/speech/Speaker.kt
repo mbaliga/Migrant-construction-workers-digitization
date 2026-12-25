@@ -43,12 +43,15 @@ class Speaker(context: Context) {
         cb(outcome)
     }
 
-    /** True when an on-device voice for [lang] (en, te, hi) is installed. */
+    /** True when an on-device voice for [lang] is installed. */
     suspend fun canSpeak(lang: String): Boolean {
         if (!ready.await()) return false
         val r = tts.isLanguageAvailable(localeOf(lang))
         return r == TextToSpeech.LANG_AVAILABLE || r == TextToSpeech.LANG_COUNTRY_AVAILABLE || r == TextToSpeech.LANG_COUNTRY_VAR_AVAILABLE
     }
+
+    /** The first of [langs] this phone has a voice for (a language can be read by the voice of a near one: Bhojpuri by the Hindi voice). */
+    suspend fun voiceFor(langs: List<String>): String? = langs.firstOrNull { canSpeak(it) }
 
     suspend fun speak(text: String, lang: String): Outcome {
         if (!ready.await()) return Outcome.ENGINE_UNAVAILABLE
@@ -77,11 +80,7 @@ class Speaker(context: Context) {
     }
 
     companion object {
-        fun localeOf(lang: String): Locale = when (lang) {
-            "te" -> Locale.forLanguageTag("te-IN")
-            "hi" -> Locale.forLanguageTag("hi-IN")
-            else -> Locale.forLanguageTag("en-IN")
-        }
+        fun localeOf(lang: String): Locale = Locale.forLanguageTag(lang.substringBefore('-') + "-IN")
     }
 }
 

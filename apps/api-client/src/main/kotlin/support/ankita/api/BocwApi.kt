@@ -266,7 +266,20 @@ class BocwApi(
 
     /** Signed capture bundle from [support.ankita.api.signing.BundleSigning.seal]; idempotent on the bundle id. */
     suspend fun createBundle(sealedBody: JsonObject): BundleCreated =
-        send("POST", "/v1/bundles", ApiJson.encodeToString(JsonObject.serializer(), sealedBody).toRequestBody(JSON))
+        createBundle(ApiJson.encodeToString(JsonObject.serializer(), sealedBody))
+
+    /** The sealed body as it was stored on the phone, byte for byte. */
+    suspend fun createBundle(sealedBody: String): BundleCreated = send("POST", "/v1/bundles", sealedBody.toRequestBody(JSON))
+
+    /** The tech's own forms that are nobody's record yet. */
+    suspend fun openBundles(): BundlePage = send("GET", url("/v1/bundles") { addQueryParameter("open", "true"); addQueryParameter("limit", "100") })
+
+    suspend fun bundle(id: String): BundleDetail = send("GET", "/v1/bundles/${seg(id)}")
+
+    suspend fun correctBundle(id: String, body: FieldsPatch) = sendUnit("PATCH", "/v1/bundles/${seg(id)}/fields", body(body))
+
+    /** Makes the form a worker's record, or adds it to the record of [workerId]. */
+    suspend fun bundleRecord(id: String, workerId: String? = null): FormRecord = send("POST", "/v1/bundles/${seg(id)}/record", body(FormRecordBody(workerId)))
 
     suspend fun sync(since: String?, limit: Int = 200): SyncPage = send("GET", url("/v1/sync") {
         since?.let { addQueryParameter("since", it) }
