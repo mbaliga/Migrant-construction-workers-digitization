@@ -644,6 +644,7 @@ class WorkerService(
             named.update(
                 "UPDATE voice_note SET content_dek_enc = NULL WHERE bundle_id IN (SELECT id FROM capture_bundle WHERE worker_id = :id)", mapOf("id" to id),
             )
+            erasureHooks.orderedStream().forEach { it.beforeErase(id) }
             named.update(
                 """UPDATE worker SET deleted_at = coalesce(deleted_at, now()), deleted_reason = 'erasure', version = version + 1,
                           phone_bidx = NULL, name_bidx = NULL, ration_card_bidx = NULL, aadhaar_last4 = NULL, photo_object_key = NULL, current_site_id = NULL,
@@ -703,5 +704,8 @@ class WorkerService(
  * context), clears or deletes its rows and returns the storage object keys to delete after the worker's keys are destroyed.
  */
 fun interface WorkerErasureHook {
+    /** In the same transaction, while the worker's row still holds its lookups (keyed hashes). Nothing readable is left by then. */
+    fun beforeErase(workerId: UUID) = Unit
+
     fun eraseWorker(workerId: UUID): List<String>
 }

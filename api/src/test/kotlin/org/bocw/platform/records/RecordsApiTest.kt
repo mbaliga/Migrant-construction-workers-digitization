@@ -396,7 +396,7 @@ class RecordsApiTest : EnrollmentTestBase() {
         val id = UUID.fromString(get("/v1/records", superToken(), "phone" to s.phone(6)).expect(200).body()["items"].single()["worker_id"].asText())
         twoChecks(id); post("/v1/admin/workers/$id/erase", superToken(), mapOf("reason" to "asked to be removed")).expect(200)
         assertEquals("{}", owner.queryForObject("SELECT person_keys::text FROM camp_record WHERE worker_id = ?", String::class.java, id))
-        // with half of it missing too: no village, or a second camp whose day cannot be read
+        // with a second camp whose day cannot be read
         load(s, s.tab("HYD", mapOf(8 to "Chandraiah ${s.letters}", 9 to s.phone(8), 1 to "some day", 12 to "Pending"), mapOf(8 to "Chandraiah ${s.letters}", 9 to s.phone(8), 12 to "Pending")))
             .let { assertEquals(0, it.added); assertTrue(it.findings.any { f -> f.code == "maybe_removed_earlier" }) }
         for ((phone, why) in listOf(6 to "removed_earlier", 7 to "maybe_removed_earlier")) load(s, line(s.phone(phone))).let { assertEquals(0, it.added); assertEquals(1, it.skipped); assertEquals(listOf(why), it.findings.map { f -> f.code }) }
@@ -420,6 +420,21 @@ class RecordsApiTest : EnrollmentTestBase() {
         twoChecks(id); post("/v1/admin/workers/$id/erase", superToken(), mapOf("reason" to "asked to be removed")).expect(200)
         load(s, line(7)).let { assertEquals(1, it.added); assertTrue(it.findings.any { f -> f.code == "added_but_name_was_removed" }) }
         load(s, line(7)).let { assertEquals(1, it.unchanged) }
+    }
+
+    @Test
+    fun `an erased person whose village is written in another way, or who never was on the list, does not come back unseen`() {
+        val s = sheet(); val tech = newTechIn(hydRegion())
+        fun line(phone: Int, village: String?) = s.tab("HYD", mapOf(8 to "Pochaiah ${s.letters}", 9 to s.phone(phone), 10 to village, 12 to "Pending"))
+        load(s, line(6, "Village ${s.n}")); val id = UUID.fromString(get("/v1/records", superToken(), "phone" to s.phone(6)).expect(200).body()["items"].single()["worker_id"].asText())
+        twoChecks(id); post("/v1/admin/workers/$id/erase", superToken(), mapOf("reason" to "asked to be removed")).expect(200)
+        for ((phone, village) in listOf(7 to null, 8 to "V. ${s.n}")) load(s, line(phone, village)).let { assertEquals(1, it.added); assertTrue(it.findings.any { f -> f.code == "added_but_name_was_removed" }) }
+        // enrolled in the app, then erased, then on a copy of the list: with the same mobile left out, with another one named
+        val app = workerId(createWorker(tech, workerBody("Sayanna ${s.letters}", s.phone(1))))
+        twoChecks(app); post("/v1/admin/workers/$app/erase", superToken(), mapOf("reason" to "asked to be removed")).expect(200)
+        fun sayanna(phone: Int) = s.tab("HYD", mapOf(8 to "Sayanna ${s.letters}", 9 to s.phone(phone), 12 to "Pending"))
+        load(s, sayanna(1)).let { assertEquals(0, it.added); assertTrue(it.findings.any { f -> f.code == "removed_earlier" }) }
+        load(s, sayanna(2)).let { assertEquals(1, it.added); assertTrue(it.findings.any { f -> f.code == "added_but_name_was_removed" }) }
     }
 
     @Test

@@ -146,7 +146,7 @@ class RecordsImporter(
         val name = TextNormalizer.nameForBlindIndex(w.name)
         val registration = w.registrationNo?.let(Registration::signInKey)?.let { WorkerRecordSignIn.registrationIndex(blind, it) }
         val keys = keysOf(w)
-        if (keys.sure.any(::suppressed) || (registration != null && suppressed(registration))) return left()
+        if (keys.sure.any(::suppressed) || (registration != null && suppressed(registration)) || RemovedPerson.withMobile(blind, blind.name(w.name), blind.phone(w.phone))?.let(::suppressed) == true) return left()
 
         var clash = false
         var known: Known? = null
@@ -178,10 +178,10 @@ class RecordsImporter(
             // the mobile or the receipt is new. Same name, village and camp, and nobody else in this copy is that person: it is them
             known = if (keys.sure.isEmpty()) alike.firstOrNull { BlindIndex.equal(it.mark, mark) } ?: free.firstOrNull() else free.singleOrNull()?.takeIf { keys.campsAreEnough }
             // somebody of this name from this village, or at this camp on that day, was erased: left out, and the report says that it is a guess
-            if (known == null && (keys.telling.any(::suppressed) || (keys.sure.isEmpty() && keys.camps.any(::suppressed)))) return left("maybe_removed_earlier")
             if (known == null && free.isNotEmpty()) joined += Finding(w.refs.first(), "maybe_here_already")
+            if (known == null && (keys.telling.any(::suppressed) || (keys.sure.isEmpty() && keys.camps.any(::suppressed)))) return left("maybe_removed_earlier")
             // only the name and the district are the same, which says little: added, and the report says so, because an erased person must not come back unseen
-            else if (known == null && keys.camps.any(::suppressed)) joined += Finding(w.refs.first(), "added_but_name_was_removed")
+            if (known == null && RemovedPerson.inDistrict(blind, blind.name(w.name), w.district)?.let(::suppressed) == true) joined += Finding(w.refs.first(), "added_but_name_was_removed")
         }
         if (known?.removed == true) return left()
 
@@ -315,9 +315,27 @@ class RecordsImporter(
     }
 }
 
+/** Two more marks of somebody who was erased, made of lookups that are keyed hashes already: also for those who never were on the NGO's list. */
+private object RemovedPerson {
+    private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
+    fun withMobile(blind: BlindIndex, name: ByteArray?, phone: ByteArray?) = if (name == null || phone == null) null else blind.hash("removed_person", hex(name) + "|m|" + hex(phone))
+    fun inDistrict(blind: BlindIndex, name: ByteArray?, district: String?) = if (name == null || district.isNullOrBlank()) null else blind.hash("removed_person", hex(name) + "|d|" + district.trim().lowercase())
+}
+
 /** Erasure: the worker's key is destroyed already; what is left are the lookups, the camps, and the marks that stop the next import. */
 @Component
-class CampRecordErasure(private val jdbc: JdbcTemplate) : WorkerErasureHook {
+class CampRecordErasure(private val jdbc: JdbcTemplate, private val blind: BlindIndex) : WorkerErasureHook {
+    override fun beforeErase(workerId: UUID) {
+        val marks = jdbc.query(
+            "SELECT w.name_bidx, w.phone_bidx, w.present_district, g.district FROM worker w LEFT JOIN region g ON g.id = w.region_id WHERE w.id = ?",
+            { rs, _ ->
+                val name = rs.getBytes(1); val phone = rs.getBytes(2)
+                listOfNotNull(RemovedPerson.withMobile(blind, name, phone), RemovedPerson.inDistrict(blind, name, rs.getString(3)), RemovedPerson.inDistrict(blind, name, rs.getString(4)))
+            }, workerId,
+        ).flatten() + jdbc.queryForList("SELECT DISTINCT registration_key FROM enrollment WHERE worker_id = ? AND registration_key IS NOT NULL", String::class.java, workerId).map { WorkerRecordSignIn.registrationIndex(blind, it) }
+        for (m in marks) jdbc.update("INSERT INTO camp_suppressed (mark) VALUES (?) ON CONFLICT DO NOTHING", m)
+    }
+
     override fun eraseWorker(workerId: UUID): List<String> {
         jdbc.update(
             """INSERT INTO camp_suppressed (mark) SELECT m FROM camp_record r, LATERAL unnest(r.person_keys || r.person_key || r.registration_bidx) m
