@@ -82,7 +82,8 @@ class ReceiptEraseRlsTest : EnrollmentTestBase() {
         assertTrue(sendFor("en").startsWith(en))
         for (l in listOf("te", "hi", "bho", "kn", "ta", "or", "ur")) sendFor(l).let { assertTrue(it.startsWith("Ankita: ") && !it.startsWith(en) && it.contains("ACK-L-1"), it) }
         assertTrue(sendFor("mr").startsWith(en))
-        assertTrue(sendFor(null).startsWith(en))
+        // no language on record: the one they said yes in, which is Telugu here
+        sendFor(null).let { assertTrue(it.startsWith("Ankita: ") && it.contains("సంఖ్య"), it) }
     }
 
     @Test
