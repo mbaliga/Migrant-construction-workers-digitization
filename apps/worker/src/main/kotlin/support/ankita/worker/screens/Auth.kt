@@ -172,15 +172,16 @@ private fun WhichWorker(ticket: String, onBack: () -> Unit, onChosen: suspend ()
     val scope = rememberCoroutineScope()
     var last by remember { mutableStateOf("") }
     var pin by remember { mutableStateOf("") }
+    var byPin by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     WScreen(stringResource(R.string.w_many_title), stringResource(R.string.w_many_hint), onBack = onBack, picture = support.ankita.core.R.drawable.pic_codeclear) {
         Text(stringResource(R.string.w_many_hint), style = MaterialTheme.typography.bodyLarge)
-        InputField(last, { last = it.take(40); pin = ""; error = null }, stringResource(R.string.w_last_digits), error = error.takeIf { pin.isEmpty() })
-        // a PIN is never shown on a phone that others use too
-        InputField(pin, { pin = it.filter(Char::isDigit).take(4); last = ""; error = null }, stringResource(R.string.w_pin_or), keyboard = KeyboardType.NumberPassword, secret = true, error = error.takeIf { pin.isNotEmpty() })
-        BigButton(stringResource(R.string.w_verify), icon = Icons.Filled.Check, enabled = !busy && (last.count(Char::isDigit) >= 4 || pin.length == 4), onClick = {
+        // one box at a time, so that the button stays above the keyboard of a small phone; a PIN is never shown on a phone that others use too
+        if (byPin) InputField(pin, { pin = it.filter(Char::isDigit).take(4); error = null }, stringResource(R.string.w_pin_or), keyboard = KeyboardType.NumberPassword, secret = true, error = error, complete = pin.length == 4)
+        else InputField(last, { last = it.take(40); error = null }, stringResource(R.string.w_last_digits), error = error)
+        BigButton(stringResource(R.string.w_verify), icon = Icons.Filled.Check, enabled = !busy && (if (byPin) pin.length == 4 else last.count(Char::isDigit) >= 4), onClick = {
             busy = true
             scope.launch {
                 try {
@@ -200,6 +201,7 @@ private fun WhichWorker(ticket: String, onBack: () -> Unit, onChosen: suspend ()
                 }
             }
         })
+        QuietButton(stringResource(if (byPin) R.string.w_last_digits else R.string.w_pin_or), onClick = { byPin = !byPin; last = ""; pin = ""; error = null })
     }
 }
 

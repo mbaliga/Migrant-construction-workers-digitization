@@ -2244,10 +2244,11 @@ paths:
       - "Auth: worker"
       summary: Sign in with a one-time code from Ankita's staff
       description: "For a worker without a usable mobile. The code (POST /v1/workers/{id}/sign-in-code)\
-        \ works once, for 24 hours; 401 `invalid_code` otherwise. Staff give it after\
-        \ a phone is lost too, so every earlier sign-in of the worker ends. Offer\
-        \ to set a PIN straight away: from then on the worker signs in with registration\
-        \ number and PIN."
+        \ works once, for 24 hours; 401 `invalid_code` otherwise. `attempt` lets the\
+        \ same screen ask again when the answer got lost. Staff give it after a phone\
+        \ is lost too, so every earlier sign-in of the worker ends. Offer to set a\
+        \ PIN straight away: from then on the worker signs in with registration number\
+        \ and PIN."
       operationId: codeLogin
       requestBody:
         content:
@@ -3150,10 +3151,11 @@ paths:
       - Sync
       summary: Resolve a conflict
       description: "`keep_server`: the server state stays. `apply_client`: the original\
-        \ patch is applied on top of the CURRENT version. `merge`: `merged_patch`\
-        \ is applied instead. Applying uses the normal write rules (422 on invalid\
-        \ data, 409 if the record changed again meanwhile; the item then stays open).\
-        \ 409 `already_resolved`. Audit logged."
+        \ patch is applied, unless the record was changed again after the item was\
+        \ made (409 `changed_since`). `merge`: `merged_patch` is applied instead.\
+        \ Applying uses the normal write rules (422 on invalid data, 409 if the record\
+        \ changed again meanwhile; the item then stays open). 409 `already_resolved`.\
+        \ Audit logged."
       operationId: resolve
       parameters:
       - name: id
@@ -3704,6 +3706,37 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/EnrollmentView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+    delete:
+      tags:
+      - Enrollment
+      summary: This form is not going to the board
+      description: "Takes away a form that was filled in and not sent yet, with a\
+        \ `reason` (3-200 characters). 409 `form_sent_already` once it has gone. Audit\
+        \ logged."
+      operationId: takeBack
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: reason
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "204":
+          description: No Content
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -8161,7 +8194,9 @@ components:
     AuthTokens:
       type: object
       description: "Token pair. Send `access_token` as `Authorization: Bearer ...`;\
-        \ exchange `refresh_token` at /v1/auth/refresh (single use, rotated)."
+        \ exchange `refresh_token` at /v1/auth/refresh (rotated; the one before works\
+        \ again only while the new one was never used, so that a lost answer signs\
+        \ nobody out)."
       properties:
         access_token:
           type: string
@@ -8174,11 +8209,17 @@ components:
           type: string
         role:
           type: string
+        subject:
+          type: string
+          format: uuid
+          description: "Whose sign-in this is: the id of the worker, or of the member\
+            \ of staff"
       required:
       - access_token
       - expires_in
       - refresh_token
       - role
+      - subject
       - token_type
     OtpVerifyBody:
       type: object
@@ -8258,6 +8299,15 @@ components:
           example: K7M2Q-9XH4P
           maxLength: 32
           minLength: 0
+        attempt:
+          type:
+          - string
+          - "null"
+          description: "Made up by the app, the same for every try from one screen.\
+            \ When the answer to a right code gets lost, the same code with the same\
+            \ `attempt` works once more within ten minutes"
+          maxLength: 64
+          minLength: 16
       required:
       - code
     TechLoginBody:
@@ -9106,6 +9156,17 @@ components:
         created_at:
           type: string
           format: date-time
+        worker_id:
+          type: string
+          format: uuid
+        worker_name:
+          type: string
+          description: Initials of the worker whose record it is
+        worker_district:
+          type: string
+        tech_code:
+          type: string
+          description: Employee code of the field tech who sent it
       required:
       - created_at
       - entity
@@ -11257,7 +11318,17 @@ components:
             and holds `view_pii` (it can hold personal data)
         masked:
           type: boolean
+        current_values:
+          $ref: "#/components/schemas/JsonNode"
+          description: "What the record says now in the same fields; null under the\
+            \ same conditions as the patch. A bank account shows its last digits only,\
+            \ here and in the patch"
+        changed_since:
+          type: boolean
+          description: "true: the record was changed again after this item was made,\
+            \ and `apply_client` is refused (409 `changed_since`)"
       required:
+      - changed_since
       - conflict
       - masked
     AuditVerifyResponse:

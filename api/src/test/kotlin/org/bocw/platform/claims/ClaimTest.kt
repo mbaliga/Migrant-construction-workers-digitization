@@ -186,8 +186,10 @@ class ClaimTest : EnrollmentTestBase() {
         assertEquals("REF/1", ok["board_ref_no"].asText())
         patch("/v1/claims/$id", t.token, mapOf("version" to 3, "amount_inr" to -5)).expect(422)
         patch("/v1/claims/$id", t.token, mapOf("version" to 3, "board_ref_no" to "<script>")).expect(422)
-        // the conflict can be resolved by an admin: apply_client moves the claim to filed
-        post("/v1/admin/conflicts/${r["conflict_id"].asText()}/resolve", hydToken(), mapOf("resolution" to "apply_client")).expect(200)
+        // the conflict can be resolved by an admin, who says what is right now
+        val resolve = "/v1/admin/conflicts/${r["conflict_id"].asText()}/resolve"
+        assertEquals("changed_since", post(resolve, hydToken(), mapOf("resolution" to "apply_client")).expect(409).body()["code"].asText())       // the reference number came after it
+        post(resolve, hydToken(), mapOf("resolution" to "merge", "merged_patch" to mapOf("status" to "filed"))).expect(200)
         assertEquals("filed", claim(t.token, id)["status"].asText())
     }
 
