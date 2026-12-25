@@ -72,21 +72,25 @@ class FormIntake(
 
     /**
      * [existing]: it is this person, who has a record already. When the name or the age on the form is another one, that is only taken with [sure]:
-     * somebody has looked at both and says so. [sharesPhone]: it is somebody else on the same mobile. [notListed]: they are none of those on the
-     * NGO's list who have the same name.
+     * somebody has looked at both and says so. [sharesPhone]: it is somebody else on the same mobile. [notListed]: they are none of those with a
+     * record and the same name. [cardEnds]: of those, only show the ones whose card number ends like this.
      */
-    fun finish(id: UUID, existing: UUID? = null, sure: Boolean = false, sharesPhone: Boolean = false, version: Int? = null, notListed: Boolean = false): FormRecordResponse = try {
-        make(id, existing, sure, sharesPhone, version, notListed)
-    } catch (e: ApiException) {
+    fun finish(
+        id: UUID, existing: UUID? = null, sure: Boolean = false, sharesPhone: Boolean = false, version: Int? = null, notListed: Boolean = false, cardEnds: String? = null,
+    ): FormRecordResponse = try {
+        make(id, existing, sure, sharesPhone, version, notListed, cardEnds?.filter { it.isDigit() }?.takeLast(4)?.ifEmpty { null })
+    } catch (raw: ApiException) {
+        val e = if (raw.code == "duplicate_phone") whoHasIt(raw, existing) else raw
         // the lists show why it waits NOW, not why it waited when it came in
         if (existing == null && e.code in WAITS_FOR) runCatching { bundles.problem(id, e.code) }.onFailure { log.warn("form problem not noted bundle={} type={}", id, it.javaClass.simpleName) }
-        throw if (e.code == "duplicate_phone") whoHasIt(e) else e
+        throw e
     }
 
-    private fun make(id: UUID, existing: UUID?, sure: Boolean, sharesPhone: Boolean, version: Int?, notListed: Boolean): FormRecordResponse {
+    private fun make(id: UUID, existing: UUID?, sure: Boolean, sharesPhone: Boolean, version: Int?, notListed: Boolean, cardEnds: String?): FormRecordResponse {
         val actor = CurrentActor.requireStaffPerm(Perms.WORK_CASES, Role.FIELD_TECH, Role.SUPER_ADMIN, Role.STATE_ADMIN, Role.DISTRICT_COORDINATOR)
         CurrentActor.requireNotEmulated()
         var linked = false
+        var moved: String? = null
         val out = audit.whenItHolds { asWriter(actor) {
             tx.runAsCurrent {
                 val form = bundles.form(id)
@@ -98,12 +102,14 @@ class FormIntake(
                 if (version != null && version != form.version) throw ConflictException("The form changed since version $version", "version_conflict", mapOf("current_version" to form.version))
                 if (!form.ready) throw ConflictException("Something in the form is still being read, or needs somebody's look", "not_ready_for_acceptance")
                 val given = consent(form)
-                val worker = if (existing != null) known(existing, form, given, sure, sharesPhone) else { if (!notListed) onTheList(form, sharesPhone); create(form, sharesPhone) }
+                val worker = if (existing != null) known(existing, form, given, sure, sharesPhone) else { if (!notListed) onTheList(form, sharesPhone, cardEnds); create(form, sharesPhone) }
+                // they were in another district before: the record comes to where they are now, or nobody here could go on with it
+                if (existing != null) form.regionId?.let { moved = workers.move(worker, it) }
                 given.forEach { consents.give(worker, it) }
                 val toBoard = enrol(form, worker)
                 activate(worker)
                 linked = true
-                FormRecordResponse(bundles.link(id, worker), worker, existing == null, signIn(worker), if (sharesPhone) alsoOn(worker) else null, toBoard)
+                FormRecordResponse(bundles.link(id, worker), worker, existing == null, signIn(worker), if (sharesPhone) alsoOn(worker) else null, toBoard, moved)
             }
         } }
         if (linked) {
@@ -131,7 +137,7 @@ class FormIntake(
      * earlier form: a renewal comes in as a new form too. A second record for one of them would keep their card and their benefits apart, so somebody
      * has to say that it is not one of those.
      */
-    private fun onTheList(form: BundleService.Form, sharesPhone: Boolean) {
+    private fun onTheList(form: BundleService.Form, sharesPhone: Boolean, cardEnds: String?) {
         val name = form.fields["worker.full_name"]?.let(columns.blind::name) ?: return
         val phone = form.fields["worker.phone"]?.let(columns.blind::phone)
         // the same mobile is the stronger sign, and has its own question
@@ -141,8 +147,7 @@ class FormIntake(
             """SELECT w.id, r.village_enc, r.registration_no_enc, w.phone_enc, w.present_district, r.id, w.birth_year,
                       (SELECT e.registration_no FROM enrollment e WHERE e.worker_id = w.id AND e.deleted_at IS NULL AND e.registration_no IS NOT NULL ORDER BY e.enrolled_on DESC NULLS LAST, e.id DESC LIMIT 1)
                  FROM worker w LEFT JOIN camp_record r ON r.worker_id = w.id AND r.deleted_at IS NULL
-                WHERE w.name_bidx = :n AND w.deleted_at IS NULL AND w.status <> 'deceased' AND (w.birth_year IS NULL OR CAST(:y AS int) IS NULL OR abs(w.birth_year - CAST(:y AS int)) <= $SAME_AGE_YEARS)
-                ORDER BY w.id LIMIT $LISTED""", org.springframework.jdbc.core.namedparam.MapSqlParameterSource().addValue("n", name).addValue("y", born),
+                WHERE $SAME_PERSON ORDER BY abs(w.birth_year - CAST(:y AS int)) NULLS LAST, w.id LIMIT $LOOKED_AT""", org.springframework.jdbc.core.namedparam.MapSqlParameterSource().addValue("n", name).addValue("y", born),
         ) { rs, _ ->
             val id = rs.getObject(1, UUID::class.java)
             val line = rs.getObject(6, UUID::class.java)?.let { columns.forRow("camp_record", it, id) }
@@ -151,7 +156,21 @@ class FormIntake(
             mapOf("worker_id" to id.toString(), "village" to plain("village_enc", 2), "district" to rs.getString(5), "age" to age, "card_ends" to (rs.getString(8) ?: plain("registration_no_enc", 3))?.takeLast(4), "phone_ends" to plain("phone_enc", 4)?.takeLast(3))
                 .filterValues { it != null }
         }
-        if (same.isNotEmpty()) throw ConflictException("Somebody with this name has a record already", "maybe_listed", mapOf("listed" to same))
+        val elsewhere = same.size < LOOKED_AT && all(name, born) > same.size
+        val shown = same.filter { cardEnds == null || (it["card_ends"] as String?)?.endsWith(cardEnds) == true }
+        if (same.isNotEmpty()) throw ConflictException("Somebody with this name has a record already", "maybe_listed",
+            mapOf("listed" to shown.take(LISTED), "more" to (shown.size > LISTED), "elsewhere" to elsewhere))
+        if (elsewhere) throw ConflictException("Somebody with this name has a record in another district", "other_district", mapOf("by" to "name"))
+    }
+
+    /** How many there are in every district. Only the number: nobody is told who, or where. */
+    private fun all(name: ByteArray, born: Int?): Int = try {
+        tx.run(org.bocw.platform.common.RlsContext.system()) {
+            named.queryForObject("SELECT count(*) FROM worker w WHERE $SAME_PERSON",
+                org.springframework.jdbc.core.namedparam.MapSqlParameterSource().addValue("n", name).addValue("y", born), Int::class.java)!!
+        }
+    } finally {
+        tx.apply(org.bocw.platform.common.RlsContext.of(CurrentActor.require()))
     }
 
     private class Person(val id: UUID, val status: String, val nameEnc: ByteArray, val nameBidx: ByteArray?, val birthYear: Int?)
@@ -164,8 +183,8 @@ class FormIntake(
     /** For a form that is tied to a worker without being finished (a paper form whose photo is still being read): the same question is asked. */
     fun attach(id: UUID, worker: UUID, sure: Boolean): BundleSummary {
         CurrentActor.requireStaffPerm(Perms.WORK_CASES, Role.FIELD_TECH, Role.SUPER_ADMIN, Role.STATE_ADMIN, Role.DISTRICT_COORDINATOR)
-        tx.runAsCurrent { val form = bundles.form(id); if (form.workerId == null) compare(worker, form, sure, partly = true) }
-        return bundles.attachWorker(id, worker)
+        val region = tx.runAsCurrent { val form = bundles.form(id); if (form.workerId == null) { compare(worker, form, sure, partly = true); form.regionId } else null }
+        return bundles.attachWorker(id, worker).also { if (region != null) asWriter(CurrentActor.require()) { workers.move(worker, region) } }
     }
 
     private fun compare(id: UUID, form: BundleService.Form, sure: Boolean, partly: Boolean = false): Person {
@@ -210,9 +229,13 @@ class FormIntake(
         )
     }
 
-    /** The 409 says whose mobile it is, so that nobody has to guess whether it is the same person. Nothing more for a worker the caller may not see. */
-    private fun whoHasIt(e: ApiException): ApiException {
-        val id = (e.extra["existing_worker_id"] as String?)?.let(UUID::fromString) ?: return e
+    /**
+     * The 409 says whose mobile it is, so that nobody has to guess whether it is the same person. For a worker the caller may not see it says only
+     * that there is one in another district: then the form is for somebody who sees both.
+     */
+    private fun whoHasIt(e: ApiException, existing: UUID?): ApiException {
+        val id = (e.extra["existing_worker_id"] as String?)?.let(UUID::fromString)
+            ?: return if (existing != null) e else ConflictException("Somebody with this mobile has a record in another district", "other_district", mapOf("by" to "mobile"))
         val p = tx.runAsCurrent { person(id) } ?: return e
         return ConflictException(e.message ?: "", e.code, e.extra + shown(p))
     }
@@ -300,9 +323,11 @@ class FormIntake(
 
     companion object {
         /** What a form can wait for. The rest (still being read, somebody's already, no right to do it) says nothing about the form. */
-        private val WAITS_FOR = setOf("duplicate_phone", "maybe_listed", "consent_missing", "validation_failed")
+        private val WAITS_FOR = setOf("duplicate_phone", "maybe_listed", "other_district", "consent_missing", "validation_failed")
         private const val LISTED = 6
+        private const val LOOKED_AT = 200
         private const val SAME_AGE_YEARS = 3
+        private const val SAME_PERSON = "w.name_bidx = :n AND w.deleted_at IS NULL AND w.status <> 'deceased' AND (w.birth_year IS NULL OR CAST(:y AS int) IS NULL OR abs(w.birth_year - CAST(:y AS int)) <= $SAME_AGE_YEARS)"
         private val NUMBERS = setOf("age_declared", "work_duration_value", "age", "registration_fee_inr", "membership_fee_inr")
         private val LISTS = setOf("documents_attached")
         private val YES_NO = setOf("has_janashree_bima", "has_aam_aadmi_bima", "has_aarogyasri", "is_migrant", "is_student", "disability", "is_minor")

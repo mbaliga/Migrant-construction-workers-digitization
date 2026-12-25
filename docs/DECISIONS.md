@@ -538,3 +538,7 @@ One line per decision, grouped by module. Newest decisions are appended to their
 - Any record in the area with the same name and nearly the same age brings up "is it the same person?", not only the NGO's list, because a renewal comes in as a new form too
 - The Field app asks for the location where a form is signed, not only at a check-in, and keeps what was typed when it is refused
 - With a date that is over and a new form on its way, benefits wait for the board. Nobody is told to renew twice, and "good until" is shown only while it is true
+- A record belongs to one district. When the worker lives in another one now, an office role that sees both moves it (by adding a form from there, or on the open record), and it is logged. A field tech cannot take a record from a district they do not see: they hear only that there may be one, ask the worker, and leave the form for the office
+- The question "is it the same person?" shows six people at most, says when there are more, and narrows them by the end of the card number
+- The Field app signs with a key that needs the phone's own lock. Android 11 and newer: a PIN, a pattern or a fingerprint. Android 8 to 10: a fingerprint only
+- While the server restarts, the apps show what they have saved, and nobody is signed out

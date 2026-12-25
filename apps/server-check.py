@@ -270,6 +270,19 @@ def office():
     done('office: signed in on the field app: ' + ', '.join(words())[:300])
 
 
+def no_lock():
+    """A phone without a screen lock cannot keep the key that signs forms: the app says what to do."""
+    fresh('field')
+    tap('Join with an invite')
+    see('Invite code')
+    fill(0, 'T-1')
+    fill(1, 'WRONG-CODE2')
+    tap('^Join$', scroll=True)
+    see('This phone has no screen lock', scroll=True)
+    shot('field-no-lock')
+    done('field tech: a phone without a screen lock is told what to set up')
+
+
 def tech():
     token = call('POST', '/v1/auth/admin/login', body={'username': 'hyd@demo.bocw.example', 'password': SECRETS['BETA_ADMIN_HYD_PASSWORD']})['access_token']
     team = call('GET', '/v1/admin/techs?limit=50', token)
@@ -728,10 +741,11 @@ def staff_token(number):
 
 def main():
     shell('settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0')
-    shell('locksettings', 'set-pin', LOCK)
     for app in ('worker', 'field'):
         adb('install', '-r', f'{sys.argv[1]}/{app}-debug.apk')
     adb('logcat', '-c')
+    no_lock()
+    shell('locksettings', 'set-pin', LOCK)
     worker()
     office()
     tech()

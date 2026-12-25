@@ -31,6 +31,15 @@ enum APIError: Error, Equatable {
     /// The code was right, and more than one worker uses this number. The ticket goes back with the last digits of the worker's own card.
     case whichWorker(ticket: String)
 
+    /// No signal, or a server that is restarting: what was saved is still right.
+    var isPassing: Bool {
+        switch self {
+        case .offline: true
+        case let .refused(status, _): (500...599).contains(status) && status != 501
+        default: false
+        }
+    }
+
     var isConflict: Bool { if case .refused(409, _) = self { true } else { false } }
 
     /// The line in Text/*.json that tells the worker. Nothing they typed is ever repeated.
@@ -243,7 +252,14 @@ actor AnkitaAPI {
     }
 
     func startClaim(_ schemeCode: String) async throws -> Claim {
-        try await call("POST", "claims", json(ClaimInput(workerId: me(), schemeCode: schemeCode)))
+        do {
+            return try await call("POST", "claims", json(ClaimInput(workerId: me(), schemeCode: schemeCode)))
+        } catch let refusal as APIError {
+            // asked for already, perhaps a moment ago with the answer lost on the way: show it
+            guard case .refused(_, "claim_exists") = refusal,
+                  let there = try? await claims().value.first(where: { $0.schemeCode == schemeCode && $0.status != "paid" && $0.status != "rejected" }) else { throw refusal }
+            return there
+        }
     }
 
     // MARK: how a request goes out
@@ -295,8 +311,8 @@ actor AnkitaAPI {
             let value = try Wire.decoder.decode(Answer.self, from: data)
             cache.put(key, .init(etag: http.value(forHTTPHeaderField: "ETag"), body: data))
             return Fetched(value: value)
-        } catch APIError.offline {
-            guard let old, let value = try? Wire.decoder.decode(Answer.self, from: old.body) else { throw APIError.offline }
+        } catch let trouble as APIError where trouble.isPassing {
+            guard let old, let value = try? Wire.decoder.decode(Answer.self, from: old.body) else { throw trouble }
             return Fetched(value: value, isSaved: true)
         }
     }

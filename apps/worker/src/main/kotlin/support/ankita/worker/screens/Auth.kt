@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -121,6 +122,9 @@ private fun CodeAgain(phone: String?, purpose: String, busy: Boolean, onBusy: (B
 fun OtpScreen(onBack: () -> Unit, onSignedIn: (firstLogin: Boolean) -> Unit) {
     val app = LocalWorkerApp.current
     val scope = rememberCoroutineScope()
+    // Android may close the app while the SMS is being read: the number the code went to comes back with the page
+    val sentTo = rememberSaveable { LoginFlow.phoneE164.orEmpty() }
+    remember { (LoginFlow.phoneE164 ?: sentTo.ifEmpty { null }).also { LoginFlow.phoneE164 = it } }
     var code by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }

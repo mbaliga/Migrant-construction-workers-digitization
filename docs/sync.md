@@ -30,6 +30,8 @@ The design that avoids it:
    handed out. **No row can appear behind a cursor a client holds.**
 4. Compaction: a log row is skipped when a later *visible* row exists for the same entity. Payloads are built from the current row anyway,
    so each entity is sent once at its latest state per sync; soft deletes become tombstones (`op: delete`).
+   A record that has moved to another district (`PUT /v1/workers/{id}/case/district`, or a form from there) is a tombstone in the one before, and arrives
+   whole in the new one.
 
 Tests (`SyncPullTest`): a lower-cursor transaction that commits last, an older-txid transaction that writes its row last (the case a
 cursor-only design loses), concurrent writers while a client pages, one row per page.

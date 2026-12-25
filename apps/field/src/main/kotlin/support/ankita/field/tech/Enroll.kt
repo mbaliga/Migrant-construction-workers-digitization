@@ -121,6 +121,7 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
     var sent by rememberSaveable(stateSaver = Sent.Saver) { mutableStateOf<Sent?>(null) }
     // somebody else's record is in the way of this form: whose, and what the server said about it
     var clash by remember { mutableStateOf<Problem?>(null) }
+    var ends by remember { mutableStateOf("") }
     // what was answered so far: one answer can bring up the next question
     var said by remember { mutableStateOf(FormRecordBody()) }
     var reload by remember { mutableIntStateOf(0) }
@@ -133,7 +134,7 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
             try {
                 block()
             } catch (e: ApiException) {
-                clash = e.problem?.takeIf { e.code in setOf("duplicate_phone", "person_differs", "maybe_listed") }
+                clash = e.problem?.takeIf { e.code in setOf("duplicate_phone", "person_differs", "maybe_listed", "other_district") }
                 if (e.code == "version_conflict") { version = 0; reload++ }       // the office was at it meanwhile: show what is there now
                 error = context.getString(OutWords.reason(e.code) ?: ErrorText.of(e))
             } catch (e: Exception) {
@@ -244,8 +245,21 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
                                 )
                                 QuietButton(stringResource(R.string.f_form_same), enabled = !busy, onClick = { make(said.copy(workerId = p.workerId, samePerson = null)) })
                             }
-                            if (c.code == "maybe_listed") QuietButton(stringResource(R.string.f_form_not_listed), enabled = !busy, onClick = { make(said.copy(workerId = null, samePerson = null, notListed = true)) })
-                            else QuietButton(stringResource(R.string.f_form_shared), enabled = !busy, onClick = {
+                            if (c.code == "maybe_listed") {
+                                if (c.more || said.cardEnds != null) {
+                                    Text(stringResource(if (c.listed.isEmpty()) R.string.f_form_ends_none else R.string.f_form_more), style = MaterialTheme.typography.bodyLarge)
+                                    InputField(ends, { ends = it.filter(Char::isDigit).take(4) }, stringResource(R.string.f_form_ends), keyboard = KeyboardType.Number, complete = ends.length == 4)
+                                    QuietButton(stringResource(R.string.f_form_ends_go), enabled = !busy, onClick = { make(said.copy(cardEnds = ends.ifEmpty { null })) })
+                                }
+                                if (c.elsewhere) Text(stringResource(R.string.f_form_elsewhere_too), style = MaterialTheme.typography.bodyLarge)
+                                QuietButton(stringResource(R.string.f_form_not_listed), enabled = !busy, onClick = { make(said.copy(workerId = null, samePerson = null, notListed = true, cardEnds = null)) })
+                            } else if (c.code == "other_district") {
+                                Text(stringResource(R.string.f_form_elsewhere_note), style = MaterialTheme.typography.bodyLarge)
+                                QuietButton(stringResource(R.string.f_form_elsewhere_yes), enabled = !busy, onClick = onDone)
+                                QuietButton(stringResource(R.string.f_form_elsewhere_no), enabled = !busy, onClick = {
+                                    make(said.copy(workerId = null, samePerson = null, notListed = true, sharedPhone = true.takeIf { c.by == "mobile" } ?: said.sharedPhone))
+                                })
+                            } else QuietButton(stringResource(R.string.f_form_shared), enabled = !busy, onClick = {
                                 // a record that was picked from the list stays picked; one that turned out to be somebody else does not
                                 make(if (looked) said.copy(workerId = null, samePerson = null, sharedPhone = true) else said.copy(sharedPhone = true))
                             })

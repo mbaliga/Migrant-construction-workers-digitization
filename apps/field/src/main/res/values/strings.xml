@@ -113,6 +113,15 @@
     <string name="f_to_send_note">Send these to the board. Then open the worker and write it down under the card.</string>
     <string name="f_to_send_more">The first 100 are shown.</string>
     <string name="f_why_listed">Somebody with this name has a record already. Is it the same person?</string>
+    <string name="f_why_elsewhere">There may be a record of this worker in another district. Ask them: did they register with Ankita somewhere else before?</string>
+    <string name="f_form_elsewhere_yes">Yes: leave this form for the office</string>
+    <string name="f_form_elsewhere_note">The office can see every district. It adds this form to their record, and the record moves to your district.</string>
+    <string name="f_form_elsewhere_no">No, it is somebody else: make a new record</string>
+    <string name="f_form_elsewhere_too">Another district has somebody with this name too. Ask the worker. If it is them, go back and leave this form for the office.</string>
+    <string name="f_form_more">There are more people with this name than are shown here.</string>
+    <string name="f_form_ends">Last 4 digits of their card number</string>
+    <string name="f_form_ends_go">Show only these</string>
+    <string name="f_form_ends_none">Nobody here with this name has a card number like that.</string>
     <string name="f_why_phone">Somebody with this mobile has a record already</string>
     <string name="f_why_consent">The worker\'s yes is missing</string>
     <string name="f_why_value">Something in it is wrong or missing</string>
@@ -249,6 +258,8 @@
     <string name="f_pin_weak">This PIN is easy to guess. Choose another one.</string>
     <string name="f_pin_closed">The time to make a PIN is over. Ask an admin to open it again.</string>
     <string name="f_ticket_old">This took too long. Go back and ask for a new code.</string>
+    <string name="f_no_lock">This phone has no screen lock. The app needs one, because your forms are signed with it. Open the phone\'s Settings, Security, Screen lock, set a PIN, then come back and try again.</string>
+    <string name="f_no_finger">The app needs a fingerprint on this phone, because your forms are signed with it. Open the phone\'s Settings, Security, Fingerprint and add yours, then come back and try again. With Android 10 or older, a phone without a fingerprint reader cannot be used for this app: ask the office for another one.</string>
     <string name="f_no_access">An admin has not given this number access to the field app.</string>
     <string name="f_hide">Hide this record</string>
     <string name="f_hide_note">Nothing is deleted. Your office can bring it back.</string>

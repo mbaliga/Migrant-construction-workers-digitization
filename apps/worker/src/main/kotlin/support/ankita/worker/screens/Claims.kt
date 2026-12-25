@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import support.ankita.api.http.ApiException
 import support.ankita.api.http.Fetched
 import support.ankita.api.model.ClaimCreateRequest
 import support.ankita.api.model.ClaimPage
@@ -139,6 +140,11 @@ fun ClaimStartScreen(code: String?, onBack: () -> Unit, onStarted: (String) -> U
                     val claim = app.core.api.createClaim(ClaimCreateRequest(workerId = app.workerId ?: return@launch, schemeCode = chosen.schemeCode, claimantType = "worker"))
                     onStarted(claim.id)
                 } catch (e: Exception) {
+                    // asked for already, perhaps a moment ago with the answer lost on the way: show it
+                    if ((e as? ApiException)?.code == "claim_exists") {
+                        val there = runCatching { app.core.api.claims(app.workerId).value.items }.getOrNull()?.firstOrNull { it.schemeCode == chosen.schemeCode && it.status != "paid" && it.status != "rejected" }
+                        if (there != null) return@launch onStarted(there.id)
+                    }
                     message = context.getString(ErrorText.of(e))
                     picked = null
                 }

@@ -83,6 +83,8 @@ The *Android beta* workflow builds both apps against `https://api.ankita.support
 
 - `ankita-beta-apks`: install directly on a phone, no Play account needed. App ids end in `.beta`, so they sit beside the Play versions. They are
   signed with a throwaway key, so uninstall the old one before installing a newer one.
+- Phones: Android 8 or newer. A field tech's phone also needs a screen lock (a PIN is enough), and with Android 8 to 10 a fingerprint reader: forms are
+  signed with a key that Android keeps behind it. The worker app needs neither.
 - `ankita-play-bundles`: for Google Play. Unsigned until the upload key below exists.
 
 The look, the pictures and the launcher icons follow [site/BRAND.md](../site/BRAND.md): Ankita is a white ladder on peacock, Ankita Field a peacock

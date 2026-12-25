@@ -162,6 +162,11 @@ class BocwApiTest {
         val offline = api().mySchemes()
         assertEquals(Fetched.Source.OFFLINE_CACHE, offline.source)
         assertTrue(offline.isStale)
+        // a server that restarts: the same; a refusal stays a refusal
+        server.enqueue(json(503, "{}"))
+        assertEquals(Fetched.Source.OFFLINE_CACHE, api().mySchemes().source)
+        server.enqueue(json(403, "{}"))
+        assertFailsWith<ApiException> { api().mySchemes() }
 
         lang = "hi" // a different language is a different cache entry: nothing cached, so the failure surfaces
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))

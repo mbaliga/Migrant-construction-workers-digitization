@@ -75,7 +75,7 @@ class SyncPullService(
         val limit = (limitParam ?: DEFAULT_LIMIT).coerceIn(1, MAX_LIMIT)
         val from = SyncCursor.decode(since)
         val regions = actor.regionIds
-        val (changes, next, more) = tx.runAsCurrent { page(from, limit, regions) }
+        val (changes, next, more) = tx.runAsCurrent { page(from, limit, regions, since.isNullOrBlank()) }
         val pii = changes.count { it.entity in PII_ENTITIES && it.data != null }
         audit.record(
             "sync.pull", "sync", null,
@@ -86,7 +86,7 @@ class SyncPullService(
 
     private class LogRow(val cursor: Long, val txid: Long, val entity: String, val id: UUID, val version: Int?, val regionId: UUID?)
 
-    private fun page(from: SyncCursor, limit: Int, regions: List<UUID>): Triple<List<SyncChange>, SyncCursor, Boolean> {
+    private fun page(from: SyncCursor, limit: Int, regions: List<UUID>, initial: Boolean): Triple<List<SyncChange>, SyncCursor, Boolean> {
         val params = MapSqlParameterSource().addValue("tx", from.txid.toString()).addValue("seq", from.seq).addValue("lim", limit + 1).addValue("entities", ENTITIES)
         val regionClause = if (regions.isEmpty()) "c.region_id IS NULL" else { params.addValue("regions", regions); "(c.region_id IN (:regions) OR c.region_id IS NULL)" }
         val rows = named.query(
@@ -105,7 +105,8 @@ class SyncPullService(
         val next = pageRows.lastOrNull()?.let { SyncCursor(it.txid, it.cursor) } ?: from
         val state = pageRows.groupBy { it.entity }.mapValues { (entity, rs) -> payloads(entity, rs.map { it.id }.distinct()) }
         val changes = pageRows.mapNotNull { r ->
-            val s = state[r.entity]?.get(r.id) ?: return@mapNotNull null          // not visible to the caller (RLS) or gone: nothing to send
+            // not visible to the caller (RLS) or gone, for example moved to another district: a phone that has a copy takes it away
+            val s = state[r.entity]?.get(r.id) ?: return@mapNotNull if (initial) null else SyncChange(r.entity, r.id, "delete", r.version, r.regionId, null)
             if (s.deletedAt != null || s.erased) SyncChange(r.entity, r.id, "delete", s.version ?: r.version, s.regionId ?: r.regionId, null, s.deletedAt)
             else SyncChange(r.entity, r.id, "upsert", s.version ?: r.version, s.regionId ?: r.regionId, s.data)
         }

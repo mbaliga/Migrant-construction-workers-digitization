@@ -29,6 +29,7 @@ import support.ankita.api.http.ApiException
 import support.ankita.api.http.subjectOf
 import support.ankita.api.model.StaffTicket
 import support.ankita.api.validation.FormRules
+import support.ankita.core.security.BiometricUnavailableException
 import support.ankita.core.ui.BigButton
 import support.ankita.core.ui.ErrorText
 import support.ankita.core.ui.InputField
@@ -141,7 +142,7 @@ private fun JoinScreen(prefill: String?, onBack: () -> Unit, onJoined: () -> Uni
                     app.core.api.techLogin(employee, r.deviceId, fresh)
                     onJoined()
                 } catch (e: Exception) {
-                    error = context.getString(ErrorText.of(e))
+                    error = context.getString(noLock(e) ?: ErrorText.of(e))
                 } finally {
                     busy = false
                 }
@@ -225,7 +226,10 @@ private fun PhoneSignIn(onBack: () -> Unit, onSignedIn: () -> Unit) {
     }
 }
 
-private fun signInError(e: Exception): Int = when ((e as? ApiException)?.code) {
+/** The key that signs forms needs the phone's own lock: what to do, in words that fit this phone. */
+private fun noLock(e: Exception): Int? = (e as? BiometricUnavailableException)?.let { if (it.needsFingerprint) R.string.f_no_finger else R.string.f_no_lock }
+
+private fun signInError(e: Exception): Int = noLock(e) ?: when ((e as? ApiException)?.code) {
     "invalid_otp" -> R.string.f_code_wrong
     "no_access" -> R.string.f_no_access
     "setup_closed" -> R.string.f_pin_closed

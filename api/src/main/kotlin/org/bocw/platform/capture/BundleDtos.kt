@@ -84,7 +84,8 @@ data class FormRecordRequest(
     @field:Schema(description = "Somebody who has a record already: the form is added to it, and nothing in the record is changed. Leave it out to make a new record") val workerId: UUID? = null,
     @field:Schema(description = "With `worker_id`: somebody has looked at both and says it is the same person, although the name or the age is another one (409 `person_differs` otherwise)") val samePerson: Boolean = false,
     @field:Schema(description = "Without `worker_id`: somebody else uses this mobile too. Both sign in with a code by SMS and then the last digits of their card, or their PIN") val sharedPhone: Boolean = false,
-    @field:Schema(description = "Without `worker_id`, after 409 `maybe_listed`: they are none of the people with a record and the same name (`listed`)") val notListed: Boolean = false,
+    @field:Schema(description = "Without `worker_id`, after 409 `maybe_listed`: they are none of the people with a record and the same name (`listed`), nor the one in another district (`other_district`)") val notListed: Boolean = false,
+    @field:Schema(description = "After 409 `maybe_listed` with `more`: the last digits of their card number, to list only the people it fits") val cardEnds: String? = null,
     @field:Schema(description = "The version of the form that was looked at: 409 `version_conflict` when it has changed since") val version: Int? = null,
 )
 
@@ -97,6 +98,7 @@ data class FormRecordResponse(
     @field:Schema(description = "`phone`: the worker signs in with a code to their mobile. `staff_code`: no mobile of their own, staff give them a sign-in code, and they make a PIN", allowableValues = ["phone", "staff_code"]) val signIn: String,
     @field:Schema(description = "With `shared_phone`: the others on this mobile whom the caller may see. They too need their card's last digits or their PIN after the SMS code now, so somebody without both needs a code from staff") val sharesWith: List<UUID>? = null,
     @field:Schema(description = "False when nothing new goes to the board: they have a form on its way, or a card that need not be renewed yet") val newForm: Boolean? = null,
+    @field:Schema(description = "The record belonged to another district and has moved to the one of this form: its name") val movedTo: String? = null,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)

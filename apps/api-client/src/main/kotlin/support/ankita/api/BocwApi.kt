@@ -477,7 +477,7 @@ class BocwApi(
 
     /**
      * GET with the local copy: sends `If-None-Match` when a cached ETag exists, keeps the last good body, and on a
-     * network failure returns the cached value marked [Fetched.Source.OFFLINE_CACHE] (rethrows if nothing is cached).
+     * network failure, or while the server restarts, returns the cached value marked [Fetched.Source.OFFLINE_CACHE] (rethrows if nothing is cached).
      */
     private suspend fun <T> cachedGet(key: String, path: String, serializer: KSerializer<T>): Fetched<T> =
         cachedGet(key, url(path), serializer)
@@ -507,7 +507,10 @@ class BocwApi(
                     etags.put(cacheKey, EtagCache.Entry(r.header("ETag"), text, now))
                     Fetched(value, Fetched.Source.NETWORK, now)
                 }
-                else -> throw toApiException(r)
+                else -> toApiException(r).let { e ->
+                    if (!e.isServerTrouble || cached == null) throw e
+                    Fetched(ApiJson.decodeFromString(serializer, cached.body), Fetched.Source.OFFLINE_CACHE, cached.storedAtMs)
+                }
             }
         }
     }

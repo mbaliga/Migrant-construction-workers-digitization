@@ -83,6 +83,9 @@ data class CasePhoneRequest(
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class CaseDistrictRequest(val regionId: UUID? = null)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class CaseRelativeRequest(
     val name: String? = null, val relation: String? = null, val age: Int? = null, val gender: String? = null, val isStudent: Boolean? = null, val schoolClass: String? = null,
 )
@@ -156,6 +159,12 @@ class CaseService(
 
     /** A new SIM, a lost phone, or no phone any more. Whoever holds the old one is signed out. */
     fun setPhone(id: UUID, req: CasePhoneRequest) = write(id) { workers.setPhone(id, req.phone?.trim()?.ifEmpty { null }, req.shared) }
+
+    /** Not for field techs: they see one district, and nobody takes a record away from another one by themselves. */
+    fun setDistrict(id: UUID, req: CaseDistrictRequest) {
+        CurrentActor.requireStaffPerm(Perms.WORK_CASES, *(STAFF.toSet() - Role.FIELD_TECH).toTypedArray())
+        write(id) { workers.move(id, req.regionId ?: throw PiiAccess.validation("region_id", "region_id.required")) }
+    }
 
     fun addRelative(id: UUID, req: CaseRelativeRequest) = write(id) {
         family.createDependant(id, DependantRequest(fullName = req.name, relation = req.relation, age = req.age, gender = req.gender, isStudent = req.isStudent, schoolClass = req.schoolClass?.trim()?.ifEmpty { null }))
@@ -245,6 +254,14 @@ class CaseController(private val cases: CaseService) {
         description = "Ends every sign-in of the worker, so a lost phone is out. 409 `duplicate_phone` when somebody else has this number: send `shared: true` when both use it. Without `phone` the worker signs in with a code from staff.",
     )
     fun phone(@PathVariable id: UUID, @RequestBody req: CasePhoneRequest) = cases.setPhone(id, req)
+
+    @PutMapping("/v1/workers/{id}/case/district")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(
+        summary = "The worker is in another district now (office)",
+        description = "The record moves: from now on the staff of that district see it, and those of the one before no longer do. Only for an office role that sees both (403 `region_not_permitted`). Audit `worker.move`.",
+    )
+    fun district(@PathVariable id: UUID, @RequestBody req: CaseDistrictRequest) = cases.setDistrict(id, req)
 
     @PostMapping("/v1/workers/{id}/case/family")
     @ResponseStatus(HttpStatus.NO_CONTENT)

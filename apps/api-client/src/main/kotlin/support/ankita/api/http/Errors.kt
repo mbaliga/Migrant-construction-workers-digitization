@@ -25,8 +25,14 @@ data class Problem(
     /** Enough of that person to recognise them by. */
     val existingInitials: String? = null,
     val existingAge: Int? = null,
-    /** With `maybe_listed`: the people on the NGO's list with this name, as far as the caller may see them. */
+    /** With `maybe_listed`: the people who have a record and this name, as far as the caller may see them. */
     val listed: List<ListedPerson> = emptyList(),
+    /** There are more of them than [listed]: the end of the card number narrows it down. */
+    val more: Boolean = false,
+    /** Another district has somebody with this name too. */
+    val elsewhere: Boolean = false,
+    /** With `other_district`: `mobile` or `name`. */
+    val by: String? = null,
 ) {
     val statusCode: Int? get() = (status as? JsonPrimitive)?.intOrNull
 }
@@ -46,6 +52,8 @@ class ApiException(val status: Int, val problem: Problem?) :
     val isConflict: Boolean get() = status == 409
     val isValidation: Boolean get() = status == 422
     val isNotFound: Boolean get() = status == 404
+    /** The server is restarting or busy: what was saved is still right, and nobody has been signed out. */
+    val isServerTrouble: Boolean get() = status in 500..599 && status != 501
 }
 
 /** No connection, timeout or TLS failure: the request may be retried later; cached data should be shown. */

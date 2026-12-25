@@ -51,6 +51,20 @@ class SyncPullTest : SyncTestBase() {
     }
 
     @Test
+    fun `a record that moves to another district leaves the phones of the one before and reaches those of the new one whole`() {
+        val before = newTechIn(); val after = newTechIn(); val id = worker(before)
+        post("/v1/workers/$id/dependants", before.token, mapOf("full_name" to "Fake Child", "relation" to "son", "age" to 8)).expect(201)
+        val old = pullAll(before.token).second; val new = pullAll(after.token).second
+        put("/v1/workers/$id/case/district", before.token, mapOf("region_id" to after.region)).expect(403)
+        put("/v1/workers/$id/case/district", superToken(), mapOf("region_id" to after.region)).expect(204)
+        val gone = pullAll(before.token, old).first
+        assertEquals(setOf("worker", "dependant"), gone.map { it["entity"].asText() }.toSet()); assertTrue(gone.all { it["op"].asText() == "delete" && it["data"] == null })
+        val come = pullAll(after.token, new).first
+        assertEquals(listOf(id.toString()), come.ids("worker")); assertEquals(1, come.ids("dependant").size); assertTrue(come.all { it["op"].asText() == "upsert" })
+        assertTrue(pullAll(before.token).first.ids("worker").isEmpty(), "and a new phone there never hears of it")
+    }
+
+    @Test
     fun `payload has names and phones but no restricted fields`() {
         val tech = newTechIn(); val phone = randomPhone(); val name = uniqueName()
         val id = workerId(createWorker(tech, workerBody(name, phone, mapOf("social_category" to "bc", "aadhaar_no" to aadhaar(), "ration_card_no" to "WAP1234567"))))

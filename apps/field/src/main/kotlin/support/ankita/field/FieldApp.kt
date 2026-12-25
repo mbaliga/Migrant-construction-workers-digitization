@@ -9,7 +9,11 @@ import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.bocw.shared.id.Uuid7
+import support.ankita.api.http.ApiException
+import support.ankita.api.http.OfflineException
 import support.ankita.api.http.Session
 import support.ankita.api.http.subjectOf
 import support.ankita.api.model.Profile
@@ -171,10 +175,24 @@ class FieldApp : Application(), SyncAgentProvider {
     /** One whole pass. The edits and the feed go on even when a check-in or a form is stuck, and the other way round. */
     suspend fun syncNow(): SyncRunner.Result {
         val stuck = runCatching { flushOutbox() }.exceptionOrNull()
-        val r = SyncRunner(core.api, queue, mirror).runOnce { pushed -> pushed.rejected.forEach(::noteRefusedEdit) }
+        val refused = mutableListOf<PushOutcome.Rejected>()
+        val r = SyncRunner(core.api, queue, mirror).runOnce { pushed -> refused += pushed.rejected; pushed.rejected.forEach(::noteRefusedEdit) }
+        refused.filter { it.entity == "worker" }.map { it.entityId }.distinct().forEach { asOnServer(it) }
         stuck?.let { throw it }
         lastSyncAt = Instant.now().toString()
         return r
+    }
+
+    /** What was typed is not in the record: the phone shows the server's words again, or nothing when it has none for this tech. */
+    private suspend fun asOnServer(worker: String) {
+        try {
+            val now = core.api.worker(worker).value
+            mirror.patchLocal("worker", worker, JsonObject(mapOf("trade" to JsonPrimitive(now.trade), "present_district" to JsonPrimitive(now.presentDistrict))))
+        } catch (e: ApiException) {
+            if (e.isNotFound) mirror.removeLocal("worker", worker)
+        } catch (e: OfflineException) {
+            mirror.removeLocal("worker", worker)
+        }
     }
 
     /** A correction the server does not take is not thrown away in silence: the tech sees whose it was and what they had changed. */

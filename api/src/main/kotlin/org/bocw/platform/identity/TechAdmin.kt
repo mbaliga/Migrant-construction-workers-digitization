@@ -258,14 +258,16 @@ class TechAdminService(
             "email".takeIf { req.email != null }, "home_district".takeIf { req.homeDistrict != null }, "joined_on".takeIf { req.joinedOn != null },
             "reports_to".takeIf { req.reportsTo != null }, "status".takeIf { req.status != null },
         )
+        var other = false
         try {
             rls.runAs(admin) {
-                class Cur(val version: Int, val status: String)
+                class Cur(val version: Int, val status: String, val phone: ByteArray?)
                 val cur = named.query(
-                    "SELECT version, status FROM field_tech WHERE id = :id AND deleted_at IS NULL FOR UPDATE", mapOf("id" to id),
-                ) { rs, _ -> Cur(rs.getInt(1), rs.getString(2)) }.firstOrNull() ?: throw NotFoundException("Field tech not found", "tech_not_found")
+                    "SELECT version, status, phone_bidx FROM field_tech WHERE id = :id AND deleted_at IS NULL FOR UPDATE", mapOf("id" to id),
+                ) { rs, _ -> Cur(rs.getInt(1), rs.getString(2), rs.getBytes(3)) }.firstOrNull() ?: throw NotFoundException("Field tech not found", "tech_not_found")
                 if (cur.version != version) throw ConflictException("The record was changed by someone else; re-read it and retry", "version_conflict", mapOf("current_version" to cur.version))
                 if (req.status != null && cur.status !in setOf("active", "on_leave")) throw ConflictException("Status cannot be changed from ${cur.status}", "status_not_changeable")
+                other = phone != null && !org.bocw.platform.crypto.BlindIndex.equal(blind.phone(phone), cur.phone)
                 if (req.reportsTo != null) { if (req.reportsTo == id) throw invalid("reports_to", "reports_to.self"); requireTech(req.reportsTo) }
                 named.update(
                     """UPDATE field_tech SET
@@ -290,7 +292,10 @@ class TechAdminService(
             if (e.message.orEmpty().contains("phone_bidx")) throw ConflictException("A field tech with this phone number already exists", "duplicate_phone")
             throw e
         }
-        if (phone != null) openSetup(phone, admin.subject)
+        if (phone != null) {
+            openSetup(phone, admin.subject)
+            if (other) tokens.revokeForSubject("field_tech", id, "phone_changed")      // whoever has the old phone is out
+        }
         audit.record("tech.update", "field_tech", id, detail = mapOf("fields" to changed.joinToString(",")))
         return rls.runAs(admin) { detail(id) } ?: throw NotFoundException()
     }

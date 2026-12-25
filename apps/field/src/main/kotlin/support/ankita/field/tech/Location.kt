@@ -34,11 +34,13 @@ object Locator {
     @SuppressLint("MissingPermission") // callers ask for it first ([allowed], [ASK])
     suspend fun current(context: Context, timeoutMs: Long = 30_000): Fix? {
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        val provider = when {
-            lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
-            lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-            else -> return null
-        }
+        // inside a building the satellites may not be heard: then the place that the phone network gives, before giving up
+        val on = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).filter { lm.isProviderEnabled(it) }
+        return on.firstNotNullOfOrNull { ask(context, lm, it, if (on.size == 1) timeoutMs else if (it == LocationManager.GPS_PROVIDER) timeoutMs * 2 / 3 else timeoutMs / 3) }
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun ask(context: Context, lm: LocationManager, provider: String, timeoutMs: Long): Fix? {
         val loc: Location? = withTimeoutOrNull(timeoutMs) {
             suspendCancellableCoroutine { cont ->
                 val cancel = CancellationSignal()

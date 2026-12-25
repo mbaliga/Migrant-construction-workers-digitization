@@ -428,6 +428,36 @@ class WorkerService(
         audit.record("worker.update", "worker", id, detail = mapOf("fields" to "phone"))
     }
 
+    /**
+     * A worker who lives and works in another district now: the record goes there, and the staff of that district see it from now on instead of those
+     * of the one before. Only for somebody who may see both. Returns the district's name, or null when the record is there already.
+     */
+    fun move(id: UUID, region: UUID): String? {
+        val actor = WorkerWrites.require()
+        var from: UUID? = null
+        val district = tx.runAsCurrent {
+            val raw = repo.findForUpdate(id) ?: throw NotFoundException("Worker not found", "worker_not_found")
+            if (raw.regionId == region) return@runAsCurrent null
+            if (actor.role != Role.SUPER_ADMIN && region !in actor.regionIds) throw ForbiddenException("Region not permitted", "region_not_permitted")
+            val name = named.query("SELECT district FROM region WHERE id = :r AND district IS NOT NULL AND deleted_at IS NULL", mapOf("r" to region)) { rs, _ -> rs.getString(1) }
+                .firstOrNull() ?: throw PiiAccess.validation("region_id", "region.not_found")
+            from = raw.regionId
+            // the work site belongs to the district they left
+            val cols = mapOf("region_id" to region, "present_district" to name, "current_site_id" to null, "record_source" to RecordSource.of(actor, creating = false))
+            if (!repo.update(id, raw.version, cols)) throw staleVersion(repo.currentVersion(id))
+            val p = mapOf("w" to id, "old" to raw.regionId, "new" to region)
+            // phones in the old district take their copy away, and those in the new one get all of the record, not only what changes from now on
+            named.update("INSERT INTO change_log (entity, entity_id, region_id, op, version) SELECT 'worker', id, CAST(:old AS uuid), 'update', version FROM worker WHERE id = :w", p)
+            for (t in listOf("dependant", "nominee", "enrollment", "consent", "claim")) for (r in listOf("old", "new"))
+                named.update("INSERT INTO change_log (entity, entity_id, region_id, op, version) SELECT '$t', id, CAST(:$r AS uuid), 'update', version FROM $t WHERE worker_id = :w", p)
+            named.update("UPDATE conflict_review SET region_id = :new, version = version + 1 WHERE worker_id = :w AND status = 'open'", p)
+            events.eligibilityRecompute(id, "worker.moved")
+            name
+        } ?: return null
+        audit.record("worker.move", "worker", id, detail = mapOf("from_region" to from.toString(), "to_region" to region.toString()))
+        return district
+    }
+
     private fun checkTransition(from: String, to: String) {
         val allowed = TRANSITIONS[from].orEmpty()
         if (to !in allowed) throw ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "invalid_transition", "Status cannot change from $from to $to",
