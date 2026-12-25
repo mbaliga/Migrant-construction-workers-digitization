@@ -132,9 +132,10 @@ class RecordsImporter(
     /** Whoever a line of this copy names for sure, or says the same about as before. A line that only looks like them does not get their record. */
     private fun claimed(all: List<CampWorker>, twice: Set<String>): Set<UUID> = all.chunked(500).flatMapTo(HashSet()) { part ->
         val sure = part.flatMap { keys(it).sure }
+        val numbers = part.mapNotNull { w -> w.registrationNo?.let(Registration::signInKey)?.let { WorkerRecordSignIn.registrationIndex(blind, it) } }
         val marks = part.map { blind.hash("camp_mark", describe(it, checksOf(it, twice))) }
         rls.run(RlsContext.system()) {
-            jdbc.query("SELECT worker_id FROM camp_record WHERE person_keys && $HASHES OR source_mark = ANY($HASHES)", { rs, _ -> rs.getObject(1, UUID::class.java) }, hex(sure), hex(marks))
+            jdbc.query("SELECT worker_id FROM camp_record WHERE person_keys && $HASHES OR source_mark = ANY($HASHES) OR registration_bidx = ANY($HASHES)", { rs, _ -> rs.getObject(1, UUID::class.java) }, hex(sure), hex(marks), hex(numbers))
         }
     }
 
