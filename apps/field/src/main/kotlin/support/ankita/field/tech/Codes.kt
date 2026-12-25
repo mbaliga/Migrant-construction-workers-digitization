@@ -73,8 +73,8 @@ internal fun CardStep(workerId: String) {
         val d = CardDates(app.core.api.enrollments(workerId).value)
         dates = d
         number = d.card?.registrationNo ?: app.core.api.workerRecord(workerId).registrationNo.orEmpty()
-        on = d.card?.enrolledOn?.takeIf { d.waiting == null }?.let(BoardDate::write).orEmpty()
-        term = (d.waiting ?: d.card ?: d.newest)?.membershipTerm.orEmpty()
+        on = d.card?.enrolledOn?.takeIf { d.waiting?.status != "submitted" }?.let(BoardDate::write).orEmpty()
+        term = (d.waiting?.takeIf { it.status == "submitted" } ?: d.card ?: d.newest)?.membershipTerm.orEmpty()
         no = false
         open = true
     }
@@ -123,13 +123,16 @@ internal fun CardStep(workerId: String) {
         )
         if (way?.status == "captured") {
             BigButton(stringResource(R.string.f_card_sent), enabled = !busy, onClick = { go(R.string.f_card_waiting) { app.core.api.cardStep(way.id, way.version, "submitted") } })
-        } else {
+            if (card != null) Text(stringResource(R.string.f_card_wrong_now), style = MaterialTheme.typography.bodyLarge)
+        }
+        if (way?.status != "captured" || card != null) {
             InputField(number, { number = it.uppercase().take(40); saved = null }, stringResource(R.string.f_card_no_label))
             InputField(on, { on = it.take(10); saved = null }, stringResource(R.string.f_card_date), error = if (on.length >= 8 && day == null) stringResource(R.string.f_card_date_wrong) else null)
             Text(stringResource(R.string.f_term), style = MaterialTheme.typography.titleMedium)
             Choice(term == "1y", stringResource(R.string.f_term_1)) { term = "1y" }
             Choice(term == "5y", stringResource(R.string.f_term_5)) { term = "5y" }
             when {
+                way?.status == "captured" -> QuietButton(stringResource(R.string.f_card_right), enabled = whole, onClick = { write(false, R.string.f_card_right_done) })
                 way != null -> {
                     BigButton(stringResource(R.string.f_card_yes), enabled = whole, onClick = { write(card != null, R.string.f_card_yes_done) })
                     if (!no) QuietButton(stringResource(R.string.f_card_no_answer), enabled = !busy, onClick = { no = true })

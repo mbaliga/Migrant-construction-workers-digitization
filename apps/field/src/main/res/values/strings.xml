@@ -184,6 +184,7 @@
     <string name="f_card_until">Approved. The card is good until %1$s.</string>
     <string name="f_card_over">The date on the card is over since %1$s.</string>
     <string name="f_card_change">Was the card renewed? Write the new date. A wrong number or date can be put right here too.</string>
+    <string name="f_card_wrong_now">Is something wrong with the card they have now?</string>
     <string name="f_card_first">Do they have a card? Write down what it says. Their benefits open with the date.</string>
     <string name="f_card_refused_next">The board did not approve the form. The next step is a new form. If they got a card after all, write it down here.</string>
     <string name="f_card_renewed">It was renewed on this date</string>
