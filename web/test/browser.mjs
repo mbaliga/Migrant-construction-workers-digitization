@@ -13,10 +13,11 @@ const chrome = spawn(CHROME, ['--headless=new', '--no-sandbox', '--disable-gpu',
 const endpoint = await new Promise((ok, no) => { let s = ''; chrome.stderr.on('data', (d) => { s += d; const m = s.match(/ws:\/\/\S+/); if (m) ok(m[0]); }); chrome.on('exit', () => no(new Error(`Chrome did not start\n${s}`))); });
 
 const ws = new WebSocket(endpoint); await new Promise((ok) => { ws.onopen = ok; });
-let n = 0; const waiting = new Map(), bad = [];
+let n = 0, paused = null; const waiting = new Map(), bad = [];
 ws.onmessage = ({ data }) => {
   const m = JSON.parse(data);
   if (m.id) { const [ok, no] = waiting.get(m.id); waiting.delete(m.id); m.error ? no(new Error(m.error.message)) : ok(m.result); return; }
+  if (m.method === 'Debugger.paused') paused = m.params.callFrames;
   if (m.method === 'Runtime.exceptionThrown') bad.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
   if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !/status of (40[0139]|422)/.test(m.params.entry.text)) bad.push(m.params.entry.text);
 };
@@ -25,10 +26,14 @@ const send = (method, params = {}, sessionId) => new Promise((ok, no) => { waiti
 async function tab(width = 390) {
   const { targetId } = await send('Target.createTarget', { url: 'about:blank' }), { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
   const s = (m, p) => send(m, p, sessionId); await s('Page.enable'); await s('Runtime.enable'); await s('Log.enable'); await s('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: width < 700 });
-  const js = async (e) => { const r = await s('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || e); return r.result.value; };
+  // a page that never answers fails the test, with what it was asked and what it was busy with, instead of keeping it waiting for ever
+  const js = async (e) => { let bell; const late = new Promise((_, no) => { bell = setTimeout(async () => { let at = ''; await Promise.race([(async () => { await s('Debugger.enable'); paused = null; await s('Debugger.pause'); await new Promise((ok) => setTimeout(ok, 1500)); at = (paused || []).slice(0, 5).map((f) => `${f.functionName || '?'} ${f.location.lineNumber}:${f.location.columnNumber}`).join(' < '); })(), new Promise((ok) => setTimeout(ok, 5000))]).catch(() => {}); no(new Error(`no answer from the page in 60 seconds to: ${e.slice(0, 300)}\n     it was in: ${at || 'nothing'}`)); }, 60000); });
+    const r = await Promise.race([s('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }), late]).finally(() => clearTimeout(bell)); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || e); return r.result.value; };
   const see = async (css, what = css) => { for (let i = 0; i < 100; i++) { if (await js(`document.readyState === 'complete' && !!document.querySelector(${JSON.stringify(css)})`)) return; await new Promise((r) => setTimeout(r, 150)); } throw new Error(`never saw ${what}. The page says: ${(await js('document.querySelector("main")?.innerText || document.body.innerText')).slice(0, 400)}`); };
+  // asks from here and not from inside the page: an error in a page's own timer would never come back
+  const until = async (e, what) => { for (let i = 0; i < 100; i++) { if (await js(e)) return; await new Promise((r) => setTimeout(r, 150)); } throw new Error(`${what}. The page says: ${(await js('document.querySelector("main")?.innerText || document.body.innerText')).slice(0, 600)}`); };
   return {
-    js, see,
+    js, see, until,
     go: async (path) => { await s('Page.navigate', { url: BASE + path }); await see('main *'); },
     text: (css) => js(`[...document.querySelectorAll(${JSON.stringify(css)})].map((e) => (e.innerText ?? e.textContent).trim().replace(/\\s+/g, ' ')).join(' | ')`),
     fill: (css, v) => js(`(() => { document.querySelector(${JSON.stringify(css)}).value = ${JSON.stringify(v)}; })()`),
@@ -94,7 +99,7 @@ try {
   await admin.fill('#add [name=name]', 'Test Person'); await admin.fill('#add [name=phone]', '6000009199');
   await admin.js(`(() => { const s = document.querySelector('#add [name=role_id]'); s.value = [...s.options].find((o) => o.text === 'Reception').value; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await admin.js(`[...document.querySelectorAll('#add .where label')].find((l) => /Hyderabad/.test(l.textContent)).querySelector('input').click()`); await admin.click('#add .btn');
-  await admin.js(`new Promise((ok, no) => { let i = 0; const f = () => /Test Person/.test(document.querySelector('table.people')?.innerText || '') ? ok() : i++ > 100 ? no(new Error('the new person is not in the list: ' + document.querySelector('#add .wrong')?.textContent)) : setTimeout(f, 100); f(); })`); await admin.fits('people and roles');
+  await admin.until(`/Test Person/.test(document.querySelector('table.people')?.innerText || '')`, 'the new person is not in the list'); await admin.fits('people and roles');
   ok(`admin: made a role and added a person: ${await admin.text('table.people tbody tr')}`);
   const helper = await tab(); await staff(helper, '/ta/field', '6000009199', '730461', true); await helper.see('.numbers'); await helper.fill('#find [name=q]', 'Sample Yadamma'); await helper.click('#find .btn'); await helper.see('#found .step', 'a worker found by name');
   if (await helper.js(`document.querySelectorAll('#found .step').length !== 1 || !!document.querySelector('#requests *')`)) throw new Error('the new person sees more than their role gives'); ok('the new person made a PIN and may hide a record, but not delete one');
@@ -107,7 +112,7 @@ try {
   const formOf = async (name) => { await admin.js(`document.querySelector('#note').innerHTML = ''`); for (let i = 0; i < 2; i++) { await admin.js(`document.querySelector('#form').innerHTML = ''; document.querySelectorAll('[data-form]')[${i}].click()`); await admin.see('form.bundle'); if (await admin.js(`document.querySelector('form.bundle [name="worker.full_name"]').value`) === name) return; } throw new Error('no form of ' + name); };
   await formOf('Sample Painter'); await admin.click('form.bundle .btn'); await admin.see('[data-same]', 'the question whether it is the same person');
   if (!await admin.js(`/In that record: S\\. M\\., age 34/.test(document.querySelector('form.bundle .same').textContent)`)) throw new Error('the office does not see whose record it is'); await admin.click('[data-same]'); await admin.see('[data-sure]', 'the question asked a second time, because the names differ');
-  await admin.fill('form.bundle [name="worker.phone"]', '12'); await admin.click('form.bundle .btn'); await admin.js(`new Promise((ok, no) => { let i = 0; const f = () => /Mobile/.test(document.querySelector('form.bundle .wrong').textContent) ? ok() : i++ > 100 ? no(new Error('a wrong mobile is not named: ' + document.querySelector('form.bundle .wrong').textContent)) : setTimeout(f, 100); f(); })`);
+  await admin.fill('form.bundle [name="worker.phone"]', '12'); await admin.click('form.bundle .btn'); await admin.until(`/Mobile/.test(document.querySelector('form.bundle .wrong')?.textContent || '')`, 'a wrong mobile is not named');
   await admin.fill('form.bundle [name="worker.phone"]', '6000009302'); await admin.click('form.bundle .btn'); await admin.see('#note .note', 'the record made from the form'); if (await admin.js(`document.querySelectorAll('[data-form]').length`) !== 1) throw new Error('the form still waits'); ok('office: put a form right, and it became a record');
   // somebody with this name is on the NGO's list: one press adds the form and the new mobile to the record that is there
   await formOf('Sample Srinu'); await admin.click('form.bundle .btn'); await admin.see('[data-none]', 'the question whether they are on the list'); await admin.fits('the people on the list'); await admin.click('form.bundle [data-same]'); await admin.see('#note .note', 'the record with the form in it');
