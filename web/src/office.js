@@ -159,9 +159,11 @@ window.AnkitaOffice = function (app) {
         '</tbody></table></div>' + (l.has_more ? '<p><button class="btn quiet" type="button" data-more="' + esc(l.next_after) + '">Next 25</button></p>' : '') + '<div id="one" tabindex="-1"></div>';
     });
   }
+  var opened = 0;
   function openRecord(id, reason) {
-    var box = main.querySelector('#one');
+    var box = main.querySelector('#one'), mine = ++opened;      // two at once: the one asked for last is shown, whichever answer comes first
     return Promise.all([app.api('GET', '/v1/workers/' + id + '/record' + (reason ? '?reason=' + encodeURIComponent(reason) : '')), reason ? app.api('GET', '/v1/workers/' + id + '/enrollments') : [], reason && may('manage_claims') ? app.api('GET', '/v1/workers/' + id + '/case?reason=' + encodeURIComponent(reason)) : null, reason && may('manage_claims') && app.me.ui_mode === 'admin' && (app.me.all_regions || app.me.regions.length > 1) ? app.api('GET', '/v1/me/regions') : []]).then(function (both) {
+      if (mine !== opened) throw { code: 'ended' };
       var r = both[0], list = both[1].slice().sort(function (a, b) { return a.id < b.id ? 1 : -1; });      // the newest form first: ids are made in the order of time
       var row = function (k, v) { return v ? '<dt>' + k + '</dt><dd>' + v + '</dd>' : ''; }, yes = function (v) { return v === undefined || v === null ? '' : v ? 'Yes' : 'No'; };
       box.innerHTML = '<div class="record" data-why="' + esc(reason || '') + '"><h3>' + esc(r.name) + '</h3><dl>' + row('Card', CARD[r.card_status] + (r.is_renewal && r.card_status !== 'renewal' ? ', a renewal' : '')) + row('Card received', GOT[r.card_received]) + row('Card number', esc(r.registration_no || '')) + row('Good until', r.valid_until ? nice(r.valid_until, true) : '') +
