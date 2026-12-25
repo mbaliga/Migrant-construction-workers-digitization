@@ -259,6 +259,7 @@ class EnrollmentService(
                 val setSql = sets.keys.joinToString { if (it == "documents_attached") "$it = CAST(:$it AS text[])" else "$it = :$it" } + ", version = version + 1"
                 if (named.update("UPDATE enrollment SET $setSql WHERE id = :id AND version = :v", params) != 1) throw ConflictException("The record was changed by someone else; re-read it and retry", "version_conflict")
                 if (target == "lapsed") lapseWorker(cur.workerId)
+                regNo?.let { numbers.writeOnList(cur.workerId, it) }        // both places say the same, whichever screen it was typed on
                 events.eligibilityRecompute(cur.workerId, if ("status" in sets) "enrollment.$target" else "enrollment.updated")
             }
         } catch (e: DuplicateKeyException) {
@@ -284,9 +285,10 @@ class EnrollmentService(
         if (issues.hasErrors()) throw validationFailed(issues)
         if (numbers.workersByRegistration(number).any { it != workerId }) throw ConflictException("Somebody else has this card number", "registration_no_in_use")
         return audit.whenItHolds { tx.runAsCurrent {
-            val status = named.query("SELECT status FROM worker WHERE id = :id AND deleted_at IS NULL FOR UPDATE", mapOf("id" to workerId)) { rs, _ -> rs.getString(1) }.firstOrNull()
-                ?: throw NotFoundException("Worker not found", "worker_not_found")
-            if (status == "deceased") throw ConflictException("The worker is recorded as deceased", "worker_deceased")
+            // the card of somebody who has died still matters: the family's claim rests on its date
+            val died = (named.query("SELECT deceased_on FROM worker WHERE id = :id AND deleted_at IS NULL FOR UPDATE", mapOf("id" to workerId)) { rs, _ -> java.util.Optional.ofNullable(rs.getDate(1)) }.firstOrNull()
+                ?: throw NotFoundException("Worker not found", "worker_not_found")).orElse(null)?.toLocalDate()
+            if (died != null && on > died) throw PiiAccess.validation("enrollment.enrolled_on", "enrolled_on.after_death")
             val all = named.query("$select WHERE worker_id = :w AND deleted_at IS NULL ORDER BY created_at DESC, id DESC", mapOf("w" to workerId)) { rs, _ -> view(rs) }
             val waiting = all.firstOrNull { it.status == "captured" || it.status == "submitted" }
             val held = all.filter { it.status == "approved" }.maxByOrNull { it.enrolledOn!! }

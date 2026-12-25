@@ -122,7 +122,7 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         val unlock = today().plusDays(365)
         assertEquals("unlocks_on", after["MARRIAGE_ASSISTANCE"]!!["state"]); assertEquals(unlock, (after["MARRIAGE_ASSISTANCE"]!!["unlocks_on"] as java.sql.Date).toLocalDate())
         assertTrue((after["MARRIAGE_ASSISTANCE"]!!["reason"] as String).endsWith("— 1 year after enrollment"), after["MARRIAGE_ASSISTANCE"]!!["reason"].toString())
-        assertEquals("not_eligible", after["EDU_SCHOLARSHIP"]!!["state"]); assertEquals("no_dependant", after["EDU_SCHOLARSHIP"]!!["reason_code"])
+        assertEquals("not_eligible", after["EDU_SCHOLARSHIP"]!!["state"]); assertEquals("details_missing", after["EDU_SCHOLARSHIP"]!!["reason_code"])   // nobody wrote down yet whether the child is at school
         assertEquals("not_eligible", after["MATERNITY"]!!["state"]) // male worker, but the wife is 32: she is the spouse
         assertEquals(today().plusYears(5), (death["valid_until"] as java.sql.Date).toLocalDate())
         assertEquals(today().plusYears(5).minusDays(30), (death["renewal_due_on"] as java.sql.Date).toLocalDate())
@@ -315,8 +315,7 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         drainAll()
         val sent = sms.messagesTo(w.phone)
         assertEquals(2, sent.size)
-        assertTrue(sent.all { it.message.startsWith("BOCW సంక్షేమ బోర్డు") }, "preferred language is Telugu")
-        assertTrue(sent.any { it.message.contains("పిల్లల విద్యా ఉపకారవేతనం") })
+        assertTrue(sent.all { it.message.startsWith("Ankita: ఇప్పుడు") }, "preferred language is Telugu")
         // idempotent: a second run (e.g. a second instance a minute later) sends nothing new
         val again = nightly.run()!!
         assertEquals(0, again.unlockNotices); assertEquals(0, again.renewalNotices)
@@ -342,6 +341,32 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         // not before the 30 day window: a registration ending in 31 days stays quiet
         val q = enrolled(approveOn = today().minusDays(334)); owner.update("UPDATE enrollment SET valid_until = ?, renewal_due_on = ? WHERE id = ?", java.sql.Date.valueOf(today().plusDays(31)), java.sql.Date.valueOf(today().plusDays(1)), q.enrollmentId)
         drainAll(); sms.clear(); nightly.run(); drainAll(); assertTrue(sms.messagesTo(q.phone).isEmpty())
+    }
+
+    @Test
+    fun `a worker who takes back the yes to reminders sees no benefits and gets no SMS until they say yes again`() {
+        val w = enrolled(approveOn = today().minusDays(335))
+        owner.update("UPDATE enrollment SET membership_term = '1y', valid_until = ?, renewal_due_on = ? WHERE id = ?", java.sql.Date.valueOf(today().plusDays(30)), java.sql.Date.valueOf(today()), w.enrollmentId)
+        drainAll(); sms.clear()
+        val me = workerToken(w.id)
+        val yes = get("/v1/workers/${w.id}/consents", me).expect(200).body().first { it["purpose"].asText() == "benefit_tracking" && it["withdrawn_at"].isNull }["id"].asText()
+        post("/v1/workers/${w.id}/consents/$yes/withdraw", me).expect(200); drainAll()
+        val off = get("/v1/me/schemes", me).expect(200).body()
+        assertTrue(off.all { it["state"].asText() == "not_eligible" && it["reason_code"].asText() == "paused" && it["renewal_due_on"].isNull }, off.toString())
+        nightly.run(); drainAll()
+        assertTrue(sms.messagesTo(w.phone).isEmpty(), "no reminder after the no")
+
+        consent(w.tech, w.id, "benefit_tracking").expect(201); drainAll()
+        assertEquals("active", eligibility(w.id)["DEATH_NATURAL"]!!["state"])
+        nightly.run(); drainAll()
+        assertEquals(1, sms.messagesTo(w.phone).size)
+        // a message that was already waiting when the worker said no isn't sent either
+        val q = enrolled(approveOn = today().minusDays(335))
+        owner.update("UPDATE enrollment SET membership_term = '1y', valid_until = ?, renewal_due_on = ? WHERE id = ?", java.sql.Date.valueOf(today().plusDays(30)), java.sql.Date.valueOf(today()), q.enrollmentId)
+        drainAll(); nightly.run()
+        val given = get("/v1/workers/${q.id}/consents", workerToken(q.id)).expect(200).body().first { it["purpose"].asText() == "benefit_tracking" }["id"].asText()
+        post("/v1/workers/${q.id}/consents/$given/withdraw", workerToken(q.id)).expect(200); drainAll()
+        assertTrue(sms.messagesTo(q.phone).isEmpty())
     }
 
     @Test

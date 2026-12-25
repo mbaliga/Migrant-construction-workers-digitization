@@ -119,6 +119,34 @@ class WorkerRecordSignIn(
         }
     }
 
+    /**
+     * The number that staff read off the card, also on the worker's line from the NGO's list: sign-in looks there too, and the next import leaves
+     * it alone. In the caller's transaction, and as the caller again afterwards. False for somebody who is not on the list.
+     */
+    fun writeOnList(workerId: UUID, number: String): Boolean {
+        val line = jdbc.query("SELECT id FROM camp_record WHERE worker_id = ? AND deleted_at IS NULL FOR UPDATE", { rs, _ -> rs.getObject(1, UUID::class.java) }, workerId).firstOrNull() ?: return false
+        val index = Registration.signInKey(number)?.let { registrationIndex(blind, it) } ?: return false
+        rls.run(RlsContext.system()) {
+            // a hidden record gives the number up, like its mobile; when it is brought back, somebody has to look at it
+            jdbc.update(
+                """UPDATE camp_record r SET registration_bidx = NULL, needs_check = array_append(array_remove(r.needs_check, 'registration_clash'), 'registration_clash'), version = r.version + 1
+                     FROM worker w WHERE w.id = r.worker_id AND w.deleted_at IS NOT NULL AND r.registration_bidx = ? AND r.worker_id <> ?""", index, workerId,
+            )
+            // somebody who has died keeps theirs: the family's claim is on it
+            if (jdbc.queryForObject("SELECT count(*) FROM camp_record WHERE registration_bidx = ? AND worker_id <> ? AND deleted_at IS NULL", Int::class.java, index, workerId)!! > 0) {
+                throw ConflictException("Somebody else has this card number", "registration_no_in_use")
+            }
+        }
+        rls.runAsCurrent {
+            jdbc.update(
+                """UPDATE camp_record SET registration_no_enc = ?, registration_bidx = ?, number_by_staff = true, version = version + 1,
+                          needs_check = array_remove(array_remove(needs_check, 'registration_clash'), 'registration_odd') WHERE id = ?""",
+                columns.forRow("camp_record", line, workerId).enc("registration_no_enc", number), index, line,
+            )
+        }
+        return true
+    }
+
     // ------------------------------------------------------------------ a one-time code handed over by staff
 
     class IssuedCode(val display: String, val expiresAt: Instant)

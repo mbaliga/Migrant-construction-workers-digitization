@@ -80,7 +80,7 @@ class OntologyTest {
     fun `every engine reason code and explanation step has a concept, engine codes are bound to voice phrases`() {
         val engineCodes = listOf(
             "active", "active_unlocked", "unlock_wait", "unlock_member", "unlock_age", "pending_approval", "no_registration", "lapsed", "deceased",
-            "age_exceeded", "age_unknown", "no_nominee", "no_dependant", "condition_not_met", "no_rule", "claimed",
+            "age_exceeded", "age_unknown", "no_nominee", "details_missing", "no_dependant", "paused", "condition_not_met", "no_rule", "claimed",
         )
         engineCodes.forEach { code ->
             val c = m.concept("ReasonCodeScheme", code)

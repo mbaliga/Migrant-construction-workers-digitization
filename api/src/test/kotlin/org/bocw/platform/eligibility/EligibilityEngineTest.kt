@@ -189,6 +189,25 @@ class EligibilityEngineTest {
 
     // ---------------------------------------------------------------- conditions
 
+    @Test fun `a benefit for women asks when nobody wrote down whether the worker is a woman`() {
+        val r = listOf(rule(365, null, null, "worker", mapOf("gender" to "female")))
+        val e = listOf(enr("2025-01-01", term = 5))
+        assertEquals("details_missing", one(input("2026-06-01", r, e, gender = null)).reasonCode)
+        assertEquals("condition_not_met", one(input("2026-06-01", r, e, gender = "male")).reasonCode)
+        assertEquals(EligibilityState.ACTIVE, one(input("2026-06-01", r, e, gender = "female")).state)
+    }
+
+    @Test fun `nothing is worked out for a worker who stopped it, but the family of one who died still gets its answer`() {
+        val r = listOf(rule(0, applies = "nominee", cond = mapOf("requires" to listOf("approved"))))
+        val nominee = listOf(NomineeFacts(UUID.randomUUID(), "spouse", AgeInfo.UNKNOWN))
+        fun o(status: String, died: String?, paused: Boolean) = input("2026-06-01", r, status = status, deceasedOn = died, nominees = nominee).let { one(it.copy(worker = it.worker.copy(paused = paused))) }
+        assertEquals(EligibilityState.ACTIVE, o("active", null, false).state)
+        val off = o("active", null, true)
+        assertEquals(EligibilityState.NOT_ELIGIBLE, off.state); assertEquals("paused", off.reasonCode)
+        assertNull(off.renewalDueOn); assertNull(off.validUntil); assertNull(off.unlocksOn); assertNull(off.recheckOn)
+        assertEquals(EligibilityState.ACTIVE, o("deceased", "2026-05-20", true).state)
+    }
+
     @Test fun `scholarship needs a student in the class range`() {
         val c = mapOf<String, Any?>("is_student" to true, "school_class" to mapOf("min" to 1, "max" to 12), "relation" to listOf("son", "daughter"))
         val r = listOf(rule(365, 5, 21, "dependant", c))
@@ -199,10 +218,11 @@ class EligibilityEngineTest {
         assertEquals("no_dependant", o(child(16, cls = "13")).reasonCode)
         assertEquals("no_dependant", o(child(8, cls = "0")).reasonCode)
         assertEquals("no_dependant", o(child(8, student = false)).reasonCode)
-        assertEquals("no_dependant", o(child(8, student = null)).reasonCode)
-        assertEquals("no_dependant", o(child(8, cls = null)).reasonCode)
+        assertEquals("details_missing", o(child(8, student = null)).reasonCode, "an empty field is not a no")
+        assertEquals("details_missing", o(child(8, cls = null)).reasonCode)
+        assertEquals("no_dependant", o(child(30, student = null)).reasonCode, "too old whatever the empty field says")
         assertEquals("no_dependant", o(child(8, relation = "mother")).reasonCode)
-        assertEquals("no_dependant", o().reasonCode)
+        assertEquals("details_missing", o().reasonCode, "nobody has asked about the family yet")
         assertEquals(EligibilityState.ACTIVE, o(child(8, cls = "Class 7")).state, "digits are read from free text")
         // the best child wins
         assertEquals(EligibilityState.ACTIVE, o(child(8, student = false), child(9, cls = "4")).state)

@@ -16,6 +16,7 @@ import org.bocw.platform.common.Role
 import org.bocw.platform.crypto.CryptoException
 import org.bocw.platform.crypto.EncryptedColumns
 import org.bocw.platform.enrollment.Biz
+import org.bocw.platform.enrollment.Masking
 import org.bocw.platform.enrollment.PiiAccess
 import org.bocw.platform.enrollment.PiiLevel
 import org.bocw.shared.id.Uuid7
@@ -59,14 +60,14 @@ class ClaimService(
     private val clock: Clock,
 ) {
     private val select = """SELECT c.id, c.worker_id, c.scheme_id, s.code, c.claimant_type, c.claimant_id, c.filed_on, c.status, c.amount_inr, c.board_ref_no,
-        c.last_followup_at, c.status_changed_at, c.status_reason, c.override_reason IS NOT NULL, c.version, c.created_at, c.updated_at
+        c.last_followup_at, c.status_changed_at, c.status_reason, c.override_reason IS NOT NULL, c.version, c.created_at, c.updated_at, s.name_en
         FROM claim c JOIN scheme s ON s.id = c.scheme_id"""
 
     private fun view(rs: ResultSet) = ClaimView(
         rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getObject(3, UUID::class.java), rs.getString(4), rs.getString(5),
         rs.getObject(6, UUID::class.java), rs.getDate(7)?.toLocalDate(), rs.getString(8), rs.getInt(9).takeUnless { rs.wasNull() }, rs.getString(10),
         rs.getTimestamp(11)?.toInstant(), rs.getTimestamp(12)?.toInstant(), rs.getString(13), rs.getBoolean(14), rs.getInt(15),
-        rs.getTimestamp(16).toInstant(), rs.getTimestamp(17).toInstant(),
+        rs.getTimestamp(16).toInstant(), rs.getTimestamp(17).toInstant(), plainName(rs.getString(18)),
     )
 
     private fun today(): LocalDate = Biz.todayJava(clock)
@@ -167,17 +168,29 @@ class ClaimService(
     private fun find(id: UUID, forUpdate: Boolean = false): ClaimView? =
         named.query("$select WHERE c.id = :id AND c.deleted_at IS NULL" + (if (forUpdate) " FOR UPDATE OF c" else ""), mapOf("id" to id)) { rs, _ -> view(rs) }.firstOrNull()
 
-    fun list(status: String?, workerId: UUID?, limit: Int, offset: Int): ClaimPage {
-        CurrentActor.require()
+    /** [open]: what still waits for somebody, oldest first, so that nothing a worker started stays unseen. */
+    fun list(status: String?, workerId: UUID?, limit: Int, offset: Int, open: Boolean = false): ClaimPage {
+        val actor = CurrentActor.require()
         if (status != null && status !in ClaimStateMachine.STATUSES) throw PiiAccess.validation("status", "status.invalid")
         val rows = tx.runAsCurrent {
             named.query(
-                "$select WHERE c.deleted_at IS NULL AND (CAST(:st AS text) IS NULL OR c.status = :st) AND (CAST(:w AS uuid) IS NULL OR c.worker_id = :w) ORDER BY c.created_at DESC, c.id LIMIT :lim OFFSET :off",
+                "$select WHERE c.deleted_at IS NULL AND (CAST(:st AS text) IS NULL OR c.status = :st) AND (CAST(:w AS uuid) IS NULL OR c.worker_id = :w) ${if (open) "AND c.status IN ('draft', 'filed', 'under_review') ORDER BY c.status_changed_at NULLS FIRST, c.id" else "ORDER BY c.created_at DESC, c.id"} LIMIT :lim OFFSET :off",
                 MapSqlParameterSource().addValue("st", status).addValue("w", workerId).addValue("lim", limit + 1).addValue("off", offset),
-            ) { rs, _ -> view(rs) }
+            ) { rs, _ -> view(rs) }.let { if (actor.role == Role.WORKER) it else withPeople(it) }
         }
         audit.record("claim.list", "claim", null, detail = mapOf("count" to rows.take(limit).size.toString()))
         return ClaimPage(rows.take(limit), limit, offset, rows.size > limit)
+    }
+
+    /** With whose they are, so that staff know whom to ring. Inside a transaction. */
+    private fun withPeople(claims: List<ClaimView>): List<ClaimView> {
+        if (claims.isEmpty()) return claims
+        val people = named.query("SELECT id, full_name_enc, present_district FROM worker WHERE id IN (:ids)", mapOf("ids" to claims.map { it.workerId }.toSet())) { rs, _ ->
+            val id = rs.getObject(1, UUID::class.java)
+            val name = try { Masking.name(columns.forRow("worker", id, id).dec("full_name_enc", rs.getBytes(2))!!) } catch (e: CryptoException) { "(unreadable)" }
+            id to (name to rs.getString(3))
+        }.toMap()
+        return claims.map { c -> people[c.workerId]?.let { (name, district) -> c.copy(workerName = name, workerDistrict = district) } ?: c }
     }
 
     /** Open claims (filed / under review) filed more than [days] days ago, oldest first. Admins; RLS scopes the region. */
@@ -260,6 +273,27 @@ class ClaimService(
         return get(id)
     }
 
+    /** A claim that was started and goes nowhere: a draft is taken away, so that the benefit can be asked for again. Never one that the board has. */
+    fun drop(id: UUID, reason: String?) {
+        CurrentActor.requireStaffPerm(org.bocw.platform.common.Perms.WORK_CASES, *STAFF)
+        CurrentActor.requireNotEmulated()
+        val why = PiiAccess.requireReason(reason)
+        val worker = tx.runAsCurrent {
+            val cur = find(id, forUpdate = true) ?: throw NotFoundException("Claim not found", "claim_not_found")
+            if (cur.status != "draft") throw ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "claim_not_draft", "Only a claim that was not sent yet can be taken away")
+            named.update("UPDATE claim SET deleted_at = now(), deleted_reason = :r, version = version + 1 WHERE id = :id", mapOf("id" to id, "r" to why))
+            events.eligibilityRecompute(cur.workerId, "claim.dropped")
+            cur.workerId
+        }
+        audit.record("claim.drop", "claim", id, detail = mapOf("worker_id" to worker.toString()))
+    }
+
+    /** Inside a transaction. The drafts of [type] of one worker, when their reason is gone. */
+    fun dropDraftsOf(workerId: UUID, type: String): Int = named.update(
+        "UPDATE claim SET deleted_at = now(), deleted_reason = 'started by mistake', version = version + 1 WHERE worker_id = :w AND claimant_type = :t AND status = 'draft' AND deleted_at IS NULL",
+        mapOf("w" to workerId, "t" to type),
+    )
+
     // ================================================================== follow-ups
 
     fun addFollowup(id: UUID, req: FollowupRequest): FollowupResponse {
@@ -308,6 +342,9 @@ class ClaimService(
     companion object {
         val CLAIMANT_TYPES = setOf("worker", "nominee", "dependant")
         const val MAX_AMOUNT = 100_000_000
+
+        /** The seeded names say PLACEHOLDER as long as the NGO hasn't checked the amounts; the list of claims shows no amount of ours. */
+        fun plainName(name: String): String = name.removeSuffix(" (PLACEHOLDER)")
         private val BOARD_REF = Regex("^[A-Za-z0-9][A-Za-z0-9/._ -]*$")
     }
 }

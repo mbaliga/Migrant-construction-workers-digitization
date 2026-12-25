@@ -71,17 +71,18 @@ class ReceiptEraseRlsTest : EnrollmentTestBase() {
     }
 
     @Test
-    fun `receipt languages en te hi and fallback to English`() {
+    fun `receipt comes from Ankita, in the eight languages of the apps, with English for any other`() {
         val tech = newTechIn()
         fun sendFor(lang: String?): String {
             val phone = randomPhone(); val (_, eid) = enrolled(tech, phone, lang, "ACK-L-1")
             post("/v1/enrollments/$eid/receipt", tech.token).expect(200)
             return sms.lastTo(phone)!!.message
         }
-        assertTrue(sendFor("en").startsWith("BOCW Welfare Board"))
-        assertTrue(sendFor("hi").contains("कल्याण")); assertTrue(sendFor("te").contains("సంక్షేమ"))
-        assertTrue(sendFor("bho").startsWith("BOCW Welfare Board"))
-        assertTrue(sendFor(null).startsWith("BOCW Welfare Board"))
+        val en = "Ankita: your form"
+        assertTrue(sendFor("en").startsWith(en))
+        for (l in listOf("te", "hi", "bho", "kn", "ta", "or", "ur")) sendFor(l).let { assertTrue(it.startsWith("Ankita: ") && !it.startsWith(en) && it.contains("ACK-L-1"), it) }
+        assertTrue(sendFor("mr").startsWith(en))
+        assertTrue(sendFor(null).startsWith(en))
     }
 
     @Test

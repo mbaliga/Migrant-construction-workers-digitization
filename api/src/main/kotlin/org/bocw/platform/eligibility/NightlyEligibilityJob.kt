@@ -152,8 +152,8 @@ class NightlyEligibilityJob(
                 val rows = named.query(
                     """INSERT INTO eligibility_notice (worker_id, kind, ref_id, ref_date)
                        SELECT e.worker_id, 'scheme_unlocked', e.scheme_id, e.unlocks_on
-                         FROM eligibility e JOIN worker w ON w.id = e.worker_id
-                        WHERE e.state = 'active' AND e.unlocks_on BETWEEN :from AND :today AND w.deleted_at IS NULL AND w.status <> 'deceased'
+                         FROM eligibility e JOIN worker ON worker.id = e.worker_id
+                        WHERE e.state = 'active' AND e.unlocks_on BETWEEN :from AND :today AND worker.deleted_at IS NULL AND worker.status <> 'deceased' AND ${EligibilityRecomputeService.TRACKED}
                           AND NOT EXISTS (SELECT 1 FROM eligibility_notice n WHERE n.worker_id = e.worker_id AND n.kind = 'scheme_unlocked'
                                            AND n.ref_id = e.scheme_id AND n.ref_date = e.unlocks_on)
                         ORDER BY e.worker_id, e.scheme_id LIMIT :n
@@ -182,9 +182,9 @@ class NightlyEligibilityJob(
                 val rows = named.query(
                     """INSERT INTO eligibility_notice (worker_id, kind, ref_id, ref_date)
                        SELECT en.worker_id, 'renewal_due', en.id, en.valid_until
-                         FROM enrollment en JOIN worker w ON w.id = en.worker_id
+                         FROM enrollment en JOIN worker ON worker.id = en.worker_id
                         WHERE en.status = 'approved' AND en.deleted_at IS NULL AND en.renewal_due_on <= :today AND en.valid_until >= :today
-                          AND w.deleted_at IS NULL AND w.status <> 'deceased'
+                          AND worker.deleted_at IS NULL AND worker.status <> 'deceased' AND ${EligibilityRecomputeService.TRACKED}
                           AND NOT EXISTS (SELECT 1 FROM eligibility_notice n WHERE n.worker_id = en.worker_id AND n.kind = 'renewal_due'
                                            AND n.ref_id = en.id AND n.ref_date = en.valid_until)
                         ORDER BY en.id LIMIT :n

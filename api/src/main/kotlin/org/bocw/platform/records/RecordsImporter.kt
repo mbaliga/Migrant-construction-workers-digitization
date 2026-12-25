@@ -126,7 +126,7 @@ class RecordsImporter(
         return report
     }
 
-    private class Known(val workerId: UUID, val recordId: UUID?, val mark: ByteArray?, val removed: Boolean, val imported: Boolean, val name: ByteArray?)
+    private class Known(val workerId: UUID, val recordId: UUID?, val mark: ByteArray?, val removed: Boolean, val imported: Boolean, val name: ByteArray?, val byStaff: Boolean = false)
 
     private fun one(w: CampWorker, regionId: UUID, checks: List<String>, used: MutableSet<UUID>, joined: MutableList<Finding>): Outcome {
         val name = TextNormalizer.nameForBlindIndex(w.name)
@@ -139,8 +139,9 @@ class RecordsImporter(
         if (registration != null) {
             known = find("r.registration_bidx = ?", registration).firstOrNull { it.workerId !in used }
             if (known != null && !known.removed && !agrees(known, name)) {
-                // the number is already on somebody else here: it proves nothing about either of them any more
-                jdbc.update(
+                // the number is already on somebody else here: it proves nothing about either of them any more, unless staff read it off the card
+                if (known.byStaff) joined += Finding(w.refs.first(), "registration.kept_by_staff")
+                else jdbc.update(
                     "UPDATE camp_record SET registration_bidx = NULL, needs_check = array_append(array_remove(needs_check, 'registration_clash'), 'registration_clash'), version = version + 1 WHERE id = ?",
                     known.recordId,
                 )
@@ -201,16 +202,16 @@ class RecordsImporter(
     }
 
     private fun find(where: String, key: ByteArray): List<Known> = jdbc.query(
-        """SELECT w.id, r.id, r.source_mark, w.deleted_at IS NOT NULL, w.record_source = 'import', w.full_name_enc
+        """SELECT w.id, r.id, r.source_mark, w.deleted_at IS NOT NULL, w.record_source = 'import', w.full_name_enc, coalesce(r.number_by_staff, false)
              FROM camp_record r JOIN worker w ON w.id = r.worker_id WHERE $where ORDER BY r.id""",
-        { rs, _ -> Known(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getBytes(3), rs.getBoolean(4), rs.getBoolean(5), rs.getBytes(6)) }, key,
+        { rs, _ -> Known(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getBytes(3), rs.getBoolean(4), rs.getBoolean(5), rs.getBytes(6), rs.getBoolean(7)) }, key,
     )
 
     /** Whoever has this number on a form that was filled in here. */
     private fun withNumber(key: String): Known? = jdbc.query(
-        """SELECT w.id, r.id, r.source_mark, w.deleted_at IS NOT NULL, w.record_source = 'import', w.full_name_enc FROM enrollment e JOIN worker w ON w.id = e.worker_id
+        """SELECT w.id, r.id, r.source_mark, w.deleted_at IS NOT NULL, w.record_source = 'import', w.full_name_enc, coalesce(r.number_by_staff, false) FROM enrollment e JOIN worker w ON w.id = e.worker_id
              LEFT JOIN camp_record r ON r.worker_id = w.id WHERE e.registration_key = ? AND e.deleted_at IS NULL AND w.deleted_at IS NULL ORDER BY e.created_at DESC LIMIT 1""",
-        { rs, _ -> Known(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getBytes(3), rs.getBoolean(4), rs.getBoolean(5), rs.getBytes(6)) }, key,
+        { rs, _ -> Known(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getBytes(3), rs.getBoolean(4), rs.getBoolean(5), rs.getBytes(6), rs.getBoolean(7)) }, key,
     ).firstOrNull()
 
     /** Somebody a field tech registered already: same mobile and an agreeing name. */

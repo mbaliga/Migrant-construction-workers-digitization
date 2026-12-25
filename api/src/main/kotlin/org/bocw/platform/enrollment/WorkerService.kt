@@ -376,6 +376,35 @@ class WorkerService(
         return WorkerWriteResponse(detail, warnings)
     }
 
+    /**
+     * What the NGO's list and a short form leave open: whether the worker is a woman, how old they are, their language. An age that is over the
+     * board's limit is still their age. [onlyEmpty]: a form that is tied to a record fills its gaps and changes nothing that is there.
+     */
+    fun describe(id: UUID, gender: String?, age: Int?, language: String? = null, onlyEmpty: Boolean = false) {
+        val actor = WorkerWrites.require()
+        val sex = gender?.let { org.bocw.shared.enums.Gender.normalise(it)?.code ?: throw PiiAccess.validation("worker.gender", "gender.invalid") }
+        if (age != null && age !in AgeRules.MIN_WORKER_AGE..AgeRules.MAX_PLAUSIBLE_AGE) throw PiiAccess.validation("worker.age_declared", if (age < AgeRules.MIN_WORKER_AGE) "age.too_young" else "age.implausible")
+        val changed = tx.runAsCurrent {
+            class Now(val gender: String?, val born: Int?, val exact: Boolean, val language: String?)
+            val now = named.query("SELECT gender, birth_year, dob_enc IS NOT NULL, preferred_language FROM worker WHERE id = :id AND deleted_at IS NULL FOR UPDATE", mapOf("id" to id)) { rs, _ ->
+                Now(rs.getString(1), (rs.getObject(2) as Number?)?.toInt(), rs.getBoolean(3), rs.getString(4))
+            }.firstOrNull() ?: throw NotFoundException("Worker not found", "worker_not_found")
+            if (age != null && now.exact && !onlyEmpty) throw ConflictException("The date of birth is on record", "birth_date_known")
+            val sets = linkedMapOf<String, Any?>()
+            if (sex != null && (now.gender == null || !onlyEmpty)) sets["gender"] = sex
+            if (age != null && (now.born == null || !onlyEmpty)) { sets["age_declared"] = age; sets["birth_year"] = Biz.todayJava(clock).year - age }
+            if (language != null && now.language == null) sets["preferred_language"] = language
+            if (sets.isEmpty()) return@runAsCurrent emptySet<String>()
+            named.update(
+                "UPDATE worker SET ${sets.keys.joinToString { "$it = :$it" }}, record_source = :src, version = version + 1 WHERE id = :id",
+                sets + mapOf("id" to id, "src" to RecordSource.of(actor, creating = false)),
+            )
+            events.eligibilityRecompute(id, "worker.updated")
+            sets.keys
+        }
+        if (changed.isNotEmpty()) audit.record("worker.update", "worker", id, detail = mapOf("fields" to changed.sorted().joinToString(",")))
+    }
+
     private fun checkTransition(from: String, to: String) {
         val allowed = TRANSITIONS[from].orEmpty()
         if (to !in allowed) throw ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "invalid_transition", "Status cannot change from $from to $to",

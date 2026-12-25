@@ -215,25 +215,8 @@ class RecordsService(
             val form = named.query(
                 "SELECT id, version FROM enrollment WHERE worker_id = :w AND deleted_at IS NULL AND status <> 'rejected' ORDER BY created_at DESC, id DESC LIMIT 1", mapOf("w" to workerId),
             ) { rs, _ -> rs.getObject(1, UUID::class.java) to rs.getInt(2) }.firstOrNull()
-            val line = named.query("SELECT id FROM camp_record WHERE worker_id = :w AND deleted_at IS NULL FOR UPDATE", mapOf("w" to workerId)) { rs, _ -> rs.getObject(1, UUID::class.java) }.firstOrNull()
-            if (form == null && line == null) throw org.bocw.platform.common.ConflictException("This worker has no form yet", "no_form_yet")
-            form?.let { (id, version) -> enrollments.patch(id, org.bocw.platform.enrollment.EnrollmentPatchRequest(version = version, registrationNo = number)) }
-            line?.let { id ->
-                val index = WorkerRecordSignIn.registrationIndex(columns.blind, Registration.signInKey(number)!!)
-                // a hidden record gives the number up, like its mobile; when it is brought back, somebody has to look at it
-                rls.run(org.bocw.platform.common.RlsContext.system()) {
-                    named.update(
-                        """UPDATE camp_record r SET registration_bidx = NULL, needs_check = array_append(array_remove(r.needs_check, 'registration_clash'), 'registration_clash'), version = r.version + 1
-                             FROM worker w WHERE w.id = r.worker_id AND w.deleted_at IS NOT NULL AND r.registration_bidx = :i AND r.worker_id <> :w""", mapOf("i" to index, "w" to workerId),
-                    )
-                }
-                rls.runAsCurrent { named.update(
-                    """UPDATE camp_record SET registration_no_enc = :n, registration_bidx = :i, number_by_staff = true, version = version + 1,
-                              needs_check = array_remove(array_remove(needs_check, 'registration_clash'), 'registration_odd') WHERE id = :id""",
-                    MapSqlParameterSource("id", id).addValue("n", columns.forRow("camp_record", id, workerId).enc("registration_no_enc", number), java.sql.Types.BINARY)
-                        .addValue("i", index, java.sql.Types.BINARY),
-                ) }
-            }
+            if (form != null) form.let { (id, version) -> enrollments.patch(id, org.bocw.platform.enrollment.EnrollmentPatchRequest(version = version, registrationNo = number)) }
+            else if (!signIn.writeOnList(workerId, number)) throw org.bocw.platform.common.ConflictException("This worker has no form yet", "no_form_yet")
         }
         audit.record("record.card_number", "worker", workerId)
     }

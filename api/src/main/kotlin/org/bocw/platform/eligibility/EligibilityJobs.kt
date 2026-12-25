@@ -121,21 +121,35 @@ class EligibilityJobHandler(
     }
 }
 
-/** SMS texts of the eligibility notifications (en, te, hi). Only the scheme name / a date: no personal data. PLACEHOLDER wording pending NGO sign-off. */
+/**
+ * SMS texts of the eligibility notifications, in the eight languages of the apps. They come from Ankita, never from the welfare board, and
+ * don't say which benefit it is, since a phone is often shared. English is the source, the others are drafts for a native speaker; the
+ * wording has to be approved by the NGO and registered for SMS (docs/TODO-PRODUCTION.md).
+ */
 object EligibilityMessages {
     private val UNLOCKED = mapOf(
-        "en" to "BOCW Welfare Board: good news, the benefit \"{scheme}\" is now available to you. Please contact your field worker or the NGO helpline to apply.",
-        "te" to "BOCW సంక్షేమ బోర్డు: శుభవార్త, \"{scheme}\" ప్రయోజనం ఇప్పుడు మీకు అందుబాటులో ఉంది. దరఖాస్తు కోసం మీ ఫీల్డ్ వర్కర్ లేదా NGO హెల్ప్‌లైన్‌ను సంప్రదించండి.",
-        "hi" to "BOCW कल्याण बोर्ड: खुशखबरी, \"{scheme}\" लाभ अब आपके लिए उपलब्ध है। आवेदन के लिए अपने फील्ड वर्कर या NGO हेल्पलाइन से संपर्क करें।",
+        "en" to "Ankita: you can ask for a benefit now that you could not ask for before. Open the Ankita app or ask our field worker.",
+        "te" to "Ankita: ఇప్పుడు మీరు ఒక కొత్త ప్రయోజనం అడగవచ్చు. Ankita యాప్ తెరవండి లేదా మా ఫీల్డ్ వర్కర్‌ను అడగండి.",
+        "hi" to "Ankita: अब आप एक नया लाभ माँग सकते हैं। Ankita ऐप खोलिए या हमारे फ़ील्ड वर्कर से पूछिए।",
+        "bho" to "Ankita: अब रउआ एगो नया लाभ माँग सकत बानी। Ankita ऐप खोलीं भा हमनी के फील्ड वर्कर से पूछीं।",
+        "kn" to "Ankita: ಈಗ ನೀವು ಒಂದು ಹೊಸ ಸೌಲಭ್ಯ ಕೇಳಬಹುದು. Ankita ಆ್ಯಪ್ ತೆರೆಯಿರಿ ಅಥವಾ ನಮ್ಮ ಫೀಲ್ಡ್ ವರ್ಕರ್ ಅವರನ್ನು ಕೇಳಿ.",
+        "ta" to "Ankita: இப்போது நீங்கள் ஒரு புதிய உதவியைக் கேட்கலாம். Ankita செயலியைத் திறங்கள் அல்லது எங்கள் களப் பணியாளரிடம் கேளுங்கள்.",
+        "or" to "Ankita: ଏବେ ଆପଣ ଗୋଟିଏ ନୂଆ ସୁବିଧା ମାଗିପାରିବେ। Ankita ଆପ୍ ଖୋଲନ୍ତୁ କିମ୍ବା ଆମ ଫିଲ୍ଡ କର୍ମୀଙ୍କୁ ପଚାରନ୍ତୁ।",
+        "ur" to "Ankita: اب آپ ایک نیا فائدہ مانگ سکتے ہیں۔ Ankita ایپ کھولیے یا ہمارے فیلڈ ورکر سے پوچھیے۔",
     )
     private val RENEWAL = mapOf(
-        "en" to "BOCW Welfare Board: your registration ends on {date}. Renew before this date to keep all benefits, including the death benefit.",
-        "te" to "BOCW సంక్షేమ బోర్డు: మీ నమోదు {date} న ముగుస్తుంది. మరణ ప్రయోజనంతో సహా అన్ని ప్రయోజనాలు కొనసాగడానికి ఈ తేదీలోపు పునరుద్ధరించండి.",
-        "hi" to "BOCW कल्याण बोर्ड: आपका पंजीकरण {date} को समाप्त हो रहा है। मृत्यु लाभ सहित सभी लाभ बनाए रखने के लिए इस तिथि से पहले नवीनीकरण करें।",
+        "en" to "Ankita: the date on your labour card ends on {date}. Renew it before that day. Our field worker helps you.",
+        "te" to "Ankita: మీ లేబర్ కార్డు గడువు {date} న ముగుస్తుంది. ఆ రోజు కంటే ముందే రెన్యూ చేయించుకోండి. మా ఫీల్డ్ వర్కర్ మీకు సహాయం చేస్తారు.",
+        "hi" to "Ankita: आपके लेबर कार्ड की तारीख {date} को खत्म होगी। उससे पहले उसे रिन्यू कराइए। हमारे फ़ील्ड वर्कर आपकी मदद करेंगे।",
+        "bho" to "Ankita: रउआ लेबर कार्ड के तारीख {date} के खतम होई। ओकरा से पहिले रिन्यू कराईं। हमनी के फील्ड वर्कर रउआ मदद करी।",
+        "kn" to "Ankita: ನಿಮ್ಮ ಲೇಬರ್ ಕಾರ್ಡ್ ಅವಧಿ {date} ರಂದು ಮುಗಿಯುತ್ತದೆ. ಅದಕ್ಕೂ ಮೊದಲು ನವೀಕರಿಸಿ. ನಮ್ಮ ಫೀಲ್ಡ್ ವರ್ಕರ್ ನಿಮಗೆ ಸಹಾಯ ಮಾಡುತ್ತಾರೆ.",
+        "ta" to "Ankita: உங்கள் தொழிலாளர் அட்டையின் தேதி {date} அன்று முடிகிறது. அதற்கு முன் புதுப்பியுங்கள். எங்கள் களப் பணியாளர் உதவுவார்.",
+        "or" to "Ankita: ଆପଣଙ୍କ ଲେବର କାର୍ଡର ତାରିଖ {date} ରେ ସରିବ। ତା ଆଗରୁ ନବୀକରଣ କରନ୍ତୁ। ଆମ ଫିଲ୍ଡ କର୍ମୀ ଆପଣଙ୍କୁ ସାହାଯ୍ୟ କରିବେ।",
+        "ur" to "Ankita: آپ کے لیبر کارڈ کی تاریخ {date} کو ختم ہوگی۔ اس سے پہلے اسے رینیو کرائیے۔ ہمارے فیلڈ ورکر آپ کی مدد کریں گے۔",
     )
     private val DATE = java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy")
 
-    fun unlocked(language: String, scheme: String) = UNLOCKED.getValue(language).replace("{scheme}", scheme)
+    fun unlocked(language: String) = UNLOCKED.getValue(language)
     fun renewal(language: String, validUntil: LocalDate) = RENEWAL.getValue(language).replace("{date}", DATE.format(validUntil))
 }
 
@@ -146,29 +160,26 @@ class EligibilityNotifications(
     private val tx: RlsTransactions,
     private val columns: EncryptedColumns,
     private val sms: SmsSender,
-    private val mapper: com.fasterxml.jackson.databind.ObjectMapper,
 ) : org.bocw.platform.jobs.NotificationSender {
     override val types = setOf("scheme_unlocked", "renewal_due")
 
     override fun deliver(job: ClaimedJob) = handle(job)
 
-    private class Target(val phoneEnc: ByteArray?, val language: String?, val status: String)
+    private class Target(val phoneEnc: ByteArray?, val language: String?, val status: String, val tracked: Boolean)
 
     fun handle(job: ClaimedJob) {
         val type = job.payload.path("type").asText("")
         val workerId = job.payload.path("worker_id").asText(null)?.let { runCatching { UUID.fromString(it) }.getOrNull() } ?: throw JobFailure("invalid payload", retryable = false)
         if (type != "scheme_unlocked" && type != "renewal_due") throw JobFailure("unknown notification type", retryable = false)
         val prepared = tx.run(RlsContext.system()) {
-            val t = named.query("SELECT phone_enc, preferred_language, status FROM worker WHERE id = :w AND deleted_at IS NULL", mapOf("w" to workerId)) { rs, _ ->
-                Target(rs.getBytes(1), rs.getString(2), rs.getString(3))
+            val t = named.query("SELECT phone_enc, preferred_language, status, ${EligibilityRecomputeService.TRACKED} FROM worker WHERE id = :w AND deleted_at IS NULL", mapOf("w" to workerId)) { rs, _ ->
+                Target(rs.getBytes(1), rs.getString(2), rs.getString(3), rs.getBoolean(4))
             }.firstOrNull()
-            if (t == null || t.phoneEnc == null || t.status == "deceased") return@run null
+            if (t == null || t.phoneEnc == null || t.status == "deceased" || !t.tracked) return@run null
             val language = ReceiptTemplates.languageFor(t.language)
             val phone = runCatching { columns.forRow("worker", workerId, workerId).dec("phone_enc", t.phoneEnc) }.getOrNull() ?: return@run null // erased
             val text = if (type == "scheme_unlocked") {
-                val schemeId = job.payload.path("scheme_id").asText(null)?.let { UUID.fromString(it) } ?: throw JobFailure("invalid payload", retryable = false)
-                val row = named.query("SELECT name_en, names_i18n::text FROM scheme WHERE id = :s", mapOf("s" to schemeId)) { rs, _ -> rs.getString(1) to rs.getString(2) }.firstOrNull() ?: return@run null
-                EligibilityMessages.unlocked(language, SchemeNames.localise(row.first, row.second?.let { mapper.readTree(it) }, listOf(language)))
+                EligibilityMessages.unlocked(language)
             } else {
                 val until = job.payload.path("valid_until").asText(null)?.let { LocalDate.parse(it) } ?: throw JobFailure("invalid payload", retryable = false)
                 EligibilityMessages.renewal(language, until)

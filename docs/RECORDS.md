@@ -32,7 +32,7 @@ now on: look them up, because without a PIN and a card number they need a sign-i
 | Dates | Read in every way the sheet has them. One before 2023 or in the future is a typing error: the camp stays, without a date. |
 | Blank "card delivered" | `unknown`, never "no". |
 | Same person twice | Joined on card number, or on name with mobile or receipt, **only when the names agree**. Joining two people would show one of them the other's record. |
-| Same card number, different names | Nobody keeps it as a way in, and both are marked `registration_clash` for the office. |
+| Same card number, different names | Nobody keeps it as a way in, and both are marked `registration_clash` for the office. If staff read the number off somebody's card here, that person keeps it, only the new line is marked, and the report says `registration.kept_by_staff`. |
 | A card number that does not fit the board's pattern | Marked `registration_odd`. It still opens the record with the PIN, unless two people have it. It never joins two lines. |
 | Similar names on one mobile | Left apart and marked `maybe_twice`: a brother looks like this too. |
 | Names, mobiles, villages, card and receipt numbers | Encrypted under each worker's own key, with keyed hashes for searching. Erasing a worker destroys the key, and the hash stops the next import from bringing them back. |

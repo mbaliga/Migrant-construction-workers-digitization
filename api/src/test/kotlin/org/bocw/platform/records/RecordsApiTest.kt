@@ -266,6 +266,21 @@ class RecordsApiTest : EnrollmentTestBase() {
     }
 
     @Test
+    fun `the number from the card is on the list as well, and somebody else's line does not take it away`() {
+        val s = sheet(); load(s)
+        val tech = newTechIn(hydRegion()); val balaiah = find(s, 3, tech.token)!!
+        put("/v1/workers/$balaiah/card", tech.token, mapOf("registration_no" to s.reg(9), "approved_on" to java.time.LocalDate.now().minusDays(20), "membership_term" to "1y")).expect(200)
+        assertNull(find(s, 3, tech.token), "the wrong number no longer finds them"); assertEquals(balaiah, find(s, 9, tech.token))
+        // the next copy of the list has the number that staff read off the card on another person
+        val report = load(s, s.tab("HYD", mapOf(8 to "Venkatesh ${s.letters}", 9 to s.phone(8), 12 to "Yes", 13 to s.reg(9))))
+        assertEquals(1, report.findings.count { it.code == "registration.kept_by_staff" })
+        assertEquals(balaiah, find(s, 9, tech.token))
+        assertFalse(get("/v1/workers/$balaiah/record", superToken()).expect(200).body()["needs_check"].map { it.asText() }.contains("registration_clash"))
+        val other = get("/v1/records", superToken(), "phone" to s.phone(8)).expect(200).body()["items"].single()
+        assertEquals(listOf("registration_clash"), other["needs_check"].map { it.asText() })
+    }
+
+    @Test
     fun `a number that does not fit the pattern opens the record all the same, but never two`() {
         val s = sheet()
         load(s, s.tab("HYD", mapOf(8 to "Yadagiri ${s.letters}", 9 to s.phone(6), 12 to "Yes", 13 to "TG-${s.n}-OLD"), mapOf(8 to "Narsimha ${s.letters}", 9 to s.phone(7), 12 to "Yes", 13 to "KX ${s.n}77"),

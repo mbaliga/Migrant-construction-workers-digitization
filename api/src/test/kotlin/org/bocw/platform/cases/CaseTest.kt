@@ -1,0 +1,144 @@
+package org.bocw.platform.cases
+
+import com.fasterxml.jackson.databind.JsonNode
+import java.util.UUID
+import org.bocw.platform.common.AuthenticatedPrincipal
+import org.bocw.platform.common.Role
+import org.bocw.platform.eligibility.EligibilityRecomputeService
+import org.bocw.platform.enrollment.EnrollmentTestBase
+import org.bocw.platform.identity.AdminDemo
+import org.bocw.platform.todayInIndia
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+
+/** What staff write down about one worker, and the claims that follow from it. */
+class CaseTest : EnrollmentTestBase() {
+    @Autowired lateinit var recompute: EligibilityRecomputeService
+
+    private fun adminToken(role: Role, vararg regions: UUID) = jwt.issue(AuthenticatedPrincipal(UUID.randomUUID(), role, regions.toList(), org.bocw.platform.common.RolePermissions.forRole(role))).token
+    private fun workerToken(id: UUID) = jwt.issue(AuthenticatedPrincipal(id, Role.WORKER)).token
+    private fun case(id: UUID, token: String): JsonNode { recompute.recompute(id); return get("/v1/workers/$id/case", token).expect(200).body() }
+    private fun JsonNode.benefit(code: String) = this["benefits"].first { it["scheme_code"].asText() == code }
+
+    /** Like somebody from the NGO's list with a card of [years] years: a name and a number, and nothing else. */
+    private fun bare(tech: Tech, years: Long = 2): UUID {
+        val id = workerId(createWorker(tech))
+        owner.update("UPDATE worker SET gender = NULL, dob_enc = NULL, birth_year = NULL, age_declared = NULL WHERE id = ?", id)
+        put("/v1/workers/$id/card", tech.token, mapOf("registration_no" to "ALOCSE/2024/" + UUID.randomUUID().toString().filter { it.isDigit() }.padEnd(6, '3').take(6),
+            "approved_on" to todayInIndia().minusYears(years).toString(), "membership_term" to "5y")).expect(200)
+        return id
+    }
+
+    @Test
+    fun `an empty field asks, staff fill it in, and the benefit opens`() {
+        val tech = newTechIn(AdminDemo.HYD); val id = bare(tech)
+        val before = case(id, tech.token)
+        assertTrue(before["gender"].isNull && before["age"].isNull && !before["birth_date_known"].asBoolean())
+        for (code in listOf("MATERNITY", "EDU_SCHOLARSHIP")) assertEquals("details_missing", before.benefit(code)["reason_code"].asText(), code)
+
+        put("/v1/workers/$id/case/person", tech.token, mapOf("gender" to "female", "age" to 31)).expect(204)
+        post("/v1/workers/$id/case/family", tech.token, mapOf("name" to "Fakechild One", "relation" to "son", "age" to 9, "gender" to "male", "is_student" to true, "school_class" to "4")).expect(204)
+        val after = case(id, tech.token)
+        assertEquals("female", after["gender"].asText()); assertEquals(31, after["age"].asInt())
+        assertEquals("Fakechild One", after["family"][0]["name"].asText()); assertEquals("4", after["family"][0]["school_class"].asText())
+        assertEquals("active", after.benefit("MATERNITY")["state_chip"].asText()); assertEquals("worker", after.benefit("MATERNITY")["claim_for"].asText())
+        assertEquals("active", after.benefit("EDU_SCHOLARSHIP")["state_chip"].asText())
+        assertFalse(after.benefit("MATERNITY")["name"].asText().contains("PLACEHOLDER"))
+
+        // a man of 63 is a man of 63, though the board takes nobody new at that age
+        put("/v1/workers/$id/case/person", tech.token, mapOf("gender" to "male", "age" to 63)).expect(204)
+        assertEquals("not_eligible", case(id, tech.token).benefit("MATERNITY")["state_chip"].asText())
+        assertEquals("worker.age_declared", problemFields(put("/v1/workers/$id/case/person", tech.token, mapOf("age" to 12)).expect(422)).single().first)
+        put("/v1/workers/$id/case/person", tech.token, mapOf("gender" to "robot")).expect(422)
+        put("/v1/workers/$id/case/person", tech.token, emptyMap<String, Any>()).expect(422)
+        val exact = workerId(createWorker(tech))
+        assertEquals("birth_date_known", put("/v1/workers/$exact/case/person", tech.token, mapOf("age" to 40)).expect(409).body()["code"].asText())
+
+        val child = after["family"][0]["id"].asText()
+        delete("/v1/workers/$id/case/family/$child", tech.token).expect(204)
+        assertEquals(0, case(id, tech.token)["family"].size())
+    }
+
+    @Test
+    fun `the office works a case in its own districts, sees initials without a reason, and nobody else gets in`() {
+        val tech = newTechIn(AdminDemo.HYD); val id = bare(tech)
+        val office = adminToken(Role.DISTRICT_COORDINATOR, AdminDemo.HYD)
+        put("/v1/workers/$id/case/person", office, mapOf("gender" to "female")).expect(204)
+        post("/v1/workers/$id/case/family", office, mapOf("name" to "Fakespouse Two", "relation" to "spouse", "age" to 34)).expect(204)
+        put("/v1/workers/$id/case/nominee", office, mapOf("name" to "Fakespouse Two", "relation" to "spouse", "age" to 34)).expect(204)
+        val short = case(id, office)
+        assertTrue(short["masked"].asBoolean()); assertEquals("F*** T***", short["family"][0]["name"].asText()); assertEquals("F*** T***", short["nominees"][0]["name"].asText())
+        assertEquals("Fakespouse Two", get("/v1/workers/$id/case", office, "reason" to "the family is here").expect(200).body()["nominees"][0]["name"].asText())
+
+        for (stranger in listOf(adminToken(Role.DISTRICT_COORDINATOR, newRegion()), newTechIn().token)) {
+            get("/v1/workers/$id/case", stranger).expect(404)
+            put("/v1/workers/$id/case/person", stranger, mapOf("gender" to "male")).expect(404)
+            put("/v1/workers/$id/case/death", stranger, mapOf("died_on" to todayInIndia().toString(), "certificate_seen" to true)).expect(404)
+        }
+        get("/v1/workers/$id/case", workerToken(id)).expect(403)
+        put("/v1/workers/$id/case/death", workerToken(id), mapOf("died_on" to todayInIndia().toString(), "certificate_seen" to true)).expect(403)
+    }
+
+    @Test
+    fun `after a death the nominee's claim can be made, and it can be taken back when it was the wrong worker`() {
+        val tech = newTechIn(AdminDemo.HYD); val id = bare(tech); val office = adminToken(Role.DISTRICT_COORDINATOR, AdminDemo.HYD)
+        val day = todayInIndia().minusDays(5).toString()
+        fun died(on: String, seen: Boolean = true) = put("/v1/workers/$id/case/death", tech.token, mapOf("died_on" to on, "certificate_seen" to seen))
+        put("/v1/workers/$id/case/nominee", tech.token, mapOf("name" to "Fakespouse Three", "relation" to "spouse", "age" to 40)).expect(204)
+        val alive = case(id, tech.token)
+        assertEquals("active", alive.benefit("DEATH_NATURAL")["state_chip"].asText()); assertTrue(alive.benefit("DEATH_NATURAL")["claim_for"].isNull)
+        died(day, seen = false).expect(422); died(todayInIndia().plusDays(1).toString()).expect(422)
+        died(day).expect(204)
+        assertEquals(1, auditCountFor("worker.deceased", id))
+        val c = case(id, tech.token)
+        assertEquals("deceased", c["status"].asText()); assertEquals(day, c["died_on"].asText())
+        assertEquals("nominee", c.benefit("DEATH_NATURAL")["claim_for"].asText()); assertTrue(c.benefit("MARRIAGE_ASSISTANCE")["claim_for"].isNull)
+        assertEquals("nominee_chosen", put("/v1/workers/$id/case/nominee", tech.token, mapOf("name" to "Somebody Else", "relation" to "other", "age" to 50)).expect(409).body()["code"].asText())
+
+        val nominee = c["nominees"][0]["id"].asText()
+        fun claim() = post("/v1/claims", tech.token, mapOf("worker_id" to id.toString(), "scheme_code" to "DEATH_NATURAL", "claimant_type" to "nominee", "claimant_id" to nominee))
+        claim().expect(201)
+        // the wrong worker: what was only started goes away with it
+        delete("/v1/workers/$id/case/death", tech.token).expect(204)
+        val back = case(id, tech.token)
+        assertTrue(back["died_on"].isNull); assertEquals(0, back["claims"].size()); assertEquals("not_deceased", delete("/v1/workers/$id/case/death", tech.token).expect(409).body()["code"].asText())
+
+        died(day).expect(204); recompute.recompute(id)
+        val sent = claim().expect(201).body()
+        patch("/v1/claims/${sent["id"].asText()}/status", tech.token, mapOf("version" to sent["version"].asInt(), "status" to "filed")).expect(200)
+        assertEquals("claim_filed", delete("/v1/workers/$id/case/death", office).expect(409).body()["code"].asText())
+        died(todayInIndia().minusDays(6).toString()).expect(204)        // the date can still be put right
+        // the card's date still matters for the family, but it can't be after the death
+        put("/v1/workers/$id/card", tech.token, mapOf("registration_no" to "ALOCSE/2024/777${id.toString().filter { it.isDigit() }.take(3)}", "approved_on" to todayInIndia().minusDays(1).toString())).expect(422)
+        put("/v1/workers/$id/card", tech.token, mapOf("registration_no" to "ALOCSE/2024/777${id.toString().filter { it.isDigit() }.take(3)}", "approved_on" to todayInIndia().minusYears(3).toString())).expect(200)
+    }
+
+    @Test
+    fun `what a worker starts on their phone waits on the list of staff until somebody takes it on`() {
+        val tech = newTechIn(AdminDemo.HYD); val id = bare(tech); val office = adminToken(Role.DISTRICT_COORDINATOR, AdminDemo.HYD)
+        recompute.recompute(id)
+        val mine = post("/v1/claims", workerToken(id), mapOf("scheme_code" to "MARRIAGE_ASSISTANCE", "claimant_type" to "worker")).expect(201).body()
+        assertTrue(mine["worker_name"].isNull)
+        fun waiting(token: String): List<JsonNode> = generateSequence(0) { it + 200 }.map { get("/v1/claims", token, "open" to "true", "limit" to "200", "offset" to "$it").expect(200).body() }
+            .let { pages -> val out = mutableListOf<JsonNode>(); for (p in pages) { out += p["items"].toList(); if (!p["has_more"].asBoolean()) break }; out }
+        for (staff in listOf(tech.token, office)) {
+            val row = waiting(staff).single { it["id"] == mine["id"] }
+            assertEquals("draft", row["status"].asText()); assertEquals("F*** T***", row["worker_name"].asText()); assertEquals("Hyderabad", row["worker_district"].asText())
+            assertEquals("Marriage assistance", row["scheme_name"].asText())
+        }
+        assertTrue(waiting(newTechIn().token).none { it["id"] == mine["id"] })
+
+        // it goes nowhere: taken off with a reason, and the benefit can be asked for again
+        val path = "/v1/claims/${mine["id"].asText()}"
+        delete(path, workerToken(id), "reason" to "changed my mind").expect(403)
+        delete(path, tech.token, "reason" to "").expect(422)
+        delete(path, tech.token, "reason" to "asked for twice").expect(204)
+        assertTrue(waiting(tech.token).none { it["id"] == mine["id"] })
+        val again = post("/v1/claims", tech.token, mapOf("worker_id" to id.toString(), "scheme_code" to "MARRIAGE_ASSISTANCE", "claimant_type" to "worker")).expect(201).body()
+        patch("/v1/claims/${again["id"].asText()}/status", tech.token, mapOf("version" to 1, "status" to "filed")).expect(200)
+        assertEquals("claim_not_draft", delete("/v1/claims/${again["id"].asText()}", tech.token, "reason" to "asked for twice").expect(422).body()["code"].asText())
+    }
+}

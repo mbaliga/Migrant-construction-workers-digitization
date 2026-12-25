@@ -120,6 +120,7 @@ class ConsentService(
                     .addValue("at", java.sql.Timestamp.from(givenAt)).addValue("m", method!!.code).addValue("ev", req.evidenceKey?.trim()?.ifEmpty { null })
                     .addValue("by", if (guardian) "guardian_for_minor" else "self").addValue("d", req.dependantId).addValue("actor", actor.subject),
             )
+            if (purpose == "benefit_tracking") events.eligibilityRecompute(workerId, "consent.given")      // a yes after a stop starts it again
             named.query("$select WHERE id = :id", mapOf("id" to id)) { rs, _ -> view(rs) }.first() to true
         }
         if (result.second) audit.record("consent.given", "consent", id, detail = mapOf("worker_id" to workerId.toString(), "purpose" to purpose!!, "method" to method!!.code, "given_by" to result.first.givenBy))

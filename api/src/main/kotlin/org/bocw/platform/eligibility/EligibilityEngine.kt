@@ -42,7 +42,10 @@ class AgeInfo private constructor(private val birth: LocalDate?, private val age
     }
 }
 
-data class WorkerFacts(val id: UUID, val gender: String?, val status: String, val age: AgeInfo, val deceasedOn: LocalDate?)
+data class WorkerFacts(val id: UUID, val gender: String?, val status: String, val age: AgeInfo, val deceasedOn: LocalDate?,
+    /** They withdrew their own "tell me what I can get" and have not said yes again: nothing is worked out for them until they do. */
+    val paused: Boolean = false,
+)
 data class DependantFacts(val id: UUID, val relation: String, val gender: String?, val isStudent: Boolean?, val schoolClass: String?, val disability: Boolean?, val age: AgeInfo)
 data class NomineeFacts(val id: UUID, val relation: String, val age: AgeInfo)
 data class EnrollmentFacts(val id: UUID, val status: String, val enrolledOn: LocalDate?, val validUntil: LocalDate?, val renewalDueOn: LocalDate?)
@@ -106,7 +109,7 @@ class EligibilityEngine {
 
         private val NOT_ELIGIBLE_RANK = mapOf(
             "lapsed" to 9, "no_registration" to 8, "deceased" to 7, "age_exceeded" to 6, "age_unknown" to 5,
-            "no_nominee" to 4, "no_dependant" to 3, "condition_not_met" to 2, "no_rule" to 1,
+            "no_nominee" to 4, "details_missing" to 3, "no_dependant" to 3, "condition_not_met" to 2, "no_rule" to 1,
         )
     }
 
@@ -125,6 +128,10 @@ class EligibilityEngine {
         val deceased = w.status == "deceased" && (w.deceasedOn == null || w.deceasedOn <= asOf)
         val lapseDate = if (deceased && w.deceasedOn != null) w.deceasedOn else asOf
         val ctx = Ctx(input, asOf, deceased, membership(input.enrollments, asOf, lapseDate))
+        if (w.paused && !deceased) return input.schemes.map {
+            SchemeOutcome(it.id, it.code, EligibilityState.NOT_ELIGIBLE, null, "Stopped — the worker withdrew the consent to track benefits", "paused", null, null, null, null,
+                listOf(EngineStep("subject", "Consent", "paused", "not_met"), outcomeStep(EligibilityState.NOT_ELIGIBLE, "paused")))
+        }
         val rulesByScheme = input.rules.groupBy { it.schemeId }
         return input.schemes.map { scheme -> evaluateScheme(scheme, rulesByScheme[scheme.id].orEmpty(), ctx) }
     }
@@ -221,6 +228,8 @@ class EligibilityEngine {
             "worker" -> {
                 if (ctx.deceased) return listOf(notEligible(rule, recheck, "deceased", "Not applicable — the worker is deceased", steps + EngineStep("subject", "Worker", "deceased", "not_met")))
                 steps += EngineStep("subject", "Worker", "subject_found", "met")
+                if (cond.gender != null && w.gender == null) return listOf(notEligible(rule, recheck, "details_missing", "Not known whether the worker is a man or a woman — add it to the record",
+                    steps + EngineStep("condition_gender", "gender", "details_missing", "unknown")))
                 if (cond.gender != null && w.gender != cond.gender) return listOf(notEligible(rule, recheck, "condition_not_met", "This benefit is for ${cond.gender} beneficiaries only",
                     steps + EngineStep("condition_gender", "gender", "condition_not_met", "not_met")))
                 if (cond.gender != null) steps += EngineStep("condition_gender", "gender", "condition_met", "met")
@@ -228,8 +237,12 @@ class EligibilityEngine {
             }
             "dependant" -> {
                 val candidates = ctx.input.dependants.filter { dependantMatches(it, cond) }
-                val condClass = if (candidates.isNotEmpty()) "met" else if (ctx.input.dependants.isEmpty()) "unknown" else "not_met"
+                // nobody written down, or somebody with a gap in their details: that is not a "no", so nobody is told that it isn't for them
+                val unknown = candidates.isEmpty() && (ctx.input.dependants.isEmpty() || ctx.input.dependants.any { mightMatch(it, cond, rule, asOf) })
+                val condClass = if (candidates.isNotEmpty()) "met" else if (unknown) "unknown" else "not_met"
                 val condSteps = conditionSteps(cond, condClass)
+                if (unknown) return listOf(notEligible(rule, recheck, "details_missing", "The family is not fully on record — add the family member and the missing details",
+                    steps + EngineStep("subject", "Dependant", "details_missing", "unknown") + condSteps))
                 if (candidates.isEmpty()) return listOf(notEligible(rule, recheck, "no_dependant", "No dependant on record meets the conditions for this benefit",
                     steps + EngineStep("subject", "Dependant", "no_dependant", "not_met") + condSteps))
                 val base = steps + EngineStep("subject", "Dependant", "subject_found", "met") + condSteps
@@ -260,6 +273,15 @@ class EligibilityEngine {
             c.isStudent?.let { EngineStep("condition_is_student", "isStudent", code, valueClass) },
             c.schoolClass?.let { EngineStep("condition_school_class", "schoolClass", code, valueClass) },
             c.disability?.let { EngineStep("condition_disability", "disability", code, valueClass) },
+        )
+    }
+
+    /** Whether [d] could fit once the empty fields are filled in. */
+    private fun mightMatch(d: DependantFacts, c: RuleConditions, rule: RuleFacts, asOf: LocalDate): Boolean {
+        if (d.gender != null && d.isStudent != null && d.schoolClass != null && d.disability != null) return false
+        if (rule.maxAge != null && (d.age.ageOn(asOf) ?: 0) > rule.maxAge) return false
+        return dependantMatches(
+            d.copy(gender = d.gender ?: c.gender, isStudent = d.isStudent ?: c.isStudent, disability = d.disability ?: c.disability, schoolClass = d.schoolClass ?: c.schoolClass?.let { it.min ?: it.max }?.toString()), c,
         )
     }
 

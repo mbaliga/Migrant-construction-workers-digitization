@@ -285,9 +285,9 @@ class GraphOntologyTest : AnalyticsTestBase() {
         val w = enrolled()
         val before = auditCountFor("worker.scheme.explanation", w.id)
         val b = get("/v1/workers/${w.id}/schemes/EDU_SCHOLARSHIP/explanation", w.tech.token).expect(200).body()
-        assertEquals("not_eligible", b["state"].asText()); assertEquals("no_dependant", b["reason_code"].asText())
+        assertEquals("not_eligible", b["state"].asText()); assertEquals("details_missing", b["reason_code"].asText())
         val subject = b["steps"].first { it["step"].asText() == "subject" }
-        assertEquals(ns + "Dependant", subject["concept_iri"].asText()); assertEquals("not_met", subject["value_class"].asText())
+        assertEquals(ns + "Dependant", subject["concept_iri"].asText()); assertEquals("unknown", subject["value_class"].asText())
         assertEquals(before + 1, auditCountFor("worker.scheme.explanation", w.id))
         get("/v1/workers/${w.id}/schemes/EDU_SCHOLARSHIP/explanation", adminToken(Role.DISTRICT_COORDINATOR, newRegion())).expect(404)
         get("/v1/workers/${w.id}/schemes/EDU_SCHOLARSHIP/explanation", adminToken(Role.DISTRICT_COORDINATOR, w.region)).expect(200)

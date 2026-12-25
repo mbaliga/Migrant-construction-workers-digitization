@@ -65,6 +65,9 @@ object WriteDelegation {
     /** Runs [block] with the `conflict_resolution` write capability. */
     fun <T> conflictResolution(block: () -> T): T = scoped("conflict_resolution", block)
 
+    /** Runs [block] with the write capability of an office worker who works a case (`detail.via = case_work`). */
+    fun <T> caseWork(block: () -> T): T = scoped("case_work", block)
+
     private fun <T> scoped(name: String, block: () -> T): T {
         val previous = purpose.get()
         purpose.set(name)

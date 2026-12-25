@@ -8,6 +8,7 @@ import java.util.UUID
 import org.bocw.platform.fieldops.sync.ConflictService
 import org.bocw.platform.fieldops.sync.IfMatch
 import org.springframework.http.HttpStatus
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -41,11 +42,12 @@ class ClaimController(private val claims: ClaimService, private val conflicts: C
     fun get(@PathVariable id: UUID): ClaimView = claims.get(id)
 
     @GetMapping("/v1/claims")
-    @Operation(summary = "List claims (region scoped, paginated)", description = "Filters `status`, `worker_id`. `limit` 1-200 (default 50), `offset`; `has_more` tells whether another page exists. Newest first.")
+    @Operation(summary = "List claims (region scoped, paginated)", description = "Filters `status`, `worker_id`; `open=true` gives only what still waits (draft, filed, under review), longest waiting first. For staff each claim says whose it is, by initials. `limit` 1-200 (default 50), `offset`; `has_more` tells whether another page exists. Newest first.")
     fun list(
         @RequestParam("status", required = false) status: String?, @RequestParam("worker_id", required = false) workerId: UUID?,
         @RequestParam("limit", defaultValue = "50") limit: Int, @RequestParam("offset", defaultValue = "0") offset: Int,
-    ): ClaimPage = claims.list(status, workerId, limit.coerceIn(1, 200), offset.coerceAtLeast(0))
+        @RequestParam("open", defaultValue = "false") open: Boolean,
+    ): ClaimPage = claims.list(status, workerId, limit.coerceIn(1, 200), offset.coerceAtLeast(0), open)
 
     @GetMapping("/v1/claims/stale")
     @Operation(
@@ -81,6 +83,11 @@ class ClaimController(private val claims: ClaimService, private val conflicts: C
         }
         return conflicts.guard("claim", id, r.version, patch) { claims.update(id, r) }
     }
+
+    @DeleteMapping("/v1/claims/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Take away a claim that was only started (staff)", description = "Draft claims only (422 `claim_not_draft`), with a `reason`. The benefit can be asked for again.")
+    fun drop(@PathVariable id: UUID, @RequestParam("reason") reason: String) = claims.drop(id, reason)
 
     @PostMapping("/v1/claims/{id}/followups")
     @ResponseStatus(HttpStatus.CREATED)

@@ -162,6 +162,11 @@ class FormIntake(
         if (latest != null && given.any { it.purpose in ConsentService.REQUIRED && it.givenAt!! <= latest }) {
             throw ConflictException("The worker took their consent back after this form was filled in", "consent_withdrawn")
         }
+        // the NGO's list knows no age and not whether somebody is a woman; the form does
+        workers.describe(
+            id, form.fields["worker.gender"]?.ifBlank { null }, form.fields["worker.age_declared"]?.trim()?.toIntOrNull()?.takeIf { it >= org.bocw.shared.validation.AgeRules.MIN_WORKER_AGE },
+            form.fields["worker.preferred_language"]?.trim()?.lowercase()?.takeIf { it.matches(Regex("[a-z]{2,3}")) }, onlyEmpty = true,
+        )
         return id
     }
 
