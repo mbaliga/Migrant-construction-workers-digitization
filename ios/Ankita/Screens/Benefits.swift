@@ -24,6 +24,7 @@ struct HomeScreen: View {
                     let state = SchemeState(chip)
                     Row(picture: SchemeLook.picture(chip.schemeCode), title: SchemeLook.name(chip.schemeCode, app.words, server: chip.name)) { app.open(.scheme(chip.schemeCode)) } detail: {
                         StateTag(state: state, text: state.text(chip, app.words))
+                        if state == .active, let when = SchemeLook.condition(chip.schemeCode, app.words) { Text(when).style(.body).foregroundStyle(Color.ink) }
                     }
                     .accessibilityIdentifier("scheme-\(chip.schemeCode)")
                 }
@@ -41,7 +42,12 @@ struct HomeScreen: View {
         guard load.value != nil else { return [] }
         let asked = app.erasure?.isWaitingForWorker == true ? [w("x_asked")] : []
         if chips.isEmpty { return asked + [w("home_none")] }
-        return asked + chips.map { SchemeLook.name($0.schemeCode, w, server: $0.name) + ". " + SchemeState($0).text($0, w) }
+        return asked + chips.map { said($0, w) }
+    }
+
+    private func said(_ chip: SchemeChip, _ w: Words) -> String {
+        let state = SchemeState(chip), when = state == .active ? SchemeLook.condition(chip.schemeCode, w) : nil
+        return [SchemeLook.name(chip.schemeCode, w, server: chip.name), state.text(chip, w), when].compactMap { $0 }.joined(separator: ". ")
     }
 }
 
@@ -108,12 +114,14 @@ struct SchemeScreen: View {
                 if let found {
                     let state = SchemeState(found)
                     StateTag(state: state, text: state.text(found, app.words)).scaleEffect(1.12, anchor: .leading)
+                    if let when = SchemeLook.condition(code, app.words) { Text(when).style(.sub) }
                     if let why = SchemeLook.reason(found, app.words) { Text(why).style(.sub, bold: false) }
-                    Row(picture: "pay", title: money(found, app.words))
+                    if let pay = money(found, app.words) { Row(picture: "pay", title: pay) }
                     ForEach(found.nomineeDisplay ?? [], id: \.self) { n in
                         Row(picture: "nominee", title: app.words("paid_to", n.name, Rules.shareText(n.sharePercent)))
                     }
-                    if state == .active { BigButton(title: app.words("claim_start"), symbol: "square.and.pencil") { app.open(.startClaim(code)) }.accessibilityIdentifier("start-claim") }
+                    if SchemeState.canAsk(found) { BigButton(title: app.words("claim_start"), symbol: "square.and.pencil") { app.open(.startClaim(code)) }.accessibilityIdentifier("start-claim") }
+                    if state == .family { BigButton(title: app.words("nominee"), symbol: "person.fill") { app.open(.nominee) }.accessibilityIdentifier("nominee") }
                     if state == .renewalDue { BigButton(title: app.words("renew_how_btn"), symbol: "calendar") { app.open(.renewal) } }
                     if state == .claimInProgress { BigButton(title: app.words("tab_claims"), symbol: "list.bullet") { app.go(.claims) } }
                     if found.reasonCode == "no_nominee" { BigButton(title: app.words("nominee"), symbol: "person.fill") { app.open(.nominee) } }
@@ -128,40 +136,44 @@ struct SchemeScreen: View {
         }
     }
 
-    private func money(_ c: SchemeChip, _ w: Words) -> String { c.checkedAmount.map { w("upto", $0.formatted(.number.locale(Locale(identifier: "en_IN")))) } ?? w("amount") }
+    /// Nothing for a thing or a course, which is not money.
+    private func money(_ c: SchemeChip, _ w: Words) -> String? { c.benefitType == "in-kind" ? nil : c.checkedAmount.map { w("upto", $0.formatted(.number.locale(Locale(identifier: "en_IN")))) } ?? w("amount") }
 
     private func lines(_ c: SchemeChip, _ w: Words) -> [String] {
-        [SchemeState(c).text(c, w), SchemeLook.reason(c, w) ?? "", money(c, w)] + (c.nomineeDisplay ?? []).map { w("paid_to", $0.name, Rules.shareText($0.sharePercent)) }
+        [SchemeState(c).text(c, w), SchemeLook.condition(c.schemeCode, w) ?? "", SchemeLook.reason(c, w) ?? "", money(c, w) ?? ""] + (c.nomineeDisplay ?? []).map { w("paid_to", $0.name, Rules.shareText($0.sharePercent)) }
     }
 }
 
 struct RenewalScreen: View {
     @EnvironmentObject var app: AppModel
-    @State private var load = Load<Fetched<Enrollment?>>.waiting
+    @State private var load = Load<Fetched<Renewal.Papers>>.waiting
+    @State private var record: WorkerRecord?
     @State private var tries = 0
 
     var body: some View {
         Screen(title: { $0("renew_h") }, picture: "renew", back: app.back, read: { w in [status(w), w("renew_how")] }) {
-            Loaded(load: load, retry: { load = .waiting; tries += 1 }) { card in
-                SavedNotice(isSaved: card.isSaved)
+            Loaded(load: load, retry: { load = .waiting; tries += 1 }) { papers in
+                SavedNotice(isSaved: papers.isSaved)
                 Row(picture: "calendar", title: status(app.words), detail: {
-                    if let day = card.value?.validUntil { Text(app.words("valid", app.words.day(day))).style(.body).foregroundStyle(Color.ink) }
+                    if let day = papers.value.card?.validUntil, day >= Day.today() { Text(app.words("valid", app.words.day(day))).style(.body).foregroundStyle(Color.ink) }
                 })
                 Row(picture: "field", title: app.words("renew_how"))
                 BigButton(title: app.words("m_help"), symbol: "phone.fill") { app.go(.help) }
             }
         }
         .task(id: tries) {
-            do { load = .ready(try await app.api.card()) } catch is CancellationError {} catch { load = .failed(error) }
+            do {
+                let papers = try await app.api.renewal()
+                record = try? await app.api.record().value
+                load = .ready(papers)
+            } catch is CancellationError {} catch { load = .failed(error) }
         }
     }
 
     private func status(_ w: Words) -> String {
-        guard let card = load.value?.value, let until = card.validUntil else { return w("renew_none") }
-        let today = Day.today()
-        if until < today || card.status == "lapsed" { return w("renew_over") }
-        if (card.renewalDueOn ?? until) <= today { return w("renew_by", w.day(until)) }
-        return w("renew_none")
+        guard let found = load.value else { return "" }
+        let said = Renewal.line(card: found.value.card, waiting: found.value.waiting, record: record, today: Day.today())
+        return said.day.map { w(said.line, w.day($0)) } ?? w(said.line)
     }
 }
 
@@ -175,7 +187,7 @@ struct AskScreen: View {
 
     private static let all: [(Question, String, String)] = [
         (.get, "benefits", "need_benefits"), (.claim, "form", "q_claim"), (.renew, "renew", "q_renew"),
-        (.nominee, "nominee", "q_nominee"), (.school, "training", "q_school"), (.talk, "help", "need_help"),
+        (.nominee, "nominee", "q_nominee"), (.talk, "help", "need_help"),
     ]
 
     var body: some View {
@@ -216,12 +228,11 @@ struct AskScreen: View {
 
     private func answer(_ q: Question) {
         switch q {
-        case .get: app.go(.benefits)
+        case .get, .school: app.go(.benefits)
         case .claim: app.go(.claims)
         case .talk: app.go(.help)
         case .renew: app.open(.renewal)
         case .nominee: app.open(.nominee)
-        case .school: app.open(.scheme("EDU_SCHOLARSHIP"))
         }
     }
 }

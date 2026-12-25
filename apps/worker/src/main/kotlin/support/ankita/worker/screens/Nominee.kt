@@ -173,6 +173,11 @@ fun NomineeScreen(onBack: () -> Unit) {
                             load.reload()
                         } catch (e: Exception) {
                             errors = listOf(context.getString(ErrorText.of(e)))
+                            if ((e as? support.ankita.api.http.ApiException)?.isConflict == true) {
+                                message = errors.first()
+                                editing = false
+                                load.reload()
+                            }
                         } finally {
                             busy = false
                         }

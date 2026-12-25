@@ -41,7 +41,7 @@ data class PushOutcome(
 ) {
     data class Applied(val entity: String, val entityId: String, val newVersion: Int?)
     data class Conflict(val entity: String, val entityId: String, val conflictId: String?)
-    data class Rejected(val entity: String, val entityId: String, val code: String?)
+    data class Rejected(val entity: String, val entityId: String, val code: String?, val opId: String, val fields: Set<String>)
 }
 
 /**
@@ -135,7 +135,7 @@ class OpQueue(
                 }
                 "rejected" -> {
                     ops.removeAt(i)
-                    rejected += PushOutcome.Rejected(op.entity, op.entityId, r.code)
+                    rejected += PushOutcome.Rejected(op.entity, op.entityId, r.code, op.opId, op.patch.keys)
                 }
                 else -> ops[i] = backoff(ops[i])
             }

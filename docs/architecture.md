@@ -69,7 +69,7 @@ The same key signs every capture bundle during the shift. Each digital record th
 3. Because the form layout is fixed, the server crops each field by its known position (template OCR). This is far more accurate than reading the page freely.
 4. Each field is read by handwriting OCR (Indian scripts + English) and a vision AI model, and both readings are compared.
 5. Every field gets a confidence score. High-confidence fields are filled automatically. Low-confidence fields are shown to the tech as "please confirm", side by side with the cropped image.
-6. Validation runs: Aadhaar checksum, phone number format, age 18–60, IFSC lookup, date logic.
+6. Validation runs: Aadhaar checksum, phone number format, age 18–59, IFSC lookup, date logic.
 7. The original image is kept permanently as evidence, linked to the record.
 
 ### Voice notes in any language → English

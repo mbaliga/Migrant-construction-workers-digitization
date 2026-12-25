@@ -14,12 +14,15 @@ JSON in and out, `snake_case`. Null fields are left out. Errors are `application
 ## Tokens (everyone)
 
 ```json
-{ "access_token": "eyJ…", "expires_in": 900, "refresh_token": "…", "token_type": "Bearer", "role": "worker" }
+{ "access_token": "eyJ…", "expires_in": 900, "refresh_token": "…", "token_type": "Bearer", "role": "worker", "subject": "<id of the worker or member of staff>" }
 ```
 
 - Send `Authorization: Bearer <access_token>`. It lives 15 minutes.
-- `POST /v1/auth/refresh {refresh_token}` returns a new pair. **A refresh token works once.** Using one twice ends the whole session
+- `POST /v1/auth/refresh {refresh_token}` returns a new pair. **A refresh token works once.** The one before works again only as long as the
+  new one was never used, because an answer can get lost on a weak network; the unused one stops working then. Any other second use ends the whole session
   (`401 invalid_refresh_token`), so run one refresh at a time and store the new pair before using it.
+- `POST /v1/auth/worker/code/login {code, attempt?}`: a code from staff works once. With the same `attempt` (a random word made by the app) the same
+  code is taken again for ten minutes, for the same reason. Take the worker's id from `subject`; no second call is needed.
 - Refresh tokens last 30 days for a worker, 7 days for a field tech, 12 hours for office staff.
 - `POST /v1/auth/logout {refresh_token}` needs the access token as well. Clear local state even when it fails.
 - A `401` on any other call: refresh once, repeat the call once, then go back to sign-in.
@@ -29,31 +32,45 @@ JSON in and out, `snake_case`. Null fields are left out. Errors are `application
 After any sign-in call `GET /v1/me/profile`. `ui_mode` (`worker`, `field_tech`, `admin`) picks the home screen and `capabilities` decides what to
 offer. Do not switch on `role`.
 
+Failed sign-ins are counted for the person and for the internet address. `429 sign_in_paused` (with `Retry-After`) means that this way in is closed for
+a while for this address: say so, and offer the SMS code when it was the PIN. When the whole service sees far more failures than usual, each address gets
+fewer wrong tries for that time. Nobody is refused because of what others did.
+
 ## Workers: phone number, then a code or a PIN
 
 A worker can sign in only after a field tech has registered them, or after the NGO's own records were loaded ([RECORDS.md](RECORDS.md)).
 The API never says whether a number is registered.
 
 1. `POST /v1/auth/worker/otp/request {phone}` answers `202 {status, expires_in_seconds}` for any well-formed number.
-   Send the number with or without `+91`. `400 invalid_phone`; `429 otp_rate_limited` with `Retry-After` (5 an hour for a number, 30 for an address).
+   Send the number with or without `+91`. `400 invalid_phone`; `429 otp_rate_limited` with `Retry-After` (5 an hour for a number; the limit
+   for an address is far higher, because a whole labour camp can share one).
 2. `POST /v1/auth/worker/otp/verify {phone, code}` answers tokens. Six digits, 5 minutes, 5 tries. Everything wrong is `401 invalid_otp`.
 3. **`409 worker_choice_needed {choice_ticket, expires_in}`**: the code was right, and more than one worker uses this number. Ask for the last four or
-   more digits of the worker's card number or receipt number, then `POST /v1/auth/worker/otp/choose {choice_ticket, last_digits}` answers tokens.
+   more digits of the worker's card number or receipt number, then `POST /v1/auth/worker/otp/choose {choice_ticket, last_digits}` answers tokens. With `{choice_ticket, pin}` their PIN does the same, whether they have a number or not.
+   A wrong PIN counts there as on the PIN page, and one mobile has 15 wrong tries a day (`429 too_many_tries`). A code from staff works all the same.
    `401 wrong_digits` (five tries), `401 invalid_choice_ticket` (over or used: ask for a new code), `409 more_digits_needed` (type the whole number).
    Say that several people use the number. The API does not say who or how many, and neither should the screen.
 
 PIN, for when no SMS comes:
 
 - `POST /v1/auth/worker/pin/login {phone, pin}`. Everything wrong is `401 invalid_credentials`, also for a shared number and while the PIN is locked (5 misses, then 1, 2, 4 … 60 minutes).
-- `POST /v1/auth/worker/pin/set {pin}` when signed in. Four digits; `400 weak_pin` for 1111, 1234 and the like.
+- `POST /v1/auth/worker/pin/set {pin, refresh_token}` when signed in. With the refresh token of this phone every other phone is signed out. Four digits; `400 weak_pin` for 1111, 1234 and the like (all of them: `contracts/app/weak_pins.json`).
 - `POST /v1/auth/worker/pin/login {registration_no, pin}`: with the number on the labour card instead of the phone. For workers who share a phone or have none.
-  Capitals, spaces and leading zeros do not matter.
+  Capitals, spaces and leading zeros do not matter. The number counts from the NGO's list and from an enrolment alike. If two people have the same
+  number in their records, one of them is wrong and neither can use it until the office has put it right.
 - Forgotten: `otp/request {phone, purpose: "pin_reset"}`, then `POST /v1/auth/worker/pin/reset {phone, code, new_pin}`. It ends every open session.
   A shared number answers `409 worker_choice_needed` here too: after `otp/choose` the worker is signed in, so save the new PIN with `pin/set`.
 
+**Two people, one phone.** Staff say so when they make the second record (`POST /v1/bundles/{id}/record {shared_phone: true}`). The new one gets a code
+from staff once and makes a PIN; after that both sign in with the SMS code and then their card number's last digits or their PIN. That holds for the one
+who was there first as well: `shares_with` names those the caller may see, and the app offers a code for each of them. Somebody who forgot both asks staff for a code.
+
 **No phone at all.** Staff look the worker up, check who they are and call `POST /v1/workers/{id}/sign-in-code`, which answers `{code, expires_at}`:
 ten letters and digits, one use, 24 hours, and a new one cancels the one before. The worker types it, `POST /v1/auth/worker/code/login {code}` answers
-tokens (`401 invalid_code`), and the app offers a PIN straight away. From then on it is card number and PIN.
+tokens (`401 invalid_code`), and the app offers a PIN straight away. From then on it is card number and PIN,
+as soon as the number is in the record; until then a new code from staff each time. Field techs write the number down on the worker's page in the Field app,
+office staff on the open record (`PUT /v1/workers/{id}/card-number {registration_no}`; `409 registration_no_in_use` when somebody else has it).
+A record says `pin_paused` to staff when too many wrong tries have stopped the PIN; a new PIN after a code from staff clears that.
 
 On the **beta** server no SMS is sent. Testers use a sample number and the shared code from `sudo ankita testers`. Say so on the screen.
 
@@ -77,13 +94,16 @@ number belongs to staff but to no worker.
 
 A lost PIN: an admin picks *Let them make a new PIN*. The first admin of a server is made on the server: `sudo ankita admin "Full name" MOBILE`.
 
-## Field techs: this phone, or this browser, is the key
+## Field techs: this phone is the key
 
-After the first sign-in with number, code and PIN the phone or browser signs in with its own P-256 key, and the private half never leaves it.
+After the first sign-in with number, code and PIN the phone signs in with its own P-256 key, and the private half never leaves it.
+
+A browser may be shared, so it stores no key: every sign-in there needs number, code and PIN, or a new one-time code from the office. The page makes a key
+for that one sign-in and forgets it, and signing out ends that key on the server too.
 
 **Without a number on the list**, with the employee code and the one-time code that office staff gives (valid 24 hours, one use, spaces and dashes ignored):
 
-1. Make an ECDSA P-256 key pair that cannot be exported: Android Keystore, iPhone Secure Enclave, or WebCrypto with `extractable: false` kept in IndexedDB.
+1. Make an ECDSA P-256 key pair that cannot be exported: Android Keystore, iPhone Secure Enclave, or WebCrypto with `extractable: false`, which the page never stores.
 2. `POST /v1/devices/enroll {employee_code, enrollment_code, public_key, model, android_version}`.
    `public_key` is base64 of the X.509 SubjectPublicKeyInfo (91 bytes). `model` is what office staff will see, such as `iPhone 13` or `Chrome on Windows (web)`.
    `android_version` is optional and up to 20 characters; other systems send theirs in it, such as `iOS 18.2`.
@@ -187,5 +207,6 @@ On the beta server the made-up mobile `6000009001` is used by three workers (las
 
 ## Languages
 
-The API answers in English, Telugu and Hindi (`Accept-Language`). For the other languages a client translates by code: `scheme_code`, `state_chip`,
+The SMS with the code is in the language of the `Accept-Language` header (all eight, `SignInSms`), so send the language the page or app is in.
+Everything else the API says is in English, Telugu and Hindi. For the other languages a client translates by code: `scheme_code`, `state_chip`,
 `reason_code` and the error `code` are stable. The web keeps those translations in `web/src/text/`, and the apps can reuse them.

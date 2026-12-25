@@ -141,7 +141,7 @@ class MeService(
             fun int(sql: String) = named.queryForObject(sql, params, Int::class.java) ?: 0
             val shifts = int("SELECT count(*) FROM shift WHERE tech_id = :t AND check_in_at >= :from AND deleted_at IS NULL")
             val hours = named.queryForObject(
-                """SELECT coalesce(sum(extract(epoch FROM (check_out_at - check_in_at))), 0) / 3600.0 FROM shift
+                """SELECT coalesce(sum(extract(epoch FROM (CASE WHEN check_out_device_at >= check_in_device_at THEN check_out_device_at - check_in_device_at ELSE check_out_at - check_in_at END))), 0) / 3600.0 FROM shift
                     WHERE tech_id = :t AND check_in_at >= :from AND check_out_at IS NOT NULL AND deleted_at IS NULL""", params, Double::class.java,
             ) ?: 0.0
             val onShift = int("SELECT count(*) FROM shift WHERE tech_id = :t AND check_out_at IS NULL AND check_in_at >= :from AND deleted_at IS NULL") > 0
@@ -161,7 +161,7 @@ class MeService(
             )
             val renewals = int(
                 """SELECT count(DISTINCT e.worker_id) FROM enrollment e JOIN worker w ON w.id = e.worker_id
-                    WHERE e.status = 'approved' AND e.deleted_at IS NULL AND w.deleted_at IS NULL AND e.renewal_due_on BETWEEN :today AND :in30""",
+                    WHERE e.status = 'approved' AND e.deleted_at IS NULL AND w.deleted_at IS NULL AND ${org.bocw.platform.enrollment.RENEWAL_OPEN} AND e.renewal_due_on BETWEEN :today AND :in30""",
             )
             val conflicts = int("SELECT count(*) FROM conflict_review WHERE tech_id = :t AND status = 'open'")
             TechSummary(

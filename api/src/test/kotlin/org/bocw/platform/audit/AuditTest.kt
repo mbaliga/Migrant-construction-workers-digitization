@@ -51,6 +51,16 @@ class AuditTest : PostgresTestBase() {
     private fun count() = jdbc.queryForObject("SELECT count(*) FROM audit_log", Long::class.java)!!
 
     @Test
+    fun `work that is undone leaves no rows, and work that holds leaves all of them in order`() {
+        val undone = UUID.randomUUID(); val kept = UUID.randomUUID()
+        runCatching { audit.whenItHolds { audit.recordAs(AuditActor.SYSTEM, "worker.create", "worker", undone); error("the second half fails") } }
+        audit.whenItHolds { audit.recordAs(AuditActor.SYSTEM, "worker.create", "worker", kept); audit.recordAs(AuditActor.SYSTEM, "worker.update", "worker", kept) }
+        fun of(id: UUID) = jdbc.queryForList("SELECT action FROM audit_log WHERE entity_id = ? ORDER BY id", String::class.java, id)
+        assertEquals(emptyList<String>(), of(undone)); assertEquals(listOf("worker.create", "worker.update"), of(kept))
+        assertTrue(audit.verifyChain().ok)
+    }
+
+    @Test
     fun `chain verifies and links rows`() {
         repeat(5) { audit.recordAs(AuditActor.SYSTEM, "view", "worker", UUID.randomUUID(), "support ticket", mapOf("fields" to "name,phone", "a" to "b")) }
         val r = audit.verifyChain()

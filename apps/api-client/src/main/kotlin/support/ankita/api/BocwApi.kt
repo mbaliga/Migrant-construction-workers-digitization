@@ -32,6 +32,7 @@ import support.ankita.api.signing.Signer
 import support.ankita.api.signing.TechLoginSigning
 import java.io.IOException
 import java.util.Base64
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /**
@@ -89,14 +90,20 @@ class BocwApi(
         login(send("POST", "/v1/auth/worker/pin/login", body(PinLoginBody(registrationNo = registrationNo, pin = pin)), auth = false))
 
     /** After `worker_choice_needed`: the last digits of the worker's card or receipt say whose record it is. */
-    suspend fun chooseWorker(ticket: String, lastDigits: String): AuthTokens =
-        login(send("POST", "/v1/auth/worker/otp/choose", body(WorkerChoiceBody(ticket, lastDigits)), auth = false))
+    suspend fun chooseWorker(ticket: String, lastDigits: String = "", pin: String? = null): AuthTokens =
+        login(send("POST", "/v1/auth/worker/otp/choose", body(WorkerChoiceBody(ticket, lastDigits, pin)), auth = false))
 
     /** A one-time code handed over by staff, for a worker without a phone of their own. */
     suspend fun codeLogin(code: String): AuthTokens =
-        login(send("POST", "/v1/auth/worker/code/login", body(WorkerCodeLoginBody(code)), auth = false))
+        login(send("POST", "/v1/auth/worker/code/login", body(WorkerCodeLoginBody(code, attempt)), auth = false)).also { attempt = UUID.randomUUID().toString() }
 
-    suspend fun setPin(pin: String) = sendUnit("POST", "/v1/auth/worker/pin/set", body(PinSetBody(pin)))
+    /** The code works once. When the answer gets lost on the way, the server takes the same code again from this phone, because it knows this word. */
+    @Volatile private var attempt = UUID.randomUUID().toString()
+
+    /** Who is signed in, as the sign-in itself said: no second call, which could get lost. */
+    fun signedInAs(): MeResponse? = tokens.current()?.let { s -> s.subject?.let { MeResponse(sub = it, role = s.role) } }
+
+    suspend fun setPin(pin: String) = sendUnit("POST", "/v1/auth/worker/pin/set", body(PinSetBody(pin, tokens.current()?.refreshToken)))
 
     suspend fun resetPin(phoneE164: String, code: String, newPin: String) =
         sendUnit("POST", "/v1/auth/worker/pin/reset", body(PinResetBody(phoneE164, code, newPin)), auth = false)
@@ -225,6 +232,24 @@ class BocwApi(
     suspend fun enrollments(workerId: String): Fetched<List<EnrollmentView>> =
         cachedGet("enrollments.$workerId", "/v1/workers/${seg(workerId)}/enrollments", ListSerializer(EnrollmentView.serializer()))
 
+    /** The number on the card, once the board has given it: with it and a PIN the worker signs in without any mobile. */
+    suspend fun setCardNumber(workerId: String, number: String) = sendUnit("PUT", "/v1/workers/${seg(workerId)}/card-number", body(CardNumberBody(number)))
+
+    /** The number and the date on the card, for whoever has one: the answer to a form, a mistake put right, or a renewal. */
+    suspend fun card(workerId: String, number: String, approvedOn: String, term: String, renewed: Boolean, right: Boolean = false) {
+        send<JsonObject>("PUT", "/v1/workers/${seg(workerId)}/card", body(CardBody(number, approvedOn, term, renewed, right)))
+    }
+
+    /** What became of the form at the board: `submitted`, or `rejected`. What an approval says goes to [card]. */
+    suspend fun cardStep(enrollmentId: String, version: Int, status: String) {
+        send<JsonObject>("PATCH", "/v1/enrollments/${seg(enrollmentId)}", body(CardStepBody(version, status)))
+    }
+
+    /** A form that was never sent is not going to the board. */
+    suspend fun takeFormBack(enrollmentId: String, reason: String) = withContext(Dispatchers.IO) {
+        execute(request("DELETE", url("/v1/enrollments/${seg(enrollmentId)}") { addQueryParameter("reason", reason) }, null, true, null)) { }
+    }
+
     suspend fun consents(workerId: String): List<ConsentView> =
         send("GET", "/v1/workers/${seg(workerId)}/consents", serializer = ListSerializer(ConsentView.serializer()))
 
@@ -243,6 +268,28 @@ class BocwApi(
     suspend fun claim(id: String): ClaimView = send("GET", "/v1/claims/${seg(id)}")
 
     suspend fun createClaim(req: ClaimCreateRequest): ClaimView = send("POST", "/v1/claims", body(req))
+
+    /** For staff: every claim of their area that still waits, the longest wait first. */
+    suspend fun openClaims(offset: Int = 0): ClaimPage = send("GET", url("/v1/claims") { addQueryParameter("open", "true"); addQueryParameter("limit", "50"); addQueryParameter("offset", offset.toString()) })
+
+    suspend fun claimStep(id: String, step: ClaimStepBody): ClaimView = send("PATCH", "/v1/claims/${seg(id)}/status", body(step))
+
+    /** A claim that was only started, and goes nowhere. */
+    suspend fun dropClaim(id: String, reason: String) {
+        execute(request("DELETE", url("/v1/claims/${seg(id)}") { addQueryParameter("reason", reason) }, null, true, null)) { }
+    }
+
+    // ---------------------------------------------------------------- one worker's case, for staff
+
+    suspend fun case(workerId: String): WorkerCase = send("GET", "/v1/workers/${seg(workerId)}/case")
+    suspend fun casePerson(workerId: String, person: CasePersonBody) = sendUnit("PUT", "/v1/workers/${seg(workerId)}/case/person", body(person))
+    suspend fun caseStop(workerId: String) = sendUnit("POST", "/v1/workers/${seg(workerId)}/case/stop", body(JsonObject(emptyMap())))
+    suspend fun casePhone(workerId: String, phone: CasePhoneBody) = sendUnit("PUT", "/v1/workers/${seg(workerId)}/case/phone", body(phone))
+    suspend fun addRelative(workerId: String, relative: CaseRelativeBody) = sendUnit("POST", "/v1/workers/${seg(workerId)}/case/family", body(relative))
+    suspend fun removeRelative(workerId: String, relativeId: String) = sendUnit("DELETE", "/v1/workers/${seg(workerId)}/case/family/${seg(relativeId)}", null)
+    suspend fun caseNominee(workerId: String, nominee: CaseNomineeBody) = sendUnit("PUT", "/v1/workers/${seg(workerId)}/case/nominee", body(nominee))
+    suspend fun died(workerId: String, death: CaseDeathBody) = sendUnit("PUT", "/v1/workers/${seg(workerId)}/case/death", body(death))
+    suspend fun aliveAfterAll(workerId: String) = sendUnit("DELETE", "/v1/workers/${seg(workerId)}/case/death", null)
 
     // ---------------------------------------------------------------- field tech
 
@@ -266,7 +313,20 @@ class BocwApi(
 
     /** Signed capture bundle from [support.ankita.api.signing.BundleSigning.seal]; idempotent on the bundle id. */
     suspend fun createBundle(sealedBody: JsonObject): BundleCreated =
-        send("POST", "/v1/bundles", ApiJson.encodeToString(JsonObject.serializer(), sealedBody).toRequestBody(JSON))
+        createBundle(ApiJson.encodeToString(JsonObject.serializer(), sealedBody))
+
+    /** The sealed body as it was stored on the phone, byte for byte. */
+    suspend fun createBundle(sealedBody: String): BundleCreated = send("POST", "/v1/bundles", sealedBody.toRequestBody(JSON))
+
+    /** The tech's own forms that are nobody's record yet. */
+    suspend fun openBundles(): BundlePage = send("GET", url("/v1/bundles") { addQueryParameter("open", "true"); addQueryParameter("limit", "100") })
+
+    suspend fun bundle(id: String): BundleDetail = send("GET", "/v1/bundles/${seg(id)}")
+
+    suspend fun correctBundle(id: String, body: FieldsPatch) = sendUnit("PATCH", "/v1/bundles/${seg(id)}/fields", body(body))
+
+    /** Makes the form a worker's record, or adds it to the record that [said] names. */
+    suspend fun bundleRecord(id: String, said: FormRecordBody = FormRecordBody()): FormRecord = send("POST", "/v1/bundles/${seg(id)}/record", body(said))
 
     suspend fun sync(since: String?, limit: Int = 200): SyncPage = send("GET", url("/v1/sync") {
         since?.let { addQueryParameter("since", it) }
@@ -289,12 +349,16 @@ class BocwApi(
             addQueryParameter("offset", offset.toString())
         })
 
-    /** One worker by the exact phone or card number, in the tech's own region. The server logs the look. */
-    suspend fun findRecords(phone: String? = null, registrationNo: String? = null): RecordPage = send("GET", url("/v1/records") {
+    /** One worker by the exact phone number, card number or name, in the tech's own region. The server logs the look. */
+    suspend fun findRecords(phone: String? = null, registrationNo: String? = null, name: String? = null): RecordPage = send("GET", url("/v1/records") {
         phone?.let { addQueryParameter("phone", it) }
+        name?.let { addQueryParameter("name", it) }
         registrationNo?.let { addQueryParameter("registration_no", it) }
         addQueryParameter("limit", "10")
     })
+
+    /** Forms that are filled in and that nobody has sent to the board yet, renewals too: a list to work on. */
+    suspend fun formsToSend(): RecordPage = send("GET", url("/v1/records") { addQueryParameter("card_status", "filled"); addQueryParameter("limit", "100") })
 
     suspend fun workerRecord(id: String): WorkerRecord = send("GET", "/v1/workers/${seg(id)}/record")
 
@@ -324,16 +388,6 @@ class BocwApi(
 
     suspend fun endEmulation(sessionId: String) =
         sendUnit("POST", "/v1/admin/emulation/${seg(sessionId)}/end", body(JsonObject(emptyMap())))
-
-    suspend fun adminCreateWorker(fields: WorkerFields): WorkerWriteResponse {
-        require(fields.reason != null && fields.regionId != null) { "reason and region_id are required" }
-        return send("POST", "/v1/admin/workers", body(fields))
-    }
-
-    suspend fun adminOverrideWorker(id: String, version: Int, fields: WorkerFields): WorkerWriteResponse {
-        require(fields.reason != null) { "reason is required" }
-        return send("PATCH", "/v1/admin/workers/${seg(id)}", body(fields.copy(version = null)), ifMatch = version)
-    }
 
     suspend fun conflicts(status: String = "open", limit: Int = 50, offset: Int = 0): ConflictPage =
         send("GET", url("/v1/admin/conflicts") {
@@ -367,8 +421,10 @@ class BocwApi(
 
     fun currentSession(): Session? = tokens.current()
 
-    private fun url(path: String, query: HttpUrl.Builder.() -> Unit = {}): HttpUrl =
-        base.newBuilder().addEncodedPathSegments(path.trimStart('/')).apply(query).build()
+    private fun url(path: String, query: HttpUrl.Builder.() -> Unit = {}): HttpUrl {
+        require('?' !in path) { "a question belongs in query: as part of the path it is sent as %3F and nothing is found" }
+        return base.newBuilder().addEncodedPathSegments(path.trimStart('/')).apply(query).build()
+    }
 
     private fun seg(s: String): String {
         require(s.isNotEmpty() && s.all { it.isLetterOrDigit() || it == '-' || it == '_' }) { "invalid path segment" }
@@ -419,7 +475,7 @@ class BocwApi(
 
     /**
      * GET with the local copy: sends `If-None-Match` when a cached ETag exists, keeps the last good body, and on a
-     * network failure returns the cached value marked [Fetched.Source.OFFLINE_CACHE] (rethrows if nothing is cached).
+     * network failure, or while the server restarts, returns the cached value marked [Fetched.Source.OFFLINE_CACHE] (rethrows if nothing is cached).
      */
     private suspend fun <T> cachedGet(key: String, path: String, serializer: KSerializer<T>): Fetched<T> =
         cachedGet(key, url(path), serializer)
@@ -449,7 +505,10 @@ class BocwApi(
                     etags.put(cacheKey, EtagCache.Entry(r.header("ETag"), text, now))
                     Fetched(value, Fetched.Source.NETWORK, now)
                 }
-                else -> throw toApiException(r)
+                else -> toApiException(r).let { e ->
+                    if (!e.isServerTrouble || cached == null) throw e
+                    Fetched(ApiJson.decodeFromString(serializer, cached.body), Fetched.Source.OFFLINE_CACHE, cached.storedAtMs)
+                }
             }
         }
     }

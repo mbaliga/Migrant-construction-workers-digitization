@@ -132,7 +132,7 @@ class GraphOntologyTest : AnalyticsTestBase() {
 
         val preds = owner.queryForList("SELECT predicate FROM graph.edge WHERE src = ?", String::class.java, w.id).toSet()
         assertTrue(preds.containsAll(listOf(ns + "inRegion", ns + "hasDependant", ns + "hasNominee", ns + "hasEnrollment", ns + "gaveConsent", ns + "eligibleFor")), preds.toString())
-        assertEquals(7, owner.queryForObject("SELECT count(*) FROM graph.edge WHERE src = ? AND predicate = ?", Int::class.java, w.id, ns + "eligibleFor"))
+        assertEquals(11, owner.queryForObject("SELECT count(*) FROM graph.edge WHERE src = ? AND predicate = ?", Int::class.java, w.id, ns + "eligibleFor"))
         // the nominee is the spouse dependant
         assertEquals(1, owner.queryForObject("SELECT count(*) FROM graph.edge WHERE worker_id = ? AND predicate = ?", Int::class.java, w.id, ns + "nomineeIsDependant"))
 
@@ -146,7 +146,7 @@ class GraphOntologyTest : AnalyticsTestBase() {
         assertEquals(0, count("district_coordinator", listOf(newRegion())))
         assertEquals(0, count("worker", emptyList(), w.id))
         assertEquals(0, withRls("worker", emptyList(), w.id) { c -> c.createStatement().use { s -> s.executeQuery("SELECT count(*) FROM graph.node").use { rs -> rs.next(); rs.getInt(1) } } })
-        assertEquals(7, withRls("district_coordinator", listOf(UUID.randomUUID())) { c -> c.createStatement().use { s -> s.executeQuery("SELECT count(*) FROM graph.node WHERE kind = 'scheme'").use { rs -> rs.next(); rs.getInt(1) } } })
+        assertEquals(11, withRls("district_coordinator", listOf(UUID.randomUUID())) { c -> c.createStatement().use { s -> s.executeQuery("SELECT count(*) FROM graph.node WHERE kind = 'scheme'").use { rs -> rs.next(); rs.getInt(1) } } })
 
         // a later change flows through change_log: a soft-deleted dependant leaves the graph
         val dep = owner.queryForObject("SELECT id FROM dependant WHERE worker_id = ? AND relation = 'daughter'", UUID::class.java, w.id)!!
@@ -285,9 +285,9 @@ class GraphOntologyTest : AnalyticsTestBase() {
         val w = enrolled()
         val before = auditCountFor("worker.scheme.explanation", w.id)
         val b = get("/v1/workers/${w.id}/schemes/EDU_SCHOLARSHIP/explanation", w.tech.token).expect(200).body()
-        assertEquals("not_eligible", b["state"].asText()); assertEquals("no_dependant", b["reason_code"].asText())
+        assertEquals("not_eligible", b["state"].asText()); assertEquals("details_missing", b["reason_code"].asText())
         val subject = b["steps"].first { it["step"].asText() == "subject" }
-        assertEquals(ns + "Dependant", subject["concept_iri"].asText()); assertEquals("not_met", subject["value_class"].asText())
+        assertEquals(ns + "Dependant", subject["concept_iri"].asText()); assertEquals("unknown", subject["value_class"].asText())
         assertEquals(before + 1, auditCountFor("worker.scheme.explanation", w.id))
         get("/v1/workers/${w.id}/schemes/EDU_SCHOLARSHIP/explanation", adminToken(Role.DISTRICT_COORDINATOR, newRegion())).expect(404)
         get("/v1/workers/${w.id}/schemes/EDU_SCHOLARSHIP/explanation", adminToken(Role.DISTRICT_COORDINATOR, w.region)).expect(200)

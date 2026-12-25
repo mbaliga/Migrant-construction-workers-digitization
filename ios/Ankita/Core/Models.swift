@@ -14,6 +14,8 @@ struct AuthTokens: Codable {
     var refreshToken: String?
     var expiresIn: Int?
     var role: String
+    /// Whose sign-in this is.
+    var subject: String?
 }
 
 struct Me: Codable {
@@ -29,6 +31,7 @@ struct SchemeChip: Codable, Identifiable, Hashable {
     var amountIsPlaceholder: Bool?
     var needsVerification: Bool?
     var stateChip: String
+    var state: String?
     var unlocksOn: String?
     var reason: String?
     var reasonCode: String?
@@ -108,6 +111,8 @@ struct Dependant: Codable, Identifiable, Hashable {
     var relation: String
     var ageAtCapture: Int?
     var isStudent: Bool?
+    /// Today's age, from the day they were written down.
+    var age: Int?
 }
 
 struct Enrollment: Codable, Identifiable, Hashable {
@@ -166,6 +171,8 @@ struct Claim: Codable, Identifiable, Hashable {
     var filedOn: String?
     var status: String
     var boardRefNo: String?
+    /// What the board wrote, when it said no.
+    var statusReason: String?
 }
 
 struct ClaimPage: Codable { var items: [Claim] }

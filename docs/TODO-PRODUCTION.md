@@ -60,7 +60,7 @@
 - [ ] Tokens are bearer tokens in headers: define app-side storage (Android Keystore-wrapped), and consider DPoP/device-signature binding of the refresh token for field techs
 - [ ] `MockOtpSender` keeps the last 1000 messages (including OTPs) in memory; it refuses to start under profile `prod`, make sure deployments set that profile
 - [ ] fieldops: Play Integrity / key attestation of the device key and server-side mock-location detection are not implemented; `mock_location` is client-reported only (spoofable by a rooted device)
-- [ ] fieldops: no cell/Wi-Fi location cross-check; geofence polygons need real surveyed site data and a site admin API (sites are only seeded in tests)
+- [ ] fieldops: no cell/Wi-Fi location cross-check; geofence polygons need real surveyed site data. The office writes sites down by name (`/v1/sites`); without an outline the phone's place is stored and not compared
 - [ ] fieldops: selfie hash from the architecture check-in event is not part of the signed payload yet
 - [ ] fieldops: nonce/`shift_event` rows grow forever (one per event): add partitioning or retention; consider an ops alert when a tech has a flagged event ratio above a threshold
 - [ ] fieldops: no admin workflow to review/clear flags or to force-close a shift left open (e.g. phone lost mid-shift); thresholds (5 min, 120 km/h, 100 m buffer) are constants in `ShiftRules`, make them configurable per deployment
@@ -186,7 +186,7 @@ Consolidated list of everything that stands between this build and a real deploy
 - [ ] No certificate pinning for `api.ankita.support`; decide after the hosting/CDN choice (pin the intermediate, with a backup pin)
 - [ ] `https://ankita.support/.well-known/assetlinks.json` with the field app's Play app-signing SHA-256, else invite links open the browser instead of the app
 - [ ] OIDC issuer/client id for the field app are build properties with empty defaults; register the client at the NGO IdP and pass `-PoidcIssuer/-PoidcClientId` in the release workflow
-- [ ] Field enrol is a skeleton: the `DocumentCapture` seam has no scanner/OCR yet (fields-only bundles), no voice notes, no upload of files to the returned URLs
+- [ ] Field enrolment is typed: no scanner/OCR yet (fields-only bundles), no voice notes, no upload of files to the returned URLs. A typed form becomes a worker's record on arrival (`FormIntake`)
 - [ ] Apps call proposed endpoints (`/v1/me/profile`, `/v1/me/tech-summary`, `/v1/admin/dashboard/{card}`, `/v1/me/schemes/{code}/listen`, ...) that must be deployed and added to docs/openapi.yaml; until then the apps fall back or show "not available yet"
 - [ ] Signing out in the field app drops queued offline edits that were not yet pushed; warn and offer "sync first" before sign-out
 - [ ] Crash handler is a local stub (last crash kept on the device, nothing sent); choose a privacy-reviewed crash reporter or keep none

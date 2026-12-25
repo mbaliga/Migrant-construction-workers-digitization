@@ -120,6 +120,9 @@ class ConsentService(
                     .addValue("at", java.sql.Timestamp.from(givenAt)).addValue("m", method!!.code).addValue("ev", req.evidenceKey?.trim()?.ifEmpty { null })
                     .addValue("by", if (guardian) "guardian_for_minor" else "self").addValue("d", req.dependantId).addValue("actor", actor.subject),
             )
+            // somebody from the NGO's list has no language yet: the one they said yes in is the one they read, and their SMS come in it
+            if (!guardian) named.update("UPDATE worker SET preferred_language = :l WHERE id = :w AND preferred_language IS NULL", mapOf("l" to language, "w" to workerId))
+            if (purpose == "benefit_tracking") events.eligibilityRecompute(workerId, "consent.given")      // a yes after a stop starts it again
             named.query("$select WHERE id = :id", mapOf("id" to id)) { rs, _ -> view(rs) }.first() to true
         }
         if (result.second) audit.record("consent.given", "consent", id, detail = mapOf("worker_id" to workerId.toString(), "purpose" to purpose!!, "method" to method!!.code, "given_by" to result.first.givenBy))
@@ -127,7 +130,7 @@ class ConsentService(
     }
 
     /**
-     * Withdrawal. `research` has no further effect. `benefit_tracking` withdrawn by the worker's own consent moves an ACTIVE worker back to
+     * Withdrawal. `research` has no further effect: nothing uses it yet, and the figures count everybody without names, as the privacy page says. `benefit_tracking` withdrawn by the worker's own consent moves an ACTIVE worker back to
      * `draft` (no tracking, no eligibility; a new consent re-activates). `enrollment` cannot be withdrawn: it is the legal basis of the record,
      * the worker asks for erasure instead (409 `withdrawal_not_supported`). Idempotent.
      */
@@ -145,16 +148,17 @@ class ConsentService(
             )
             var newStatus = status
             if (c.purpose == "benefit_tracking" && c.givenBy == "self") {
-                val others = named.queryForObject(
-                    "SELECT count(*) FROM consent WHERE worker_id = :w AND purpose = 'benefit_tracking' AND given_by = 'self' AND withdrawn_at IS NULL AND deleted_at IS NULL AND id <> :id",
-                    mapOf("w" to workerId, "id" to consentId), Int::class.java,
-                )!!
-                if (others == 0 && status == "active") {
+                if (status == "active") {
                     named.update("UPDATE worker SET status = 'draft', version = version + 1 WHERE id = :w", mapOf("w" to workerId))
                     newStatus = "draft"
                 }
             }
-            named.update("UPDATE consent SET withdrawn_at = now(), version = version + 1 WHERE id = :id", mapOf("id" to consentId))
+            // a no is a no to the purpose: a second yes, given to another version of the notice, ends with it
+            named.update(
+                """UPDATE consent SET withdrawn_at = now(), version = version + 1 WHERE worker_id = :w AND purpose = :p AND given_by = :by AND dependant_id IS NOT DISTINCT FROM :d
+                      AND withdrawn_at IS NULL AND deleted_at IS NULL""",
+                MapSqlParameterSource().addValue("w", workerId).addValue("p", c.purpose).addValue("by", c.givenBy).addValue("d", c.dependantId),
+            )
             // the last active consent for a purpose is gone: modules holding data under that purpose delete it in this transaction, and
             // their stored objects are queued for deletion (retried) with it
             val stillActive = named.queryForObject(

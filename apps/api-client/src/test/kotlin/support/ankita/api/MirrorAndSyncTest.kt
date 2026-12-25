@@ -55,6 +55,24 @@ class MirrorAndSyncTest {
         // A restart mid-snapshot starts the snapshot again from the last complete cursor.
         val m2 = LocalMirror(store)
         assertEquals("c3", m2.cursor)
+
+        // No signal after a change: the list stays in sight, and the next sync fetches everything again.
+        m2.fetchAgain()
+        assertNull(m2.cursor); assertEquals(2, m2.rows("worker").size)
+        m2.apply(page(listOf(worker("w3", "Ravi Teja", "9012", version = 5)), "c4", more = false, initial = true))
+        assertEquals(listOf("w3"), m2.rows("worker").map { it.id })
+    }
+
+    @Test
+    fun `another tech, or the same one in another district, starts with an empty copy`() {
+        val store = InMemoryMirrorStore(); val m = LocalMirror(store)
+        fun fill() = m.apply(page(listOf(worker("w1", "Ravi Kumar", "1234")), "c1", more = false, initial = true))
+        m.keepFor("t1", listOf("r2", "r1")); fill()
+        LocalMirror(store).let { it.keepFor("t1", listOf("r1", "r2")); assertEquals("c1", it.cursor, "the same tech goes on where they were"); assertEquals(1, it.rows("worker").size) }
+        m.keepFor("t2", listOf("r1", "r2")); assertEquals(0, m.rows("worker").size); assertNull(m.cursor); assertNull(store.load().cursor)
+        fill(); m.keepFor("t2", listOf("r3")); assertEquals(0, m.rows("worker").size, "moved to another district"); assertNull(m.cursor)
+        // half a first copy belongs to the one before as well
+        m.apply(page(listOf(worker("w1", "Ravi Kumar", "1234")), "c1", more = true, initial = true)); m.keepFor("t1", listOf("r1")); assertNull(m.cursor)
     }
 
     @Test

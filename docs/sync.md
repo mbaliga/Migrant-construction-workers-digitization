@@ -30,6 +30,8 @@ The design that avoids it:
    handed out. **No row can appear behind a cursor a client holds.**
 4. Compaction: a log row is skipped when a later *visible* row exists for the same entity. Payloads are built from the current row anyway,
    so each entity is sent once at its latest state per sync; soft deletes become tombstones (`op: delete`).
+   A record that has moved to another district (`PUT /v1/workers/{id}/case/district`, or a form from there) is a tombstone in the one before, and arrives
+   whole in the new one.
 
 Tests (`SyncPullTest`): a lower-cursor transaction that commits last, an older-txid transaction that writes its row last (the case a
 cursor-only design loses), concurrent writers while a client pages, one row per page.
@@ -70,17 +72,18 @@ gets `409 application/problem+json`:
 
 The row holds entity, entity_id, region, `base_version` (what the client edited), `server_version`, `tech_id`/`device_id`/`submitted_by`,
 the proposed patch **encrypted under the worker's data key** (so erasing the worker shreds it) and the patch's field names. Nothing is ever
-silently overwritten. The nominee replace-all (`PUT /v1/workers/{id}/nominees`) is versioned by the *nominee-set version* (`version` from
+silently overwritten. A **worker** who changes their own record over REST gets the 409 without a review row (no `conflict_id`): they are on the screen,
+look again and save again. When a save works, open items of the same person for the same fields are closed as `superseded`. The nominee replace-all (`PUT /v1/workers/{id}/nominees`) is versioned by the *nominee-set version* (`version` from
 `GET /v1/workers/{id}/nominees`, the sum of the versions of all the worker's nominee rows, which only grows).
 
 `POST /v1/admin/conflicts/{id}/resolve {"resolution": "keep_server" | "apply_client" | "merge", "merged_patch"?}`:
 
 * `keep_server`: nothing changes, the item is closed.
-* `apply_client`: the original patch is applied on top of the **current** version through the normal write path (so validation, RLS, audit
+* `apply_client`: refused with 409 `changed_since` when the record was changed again after the item was made; otherwise the original patch is applied through the normal write path (so validation, RLS, audit
   and recompute events apply). A 422/409 leaves the item open.
 * `merge`: `merged_patch` is applied instead.
 
-Resolving is atomic with the apply, audited (`conflict.resolve`), and region scoped by RLS. Reading the proposed patch needs `reason` and `view_pii`.
+The detail holds `current_values` next to `proposed_patch`, and `changed_since`; bank accounts show their last digits only. Resolving is atomic with the apply, audited (`conflict.resolve`), and region scoped by RLS. Reading the proposed patch needs `reason` and `view_pii`.
 
 ## 4. Batch push
 

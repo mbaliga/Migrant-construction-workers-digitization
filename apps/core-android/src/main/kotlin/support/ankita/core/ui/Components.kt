@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -41,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -50,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import support.ankita.core.R
@@ -94,16 +97,25 @@ fun QuietButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
 @Composable
 fun ListenButton(onListen: () -> Unit, speaking: Boolean, modifier: Modifier = Modifier) {
     val label = stringResource(if (speaking) R.string.core_stop else R.string.core_listen)
-    Button(
-        onClick = onListen,
-        modifier = modifier.heightIn(min = 48.dp).semantics { contentDescription = label },
-        shape = Tokens.Corner,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Tokens.Brick, contentColor = Color.White),
-    ) {
-        Icon(painterResource(if (speaking) R.drawable.ic_stop else R.drawable.ic_listen), contentDescription = null, modifier = Modifier.size(28.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge)
+    val words = MaterialTheme.typography.labelLarge
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        // with large text and a long word there is no room beside the name: the loudspeaker alone, which is better than a word over seven lines
+        val room = with(LocalDensity.current) { (maxWidth - 28.dp - 8.dp - 28.dp).toPx() }
+        val fits = measurer.measure(label, words, softWrap = false).size.width <= room
+        Button(
+            onClick = onListen,
+            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = label },
+            shape = Tokens.Corner,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Tokens.Brick, contentColor = Color.White),
+        ) {
+            Icon(painterResource(if (speaking) R.drawable.ic_stop else R.drawable.ic_listen), contentDescription = null, modifier = Modifier.size(28.dp))
+            if (fits) {
+                Spacer(Modifier.width(8.dp))
+                Text(label, style = words)
+            }
+        }
     }
 }
 
@@ -201,33 +213,35 @@ fun EmulationBanner(techDisplay: String, countdown: String, onEnd: () -> Unit) {
     }
 }
 
-/** The top of every screen: the deep strip with the way back (or Ankita's mark and name) and the actions, then the title on white. */
+/**
+ * The strip that stays at the top: the way back (or Ankita's mark and name) and the actions. The title is not in it, because in large text and a
+ * long language it would take the room that the keyboard leaves, and the button could not be reached: see [ScreenTitle].
+ */
 @Composable
-fun ScreenScaffoldTop(title: String, onBack: (() -> Unit)?, actions: @Composable () -> Unit = {}) {
-    Column {
-        Surface(color = Tokens.Deep, contentColor = Color.White) {
-            Row(
-                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).heightIn(min = 64.dp).padding(start = if (onBack != null) 4.dp else 20.dp, end = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (onBack != null) {
-                    IconButton(onClick = onBack, modifier = Modifier.size(Tokens.Touch)) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.core_back))
-                    }
-                } else {
-                    Image(painterResource(R.drawable.ankita_mark), contentDescription = null, modifier = Modifier.size(32.dp))
-                    Text(stringResource(R.string.core_name), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 12.dp))
+fun ScreenScaffoldTop(onBack: (() -> Unit)?, actions: @Composable () -> Unit = {}) {
+    Surface(color = Tokens.Deep, contentColor = Color.White) {
+        Row(
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).heightIn(min = 64.dp).padding(start = if (onBack != null) 4.dp else 20.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onBack != null) {
+                IconButton(onClick = onBack, modifier = Modifier.size(Tokens.Touch)) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.core_back))
                 }
-                Spacer(Modifier.weight(1f))
-                actions()
+            } else {
+                Image(painterResource(R.drawable.ankita_mark), contentDescription = null, modifier = Modifier.size(32.dp))
+                Text(stringResource(R.string.core_name), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 12.dp))
             }
+            Spacer(Modifier.weight(1f))
+            actions()
         }
-        Text(
-            title,
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 4.dp).semantics { heading() },
-        )
     }
+}
+
+/** The first thing on the page. It moves away with the page. */
+@Composable
+fun ScreenTitle(title: String) {
+    Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.fillMaxWidth().padding(top = 6.dp).semantics { heading() })
 }
 
 /** One of Ankita's drawings (site/tools/android_pictures.py). The words beside it always say the same, so it has no spoken text. */

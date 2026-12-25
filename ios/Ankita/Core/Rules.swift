@@ -42,9 +42,15 @@ enum Rules {
         }.prefix(max))
     }
 
-    /// Four digits, not all the same and not a simple run.
+    /// What people choose most. The same list as on the server and in the Android app (docs/contracts/app/weak_pins.json).
+    static let weakPins: Set<String> = [
+        "0000", "1111", "2222", "3333", "4444", "5555", "6666", "7777", "8888", "9999", "1234", "4321", "0123", "3210",
+        "1212", "1122", "1313", "2000", "2580", "0852", "6969", "1010", "2345", "5678", "6789", "9876", "1004", "1947",
+    ]
+
+    /// Four digits, and not one that is easy to guess.
     static func pinIsGood(_ pin: String) -> Bool {
-        pin.count == 4 && pin.allSatisfy { ("0"..."9").contains($0) } && Set(pin).count > 1 && !["1234", "4321", "0123", "9876"].contains(pin)
+        pin.count == 4 && pin.allSatisfy { ("0"..."9").contains($0) } && !weakPins.contains(pin)
     }
 
     static func ifsc(_ raw: String) -> String? {
@@ -53,6 +59,16 @@ enum Rules {
     }
 
     /// `33.33` -> 3333 hundredths, so shares add up exactly. More than two decimals, or anything else, is nil.
+    /// A new account number, typed twice, or nothing at all. The server shows only the last digits of the old one, so nobody types into it.
+    static func isAccountTyped(_ number: String, again: String) -> Bool {
+        number.isEmpty || (number == again && (6...20).contains(number.count) && number.allSatisfy(\.isNumber))
+    }
+
+    static func lastDigits(_ shortened: String?) -> String? {
+        let end = String((shortened ?? "").reversed().prefix { $0.isNumber }.prefix(4).reversed())
+        return end.isEmpty ? nil : end
+    }
+
     static func hundredths(_ text: String) -> Int? {
         var t = text.trimmingCharacters(in: .whitespaces)
         if t.hasSuffix("%") { t = String(t.dropLast()).trimmingCharacters(in: .whitespaces) }
@@ -127,13 +143,38 @@ enum CardState {
         case "approved":
             let got = ["yes": "got_yes", "no": "got_no"][record.cardReceived] // "unknown" is not a no
             return (hasDate ? [] : ["given"]) + (got.map { [$0] } ?? [])
+        case "filled": return ["filled"]
         case "waiting": return ["checked"]
         case "renewal": return ["renewing"]
+        case "lapsed": return ["renew_over"]
         case "not_approved", "rejected": return ["refused"]
         case "not_applied": return ["card_none"]
         default: return []
         }
     }
+}
+
+/// What the renewal page says. It never says that there is no need to renew when nobody wrote down when the card ends.
+enum Renewal {
+    struct Papers {
+        var card: Enrollment?
+        /// The state of a new form that is with us ("captured") or with the board ("submitted"): nobody is told to renew a second time. The Android app has the same rule (CardDates).
+        var waiting: String?
+    }
+
+    static func line(card: Enrollment?, waiting: String? = nil, record: WorkerRecord?, today: String) -> (line: String, day: String?) {
+        if let card, let until = card.validUntil {
+            let isOver = until < today || card.status == "lapsed"
+            if !isOver, (card.renewalDueOn ?? until) > today { return ("renew_none", nil) }
+            if let waiting { return (form(waiting), nil) }
+            return isOver ? ("renew_over", nil) : ("renew_by", until)
+        }
+        if let waiting { return (form(waiting), nil) }
+        guard let record, record.cardStatus != "approved" else { return ("renew_unknown", nil) }
+        return (CardState.lines(record, hasDate: false).first ?? "renew_unknown", nil)
+    }
+
+    private static func form(_ status: String) -> String { status == "submitted" ? "checked" : "filled" }
 }
 
 extension Camp {
@@ -143,18 +184,26 @@ extension Camp {
 
 /// What a scheme's state means for the worker, in the order the first screen shows them.
 enum SchemeState: Int, CaseIterable {
-    case renewalDue, claimInProgress, active, unlocksOn, claimed, notEligible, unknown
+    case renewalDue, claimInProgress, active, family, unlocksOn, claimed, notEligible, unknown
 
     init(_ chip: SchemeChip) {
         switch chip.stateChip {
         case "renewal_due": self = .renewalDue
         case "claim_in_progress": self = .claimInProgress
-        case "active": self = .active
+        // not a no: something is not written down, or the worker has stopped it. The website and the Android app sort by the same codes.
+        case "not_eligible" where ["details_missing", "age_unknown", "card_date_missing", "paused"].contains(chip.reasonCode ?? ""): self = .unknown
+        // the worker is covered, but it is not theirs to ask for: the server takes this claim only from the nominee of a worker who has died
+        case "active": self = SchemeLook.isForFamily(chip.schemeCode) ? .family : .active
         case "unlocks_on": self = .unlocksOn
         case "claimed": self = .claimed
         case "not_eligible": self = .notEligible
         default: self = .unknown
         }
+    }
+
+    /// The worker can ask for it right now. A card that must be renewed soon is still a good card, so nobody waits with a claim until it is renewed.
+    static func canAsk(_ chip: SchemeChip) -> Bool {
+        chip.state == "active" && ["active", "renewal_due"].contains(chip.stateChip) && !SchemeLook.isForFamily(chip.schemeCode)
     }
 
     /// Things that need the worker first, then what can be asked for, then what opens next, then the rest. The server's order breaks ties.
@@ -180,6 +229,7 @@ enum SchemeState: Int, CaseIterable {
         case .renewalDue: words("st_renewal")
         case .claimInProgress: words("st_claim")
         case .active: words("st_active")
+        case .family: words("st_family")
         case .unlocksOn: chip.unlocksOn.map { words("st_unlocks", words.day($0)) } ?? words("st_no")
         case .claimed: words("st_claimed")
         case .notEligible: words("st_no")
@@ -190,6 +240,9 @@ enum SchemeState: Int, CaseIterable {
 
 /// One picture and one short name for each scheme the server knows, in every language. The server has names in three languages only.
 enum SchemeLook {
+    /// Money after the worker's death. The website and the Android app sort by the same codes.
+    static func isForFamily(_ code: String) -> Bool { code.hasPrefix("DEATH_") || code.hasPrefix("FUNERAL_") }
+
     static func picture(_ code: String) -> String {
         switch code {
         case "DEATH_NATURAL": "death"
@@ -199,6 +252,10 @@ enum SchemeLook {
         case "MATERNITY": "birth"
         case "MARRIAGE_ASSISTANCE": "marriage"
         case "PENSION": "pension"
+        case "HOSPITAL": "hospital"
+        case "DISABILITY": "disability"
+        case "DISABILITY_AIDS": "aids"
+        case "SKILL_TRAINING": "training"
         default: "benefits"
         }
     }
@@ -206,14 +263,21 @@ enum SchemeLook {
     private static let names = [
         "DEATH_NATURAL": "b_death_nat", "DEATH_ACCIDENTAL": "b_death_acc", "FUNERAL_EXPENSES": "b_funeral", "EDU_SCHOLARSHIP": "b_school",
         "MATERNITY": "b_birth", "MARRIAGE_ASSISTANCE": "b_marriage", "PENSION": "b_pension",
+        "HOSPITAL": "b_hospital", "DISABILITY": "b_disability", "DISABILITY_AIDS": "b_aids", "SKILL_TRAINING": "b_training",
     ]
 
     static func name(_ code: String, _ words: Words, server: String? = nil) -> String {
         names[code].map { words($0) } ?? server ?? words("m_benefits")
     }
 
+    /// Who it is for or when, in the website's words: "you can ask" is only half of it for money that comes after an accident.
+    static func condition(_ code: String, _ words: Words) -> String? {
+        names[code].map { $0 + "_p" }.flatMap { words.has($0) ? words($0) : nil }
+    }
+
     /// The reason in the worker's language when the server's code is known, otherwise the server's own sentence.
     static func reason(_ chip: SchemeChip, _ words: Words) -> String? {
+        if isForFamily(chip.schemeCode), SchemeState(chip) == .family || chip.stateChip == "renewal_due" { return nil } // "you can ask for this" is not true of the family's money
         if let code = chip.reasonCode, words.has("r_" + code) { return words("r_" + code) }
         return chip.reason
     }

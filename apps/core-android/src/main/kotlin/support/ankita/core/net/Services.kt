@@ -30,11 +30,11 @@ class CoreServices(context: Context, baseUrl: String, appName: String, versionNa
         onSessionExpired = { sessionExpiredListener?.invoke() },
     )
 
-    /** Logout or "wrong person on this phone": drop tokens, caches and queued edits. */
-    fun wipeLocalData() {
+    /** Logout or "wrong person on this phone": drop tokens and caches. Work that was not sent yet stays, encrypted, and so does what [keep] names. */
+    fun wipeLocalData(keep: Set<String> = emptySet()) {
         tokens.save(null)
         etags.clear()
-        files.wipe()
+        files.wipe(keep)
     }
 
     fun requireSignedIn() {

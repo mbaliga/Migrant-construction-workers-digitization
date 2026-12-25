@@ -17,6 +17,7 @@ data class IntBounds(val min: Int?, val max: Int?) {
  * | `school_class`           | `{"min": n, "max": n}`        | numeric school class of the dependant within the range (inclusive)           |
  * | `disability`             | boolean                       | dependant disability flag must equal this                                    |
  * | `max_claims_per_worker`  | int 1..100                    | once this many claims are `paid` for the scheme the state becomes `claimed`   |
+ * | `unmarried`              | boolean `true`                | worker rules: nobody is written down as their husband or wife                  |
  * | `min_membership_years`   | int 1..60                     | whole years of continuous membership needed (counted from the first enrolment) |
  */
 data class RuleConditions(
@@ -28,12 +29,13 @@ data class RuleConditions(
     val disability: Boolean? = null,
     val maxClaimsPerWorker: Int? = null,
     val minMembershipYears: Int? = null,
+    val unmarried: Boolean? = null,
 ) {
     companion object {
         const val APPROVED = "approved"
         const val NOT_LAPSED = "not_lapsed"
         val DEFAULT_REQUIRES = setOf(APPROVED, NOT_LAPSED)
-        val KEYS = setOf("requires", "gender", "relation", "is_student", "school_class", "disability", "max_claims_per_worker", "min_membership_years")
+        val KEYS = setOf("requires", "gender", "relation", "is_student", "school_class", "disability", "max_claims_per_worker", "min_membership_years", "unmarried")
         private val GENDERS = setOf("male", "female", "other")
     }
 }
@@ -74,7 +76,9 @@ object RuleConditionsParser {
         }
         val maxClaims = intIn(raw, "max_claims_per_worker", 1..100, errors)
         val minYears = intIn(raw, "min_membership_years", 1..60, errors)
-        return ParsedConditions(RuleConditions(requires, gender, relations, isStudent, schoolClass, disability, maxClaims, minYears), errors)
+        val unmarried = bool(raw, "unmarried", errors)
+        if (unmarried == false) errors += "unmarried.invalid"
+        return ParsedConditions(RuleConditions(requires, gender, relations, isStudent, schoolClass, disability, maxClaims, minYears, unmarried), errors)
     }
 
     private fun bool(raw: Map<String, Any?>, key: String, errors: MutableList<String>): Boolean? {

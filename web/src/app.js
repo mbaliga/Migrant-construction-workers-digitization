@@ -40,7 +40,7 @@
     return (Date.now() > s.until ? renew().then(go) : go()).catch(function (e) { if (e.status === 401 && e.code !== 'ended') return renew().then(go); throw e; });
   }
   var get = function (path) { return api('GET', path); };
-  var trouble = function (e) { return e.status === 0 ? T.e_net : e.status === 429 ? T.e_many : T.e_server; };
+  var trouble = function (e) { return e.status === 0 ? T.e_net : e.code === 'too_many_tries' ? T.e_tries : e.status === 429 ? T.e_many : T.e_server; };
 
   /* ---------- drawing ---------- */
   function show(html, focus) {
@@ -86,13 +86,15 @@
   // A right code on a shared number: the server asks whose record it is, and never says who else uses the number.
   function which(x, after) {
     if (x.code !== 'worker_choice_needed') throw x;
-    show(head('card', 'many_h', say('p', 'many_p', 'lede')) + form('which', field('last', 'name="last" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" class="wide" data-first'), 'enter', link('worker', 'back')));
-    onSubmit('which', function (f) { return call('POST', '/v1/auth/worker/otp/choose', { choice_ticket: x.more.choice_ticket, last_digits: value(f, 'last') }).then(after || enter); },
+    show(head('card', 'many_h', say('p', 'many_p', 'lede')) + form('which', field('last', 'name="last" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" class="wide" data-first') + pinField('pin'), 'enter', link('worker', 'back')));
+    onSubmit('which', function (f) { return call('POST', '/v1/auth/worker/otp/choose', value(f, 'last') ? { choice_ticket: x.more.choice_ticket, last_digits: value(f, 'last') } : { choice_ticket: x.more.choice_ticket, pin: value(f, 'pin') }).then(after || enter); },
       function (e) { return e.code === 'more_digits_needed' ? T.e_whole : e.code === 'invalid_choice_ticket' ? T.e_code : e.code === 'wrong_digits' || e.code === 'validation_failed' ? T.e_last : null; });
   }
+  // The code works once. When the answer gets lost on a weak network, the server takes it again from this page, because the page knows this word.
+  var attempt = Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(16)), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
   function staffCode() {
     show(head('secret', 'staff_h', say('p', 'staff_p', 'lede')) + form('staff', field('code', 'name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" class="wide" data-first'), 'enter', link('worker', 'back')));
-    onSubmit('staff', function (f) { return call('POST', '/v1/auth/worker/code/login', { code: value(f, 'code') }).then(enter); }, function (x) { return x.status === 401 || x.code === 'validation_failed' ? T.e_staff : null; });
+    onSubmit('staff', function (f) { return call('POST', '/v1/auth/worker/code/login', { code: value(f, 'code'), attempt: attempt }).then(enter); }, function (x) { return x.status === 401 || x.code === 'validation_failed' ? T.e_staff : null; });
   }
   var askCode = function (p, purpose) { return call('POST', '/v1/auth/worker/otp/request', { phone: p, purpose: purpose }); };
   function typeCode(purpose) {
@@ -101,7 +103,7 @@
     onSubmit('code', function (f) {
       var code = value(f, 'code');
       if (reset) return call('POST', '/v1/auth/worker/pin/reset', { phone: phone, code: code, new_pin: value(f, 'pin') }).then(function () { return pinLogin(value(f, 'pin')); })
-        .catch(function (x) { var pin = value(f, 'pin'); return which(x, function (t) { return call('POST', '/v1/auth/worker/pin/set', { pin: pin }, t.access_token).then(function () { return enter(t); }); }); });
+        .catch(function (x) { var pin = value(f, 'pin'); return which(x, function (t) { return call('POST', '/v1/auth/worker/pin/set', { pin: pin, refresh_token: t.refresh_token }, t.access_token).then(function () { return enter(t); }); }); });
       return call('POST', '/v1/auth/worker/otp/verify', { phone: phone, code: code }).then(enter, which);
     }, function (x) { return x.code === 'no_worker_record' ? T.e_no_record : x.code === 'weak_pin' ? T.pin_weak : x.code === 'invalid_pin' ? T.pin_new : x.status === 401 || x.status === 422 || x.status === 400 ? T.e_code : null; });
   }
@@ -121,46 +123,51 @@
   }
 
   // Benefits by the server's code: picture, and the name in this language.
-  var SCHEMES = { DEATH_NATURAL: ['death', 'b_death'], DEATH_ACCIDENTAL: ['accident', 's_accident'], FUNERAL_EXPENSES: ['funeral', 'b_funeral'], EDU_SCHOLARSHIP: ['training', 's_scholarship'], MATERNITY: ['birth', 'b_birth'], MARRIAGE_ASSISTANCE: ['marriage', 'b_marriage'], PENSION: ['pension', 'b_pension'] };
+  var SCHEMES = { DEATH_NATURAL: ['death', 'b_death'], DEATH_ACCIDENTAL: ['accident', 's_accident'], FUNERAL_EXPENSES: ['funeral', 'b_funeral'], EDU_SCHOLARSHIP: ['training', 's_scholarship'], MATERNITY: ['birth', 'b_birth'], MARRIAGE_ASSISTANCE: ['marriage', 'b_marriage'], PENSION: ['pension', 'b_pension'],
+    HOSPITAL: ['hospital', 'b_hospital'], DISABILITY: ['disability', 'b_disability'], DISABILITY_AIDS: ['aids', 'b_aids'], SKILL_TRAINING: ['training', 'b_training'] };
   var schemeName = function (code, name) { return SCHEMES[code] ? esc(T[SCHEMES[code][1]]) : esc(name || code); };
   var schemePic = function (code) { return PIC[(SCHEMES[code] || ['benefits'])[0]]; };
 
   function cardState(list) {
     var now = today(), by = function (s) { return list.filter(function (e) { return s.indexOf(e.status) >= 0; }); };
-    var held = by(['approved', 'lapsed']).filter(function (e) { return e.valid_until; }).sort(function (a, b) { return a.valid_until < b.valid_until ? 1 : -1; })[0];
-    if (held && held.status === 'approved' && held.valid_until >= now) return [held.renewal_due_on && held.renewal_due_on <= now ? 'soon' : 'ok', held];
-    if (by(['submitted'])[0]) return ['checked']; if (by(['captured'])[0]) return ['filled'];
+    var held = by(['approved', 'lapsed']).filter(function (e) { return e.valid_until; }).sort(function (a, b) { return (b.status === 'approved') - (a.status === 'approved') || (a.valid_until < b.valid_until ? 1 : -1); })[0];   // a card that holds, before one that is over
+    var sent = by(['submitted'])[0] ? 'checked' : by(['captured'])[0] ? 'filled' : null;
+    if (held && held.status === 'approved' && held.valid_until >= now) return sent || !(held.renewal_due_on && held.renewal_due_on <= now) ? ['ok', held, sent] : ['soon', held];   // nobody is told to renew a second time
+    if (sent) return [sent];
     if (held) return ['over', held]; if (by(['rejected'])[0]) return ['refused'];
     return ['none'];
   }
   // What the NGO's own list says, for a worker the app has no form of. It has no end date, so it never says that a card is good.
   function listState(rec) {
-    var k = { approved: 'given', waiting: 'checked', renewal: 'renewing', not_approved: 'refused', rejected: 'refused' }[rec.card_status];
+    var k = { approved: 'given', filled: 'filled', waiting: 'checked', renewal: 'renewing', not_approved: 'refused', rejected: 'refused', lapsed: 'over' }[rec.card_status];
     return k ? [k, { registration_no: rec.registration_no, got: k === 'given' && { yes: 'got_yes', no: 'got_no' }[rec.card_received] }] : ['none'];
   }
   var CARD_PIC = { ok: 'card', soon: 'renew', over: 'late', checked: 'board', filled: 'form', refused: 'complaint', none: 'register', given: 'card', renewing: 'renew' };
+  var ASK_US = ['details_missing', 'age_unknown', 'card_date_missing', 'paused'];   // not a no: something is not written down, or the worker has stopped it. The apps sort by the same codes.
   function workerHome(me) {
     var id = me.subject;
     return Promise.all([get('/v1/workers/' + id), get('/v1/workers/' + id + '/enrollments'), get('/v1/me/schemes'), get('/v1/claims?limit=50'), get('/v1/me/record'), get('/v1/me/erasure')]).then(function (r) {
       var who = r[0], rec = r[4], card = cardState(r[1]); if (card[0] === 'none') card = listState(rec);
-      var k = card[0], e = card[1], until = e && e.valid_until && day(e.valid_until), groups = { now_h: [], with_h: [], family_h: [], later_h: [], got_h: [], not_h: [] };
+      else if (rec.card_status === 'approved' && ['refused', 'filled', 'checked'].indexOf(card[0]) >= 0) { var sent = card[0]; card = listState(rec); if (sent !== 'refused') card[2] = sent; }   // a renewal, on its way or refused, takes away no card that the list still has
+      var k = card[0], e = card[1], until = e && e.valid_until && day(e.valid_until), groups = { now_h: [], with_h: [], family_h: [], later_h: [], open_h: [], got_h: [], not_h: [] };
       r[2].forEach(function (s) {
-        var c = s.state_chip, g = c === 'active' || c === 'renewal_due' ? 'now_h' : c === 'claim_in_progress' ? 'with_h' : c === 'unlocks_on' ? 'later_h' : c === 'claimed' ? 'got_h' : 'not_h';
+        var c = s.state_chip, g = c === 'active' || c === 'renewal_due' ? 'now_h' : c === 'claim_in_progress' ? 'with_h' : c === 'unlocks_on' ? 'later_h' : c === 'claimed' ? 'got_h' : ASK_US.indexOf(s.reason_code) >= 0 ? 'open_h' : 'not_h';
         if (g === 'now_h' && /^(DEATH|FUNERAL)_/.test(s.scheme_code) && who.status !== 'deceased') g = 'family_h';   // the worker is covered, but it is not theirs to ask for
-        var why = c === 'unlocks_on' && s.unlocks_on ? say('p', 'opens', '', day(s.unlocks_on)) : g === 'later_h' || g === 'not_h' ? (T['r_' + s.reason_code] ? say('p', 'r_' + s.reason_code) : '') : '';
+        var why = c === 'unlocks_on' && s.unlocks_on ? say('p', 'opens', '', day(s.unlocks_on)) : g === 'later_h' || g === 'open_h' || g === 'not_h' ? (T['r_' + s.reason_code] ? say('p', 'r_' + s.reason_code) : '') : '';
+        if (g === 'now_h' && SCHEMES[s.scheme_code] && T[SCHEMES[s.scheme_code][1] + '_p']) why = say('p', SCHEMES[s.scheme_code][1] + '_p');   // who it is for or when: "you can ask" is only half of it
         var nominees = (s.nominee_display || []).map(function (n) { return '<li>' + esc(n.name) + ' <bdi>' + esc(n.share_percent) + '%</bdi></li>'; }).join('');
         groups[g].push('<li>' + schemePic(s.scheme_code) + '<div><h3 data-say>' + schemeName(s.scheme_code, s.name) + '</h3>' + why + (nominees ? '<p class="soft">' + esc(T.nom_h) + '</p><ul class="nominees">' + nominees + '</ul>' : '') + '</div></li>');
       });
       var open = r[3].items;
-      show('<section class="card-state ' + k + '"><div class="wrap">' + PIC[CARD_PIC[k]] + '<div><p class="who">' + esc(who.full_name) + '</p>' + say('h1', k) + (T[k + '_p'] ? say('p', k + '_p', 'lede', until) : e && e.got ? say('p', e.got, 'lede') : '') +
+      show('<section class="card-state ' + k + '"><div class="wrap">' + PIC[CARD_PIC[k]] + '<div><p class="who">' + esc(who.full_name) + '</p>' + say('h1', k) + (card[2] ? say('p', card[2], 'strong') : '') + (T[k + '_p'] ? say('p', k + '_p', 'lede', until) : e && e.got ? say('p', e.got, 'lede') : '') +
           (e && e.registration_no ? '<p class="reg">' + esc(T.card_no) + ' <bdi>' + esc(e.registration_no) + '</bdi></p>' : rec.receipt_no ? '<p class="reg">' + esc(T.receipt_no) + ' <bdi>' + esc(rec.receipt_no) + '</bdi></p>' : '') +
           (k === 'soon' || k === 'over' ? '<a class="btn" href="' + CONFIG.site + '/' + LANG + '/renew">' + esc(T.how_renew) + '</a>' : k === 'none' ? '<a class="btn" href="' + CONFIG.site + '/' + LANG + '/register">' + esc(T.reg_h) + '</a>' : '') + '</div></div></section>' +
         (r[5].open ? erasePart(r[5]) : '') +
-        (open.length ? sect(say('h2', 'claims_h') + '<ul class="rows">' + open.map(function (c) { return '<li>' + schemePic(c.scheme_code) + '<div><h3 data-say>' + schemeName(c.scheme_code) + '</h3>' + say('p', 'c_' + c.status, '', c.filed_on ? day(c.filed_on) : '') + '</div></li>'; }).join('') + '</ul>') : '') +
+        (open.length ? sect(say('h2', 'claims_h') + '<ul class="rows">' + open.map(function (c) { return '<li>' + schemePic(c.scheme_code) + '<div><h3 data-say>' + schemeName(c.scheme_code) + '</h3>' + say('p', 'c_' + c.status, '', c.filed_on ? day(c.filed_on) : '') + (c.status === 'rejected' && c.status_reason ? '<p class="soft"><span data-say>' + esc(T.c_why) + '</span> <bdi>' + esc(c.status_reason) + '</bdi></p>' : '') + '</div></li>'; }).join('') + '</ul>') : '') +
         (rec.camps.length ? sect(say('h2', 'camps_h') + '<ul class="due">' + rec.camps.map(function (c) { return '<li><span>' + esc([c.site, c.mandal].filter(Boolean).join(', ') || c.district) + ' <small>' + esc(c.district) + '</small></span>' + (c.date ? '<bdi>' + day(c.date) + '</bdi>' : '<small data-say>' + esc(T.camp_date_no) + '</small>') + '</li>'; }).join('') + '</ul>') : '') +
-        '<section class="mist"><div class="wrap">' + say('h2', 'ben_h') + Object.keys(groups).filter(function (g) { return groups[g].length; }).map(function (g) { return '<div class="group ' + g + '">' + say('h3', g, 'group-h') + '<ul class="rows pair">' + groups[g].join('') + '</ul></div>'; }).join('') + say('p', 'amount', 'strong') + '</div></section>' +
+        '<section class="mist"><div class="wrap">' + say('h2', 'ben_h') + Object.keys(groups).filter(function (g) { return groups[g].length; }).map(function (g) { return '<div class="group ' + g + '">' + say('h3', g, 'group-h') + (g === 'now_h' ? say('p', 'now_how') : '') + '<ul class="rows pair">' + groups[g].join('') + '</ul></div>'; }).join('') + say('p', 'amount', 'strong') + '</div></section>' +
         '<section><div class="wrap two even"><form id="newpin" class="signin" novalidate>' + say('h2', 'pin_new_h') + say('p', 'pin_new_p') + pinField('pin_new') + '<p class="wrong" role="alert"></p><button class="btn" type="submit">' + esc(T.pin_save) + '</button></form>' + leave() + '</div></section>' + (r[5].open ? '' : erasePart(r[5])));
-      onSubmit('newpin', function (f) { return api('POST', '/v1/auth/worker/pin/set', { pin: value(f, 'pin') }).then(function () { f.outerHTML = '<div class="signin done">' + PIC.secretclear + say('h2', 'pin_done') + '</div>'; }); }, function (x) { return x.code === 'weak_pin' ? T.pin_weak : x.status === 400 || x.status === 422 ? T.pin_new : null; });
+      onSubmit('newpin', function (f) { return api('POST', '/v1/auth/worker/pin/set', { pin: value(f, 'pin'), refresh_token: session().r }).then(function () { f.outerHTML = '<div class="signin done">' + PIC.secretclear + say('h2', 'pin_done') + '</div>'; }); }, function (x) { return x.code === 'weak_pin' ? T.pin_weak : x.status === 400 || x.status === 422 ? T.pin_new : null; });
     });
   }
   // Deleting everything for good: the worker's own yes, asked twice, and theirs to take back until staff have finished it.
@@ -200,20 +207,14 @@
       if (makes && pin !== value(f, 'twice')) throw new Problem(400, 'pins_differ');
       if (!t.needs_key) return call('POST', '/v1/auth/staff/login', { ticket: t.ticket, pin: pin }).then(enter);
       return newKey().then(function (k) {
-        return call('POST', '/v1/auth/staff/login', { ticket: t.ticket, pin: pin, public_key: k.pub, model: browserName() }).then(function (s) { return keepDevice({ code: s.employee_code, id: s.device_id, key: k.key }).then(function () { return enter(s); }); });
+        return call('POST', '/v1/auth/staff/login', { ticket: t.ticket, pin: pin, public_key: k.pub, model: browserName() }).then(enter);
       });
     }, staffSays);
   }
 
-  /* ---------- field techs: this browser holds a key that cannot be copied out of it ---------- */
+  /* ---------- field techs: this page makes a key for one sign-in and never stores it, because computers are shared. Signing out ends it on the server. ---------- */
+  if (window.indexedDB) try { indexedDB.deleteDatabase('ankita'); } catch (e) { /* earlier versions kept the key there */ }
   var b64 = function (buf) { return btoa(String.fromCharCode.apply(null, new Uint8Array(buf))); };
-  function store(mode, work) {
-    return new Promise(function (ok, no) {
-      var open = indexedDB.open('ankita', 1); open.onupgradeneeded = function () { open.result.createObjectStore('device'); }; open.onerror = no;
-      open.onsuccess = function () { var tx = open.result.transaction('device', mode), q = work(tx.objectStore('device')); tx.oncomplete = function () { open.result.close(); ok(q && q.result); }; tx.onerror = tx.onabort = no; };
-    });
-  }
-  var device = function () { return store('readonly', function (s) { return s.get('this'); }); };
   // WebCrypto signs as r and s side by side; the server wants the ASN.1 form that phones produce.
   function der(raw) {
     var n = function (b) { b = [].slice.call(b); while (b.length > 1 && b[0] === 0) b.shift(); if (b[0] & 128) b.unshift(0); return [2, b.length].concat(b); };
@@ -236,28 +237,16 @@
       return crypto.subtle.exportKey('spki', pair.publicKey).then(function (pub) { return { key: pair.privateKey, pub: b64(pub) }; });
     });
   };
-  var keepDevice = function (d) { return store('readwrite', function (s) { return s.put(d, 'this'); }).then(function () { return d; }); };
   function join(code, once) {
     return newKey().then(function (k) {
-      return call('POST', '/v1/devices/enroll', { employee_code: code, enrollment_code: once, public_key: k.pub, model: browserName() }).then(function (r) { return keepDevice({ code: code, id: r.device_id, key: k.key }); });
+      return call('POST', '/v1/devices/enroll', { employee_code: code, enrollment_code: once, public_key: k.pub, model: browserName() }).then(function (r) { return { code: code, id: r.device_id, key: k.key }; });
     }).then(fieldLogin);
   }
-  function fieldIn(note, fresh, byCode) {
-    if (!window.crypto || !crypto.subtle || !window.indexedDB || !window.TextEncoder) return show(head('field', 'f_h') + sect(say('p', 'f_old', 'strong')));
-    device().catch(function () { return null; }).then(function (d) {
-      var says = function (x) { return x.code === 'invalid_enrollment_code' || x.code === 'validation_failed' ? T.f_e_code : x.status === 401 ? T.f_e_in : null; };
-      if (!byCode && (!d || fresh)) return staffIn('field', note);
-      note = note ? '<p class="note" role="status" data-say>' + esc(note) + '</p>' : '';
-      if (d && !fresh) {
-        show(head('field', 'f_h', note) + form('known', '<p class="known"><span data-say>' + esc(T.f_known) + '</span> <bdi>' + esc(d.code) + '</bdi></p>', 'enter', link('field-new', 'f_other')));
-        onSubmit('known', function () {
-          return fieldLogin(d).catch(function (x) { if (x.code !== 'device_revoked') throw x; return store('readwrite', function (s) { return s.delete('this'); }).then(function () { fieldIn(T.f_off, true); }); });
-        }, says);
-        return;
-      }
-      show(head('field', 'f_h', note || say('p', 'f_first', 'lede')) + form('join', field('f_code', 'name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="64" placeholder="T-123456" data-first') + field('f_once', 'name="once" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32"'), 'f_join', link('field', 'back')));
-      onSubmit('join', function (f) { return join(value(f, 'code').toUpperCase(), value(f, 'once')); }, says);
-    });
+  function fieldIn(note, byCode) {
+    if (!window.crypto || !crypto.subtle || !window.TextEncoder) return show(head('field', 'f_h') + sect(say('p', 'f_old', 'strong')));
+    if (!byCode) return staffIn('field', note);
+    show(head('field', 'f_h', say('p', 'f_first', 'lede')) + form('join', field('f_code', 'name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="64" placeholder="T-123456" data-first') + field('f_once', 'name="once" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32"'), 'f_join', link('field', 'back')));
+    onSubmit('join', function (f) { return join(value(f, 'code').toUpperCase(), value(f, 'once')); }, function (x) { return x.code === 'invalid_enrollment_code' || x.code === 'validation_failed' ? T.f_e_code : x.status === 401 ? T.f_e_in : null; });
   }
   var caps = [], may = function (c) { return caps.indexOf(c) >= 0; };
   // A step with a reason: closed until it is tapped, so that nothing happens by accident.
@@ -332,11 +321,11 @@
       var s = r[0], n = function (v, k) { return '<li><strong data-say><bdi>' + esc(v) + '</bdi></strong>' + say('span', k) + '</li>'; }, list = r[1].items.filter(function (w) { return w.renewal_due_on; });
       show(head('field', 'f_week', '<p class="lede"><bdi>' + esc(me.display_name) + '</bdi> · ' + (me.regions || []).map(function (x) { return esc(x.district || x.state); }).join(', ') + '</p>' + (s.on_shift_now ? say('p', 'f_on', 'strong') : '')) +
         sect('<ul class="numbers">' + n(s.enrollments_this_week, 'f_forms') + n(s.workers_registered_this_week, 'f_workers') + n(Math.round(s.hours_on_site_this_week * 10) / 10, 'f_hours') + n(s.enrollments_total, 'f_total') + '</ul>' + '<p class="app-note">' + PIC.getappclear + '<span data-say>' + esc(T.f_app) + '</span></p>') +
-        sect('<form id="find" class="signin" novalidate>' + say('h2', 'f_find_h') + field('f_find', 'name="q" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" class="wide"') + '<p class="wrong" role="alert"></p><button class="btn" type="submit">' + esc(T.f_find_b) + '</button></form><div id="found" aria-live="polite"></div>') + '<div id="requests"></div><div id="hidden"></div>' +
+        sect('<form id="find" class="signin" novalidate>' + say('h2', 'f_find_h') + field('f_find', 'name="q" autocomplete="off" spellcheck="false" maxlength="80" class="wide"') + '<p class="wrong" role="alert"></p><button class="btn" type="submit">' + esc(T.f_find_b) + '</button></form><div id="found" aria-live="polite"></div>') + '<div id="requests"></div><div id="hidden"></div>' +
         sect(say('h2', 'f_renew_h') + (list.length ? say('p', 'f_renew_p') + '<ul class="due">' + list.map(function (w) { return '<li><span>' + esc(w.display_name) + (w.present_district ? ' <small>' + esc(w.present_district) + '</small>' : '') + '</span><bdi>' + day(w.renewal_due_on) + '</bdi></li>'; }).join('') + '</ul>' : say('p', 'f_renew_none')), 'mist') + sect(leave()));
       onSubmit('find', function (f) {
         var q = value(f, 'q'), n = national(q), out = document.getElementById('found'); out.innerHTML = ''; if (!q) return;
-        return get('/v1/records?limit=10&' + (n ? 'phone=' : 'registration_no=') + encodeURIComponent(n || q))
+        return get('/v1/records?limit=10&' + (n ? 'phone=' : /\d/.test(q) ? 'registration_no=' : 'name=') + encodeURIComponent(n || q))
           .then(function (l) { return Promise.all(l.items.map(function (x) { return get('/v1/workers/' + x.worker_id + '/record'); })); })
           .then(function (list) { out.innerHTML = list.length ? list.map(foundOne).join('') : say('p', 'f_none', 'strong'); });
       });
@@ -380,7 +369,7 @@
     var s = session(); drop(); if (s) call('POST', '/v1/auth/logout', { refresh_token: s.r }, s.a).catch(function () { /* signed out here either way */ });
     phone = ''; start();
   }
-  var ACT = { out: out, home: function () { home(); }, worker: function () { workerIn(); }, pin: pinIn, lost: lostPin, 'card-pin': cardPin, 'staff-code': staffCode, give: give, field: function () { fieldIn(); }, 'field-new': function () { fieldIn('', true); }, 'field-code': function () { fieldIn('', true, true); }, office: function () { staffIn('office'); },
+  var ACT = { out: out, home: function () { home(); }, worker: function () { workerIn(); }, pin: pinIn, lost: lostPin, 'card-pin': cardPin, 'staff-code': staffCode, give: give, field: function () { fieldIn(); }, 'field-code': function () { fieldIn('', true); }, office: function () { staffIn('office'); },
     'again-field': function () { againStaff('field'); }, 'again-office': function () { againStaff('office'); }, 'x-ask': function () { erase({ open: false }, true); }, 'x-yes': function () { eraseCall('POST'); },
     'x-no': function () { eraseCall('DELETE', 'x_kept'); }, 'q-yes': function (b) { answer(b, true); }, 'q-no': function (b) { answer(b, false); },
     again: function () { again('login'); }, 'again-reset': function () { again('pin_reset'); } };

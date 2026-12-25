@@ -10,6 +10,7 @@ data class Session(
     val refreshToken: String?,
     val role: String,
     val accessExpiresAtMs: Long,
+    val subject: String? = null,
 )
 
 interface TokenStore {
@@ -22,3 +23,9 @@ class InMemoryTokenStore(initial: Session? = null) : TokenStore {
     override fun current(): Session? = session
     override fun save(session: Session?) { this.session = session }
 }
+
+/** Whose token it is, read on the phone. For keeping things apart on this phone only: the server checks the token itself. */
+fun subjectOf(accessToken: String): String? = runCatching {
+    val claims = String(java.util.Base64.getUrlDecoder().decode(accessToken.split('.')[1]), Charsets.UTF_8)
+    (kotlinx.serialization.json.Json.parseToJsonElement(claims) as kotlinx.serialization.json.JsonObject)["sub"]?.let { (it as kotlinx.serialization.json.JsonPrimitive).content }
+}.getOrNull()

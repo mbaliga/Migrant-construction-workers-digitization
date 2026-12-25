@@ -8,6 +8,8 @@ import kotlinx.serialization.Serializable
 import support.ankita.api.http.EtagCache
 import support.ankita.api.http.Session
 import support.ankita.api.http.TokenStore
+import support.ankita.api.sync.OutItem
+import support.ankita.api.sync.OutboxStore
 import support.ankita.api.sync.QueueStore
 import support.ankita.api.sync.QueuedOp
 
@@ -59,9 +61,38 @@ class SecureEtagCache(private val files: SecureFiles, private val name: String =
     }
 }
 
-/** The offline op queue, encrypted. */
-class SecureQueueStore(private val files: SecureFiles, private val name: String = "op-queue.json") : QueueStore {
-    private val serializer = ListSerializer(QueuedOp.serializer())
-    override fun load(): List<QueuedOp> = files.read(name)?.let { runCatching { json.decodeFromString(serializer, it) }.getOrNull() } ?: emptyList()
-    override fun save(ops: List<QueuedOp>) = files.write(name, json.encodeToString(serializer, ops))
+/**
+ * A list of unsent work in an encrypted file. The name is asked for each time, because each field tech on a phone has a file of their own:
+ * what one of them has not sent stays theirs, and is sent when they sign in again.
+ */
+private class WorkFile<T>(private val files: SecureFiles, private val name: () -> String, private val list: kotlinx.serialization.KSerializer<List<T>>, private val id: (T) -> String) {
+    fun load(): List<T> {
+        val file = name()
+        // readable but not understood (written by another version of the app): kept too, never written over
+        var items = files.read(file)?.let { text -> runCatching { parse(text) }.getOrElse { files.keep(file); emptyList() } }.orEmpty()
+        // something that could not be opened earlier can be opened now: it goes back into the list, before what came later
+        files.recover(file) { texts ->
+            items = (texts.flatMap { t -> runCatching { parse(t) }.getOrDefault(emptyList()) } + items).distinctBy(id)
+            files.write(file, json.encodeToString(list, items))
+        }
+        return items
+    }
+
+    fun save(items: List<T>) { if (items.isEmpty()) files.delete(name()) else files.write(name(), json.encodeToString(list, items)) }
+
+    private fun parse(text: String): List<T> = json.decodeFromString(list, text)
+}
+
+/** Corrections waiting for signal, encrypted. */
+class SecureQueueStore(files: SecureFiles, owner: () -> String) : QueueStore {
+    private val file = WorkFile(files, { "edits-${owner()}.json" }, ListSerializer(QueuedOp.serializer())) { it.opId }
+    override fun load(): List<QueuedOp> = file.load()
+    override fun save(ops: List<QueuedOp>) = file.save(ops)
+}
+
+/** Signed check-ins and forms waiting for signal, encrypted. */
+class SecureOutboxStore(files: SecureFiles, owner: () -> String) : OutboxStore {
+    private val file = WorkFile(files, { "outbox-${owner()}.json" }, ListSerializer(OutItem.serializer())) { it.id }
+    override fun load(): List<OutItem> = file.load()
+    override fun save(items: List<OutItem>) = file.save(items)
 }

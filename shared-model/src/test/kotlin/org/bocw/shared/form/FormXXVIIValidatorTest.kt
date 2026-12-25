@@ -44,8 +44,8 @@ class FormXXVIIValidatorTest {
         // turns 18 on the declaration date (2026-06-10)
         assertTrue(validate(base.copy(item3 = FormItem3Age(LocalDate(2008, 6, 10)))).none { it.severity == Severity.ERROR })
         assertTrue(validate(base.copy(item3 = FormItem3Age(LocalDate(2008, 6, 11)))).has("age.too_young", Severity.ERROR))
-        assertTrue(validate(base.copy(item3 = FormItem3Age(LocalDate(1965, 6, 10)))).has("age.too_old", Severity.ERROR))
-        assertTrue(validate(base.copy(item3 = FormItem3Age(LocalDate(1965, 6, 11)))).none { it.severity == Severity.ERROR })
+        assertTrue(validate(base.copy(item3 = FormItem3Age(LocalDate(1966, 6, 10)))).has("age.too_old", Severity.ERROR))
+        assertTrue(validate(base.copy(item3 = FormItem3Age(LocalDate(1966, 6, 11)))).none { it.severity == Severity.ERROR })
     }
 
     @Test

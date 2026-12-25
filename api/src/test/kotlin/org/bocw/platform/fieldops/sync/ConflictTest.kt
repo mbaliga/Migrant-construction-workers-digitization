@@ -16,6 +16,8 @@ import org.junit.jupiter.api.Test
 
 class ConflictTest : SyncTestBase() {
 
+    private fun workerToken(id: UUID) = jwt.issue(org.bocw.platform.common.AuthenticatedPrincipal(id, org.bocw.platform.common.Role.WORKER)).token
+
     private fun employer(id: UUID): String? = owner.queryForObject("SELECT employer_name FROM worker WHERE id = ?", String::class.java, id)
 
     // ================================================================== stale version => 409 + conflict row
@@ -173,11 +175,20 @@ class ConflictTest : SyncTestBase() {
     }
 
     @Test
-    fun `resolve apply_client applies the proposed patch on top of the current version`() {
-        val tech = hydTech(); val (id, c) = conflictFor(tech); val cid = c["conflict_id"].asText()
+    fun `resolve apply_client applies the proposed patch, and never over something newer`() {
+        val tech = hydTech(); val (id, c) = conflictFor(tech, mapOf("employer_name" to "Proposed by tech", "bank_account" to "123456789012")); val cid = c["conflict_id"].asText()
         val before = version(tech, id)
-        // the record moves on after the conflict: the patch still applies, on the CURRENT version
+        val shown = get("/v1/admin/conflicts/$cid", hydToken(), "reason" to "decide").expect(200).body()
+        assertEquals("Server side", shown["current_values"]["employer_name"].asText()); assertFalse(shown["changed_since"].asBoolean())
+        assertTrue(shown["proposed_patch"]["bank_account"].asText().endsWith("9012")); assertFalse(shown.toString().contains("123456789012"))
+        val item = get("/v1/admin/conflicts", hydToken(), "status" to "open", "limit" to "200").expect(200).body()["items"].first { it["id"].asText() == cid }
+        assertEquals(id.toString(), item["worker_id"].asText()); assertTrue(item["worker_name"].asText().contains("***")); assertNotNull(item["tech_code"])
+        // changed again after the collision: the old change is not put on top
         patch("/v1/workers/$id", tech.token, mapOf("version" to before, "present_district" to "Nalgonda")).expect(200)
+        assertTrue(get("/v1/admin/conflicts/$cid", hydToken(), "reason" to "decide").expect(200).body()["changed_since"].asBoolean())
+        assertEquals("changed_since", post("/v1/admin/conflicts/$cid/resolve", hydToken(), mapOf("resolution" to "apply_client")).expect(409).body()["code"].asText())
+        assertEquals("Server side", employer(id))
+        owner.update("UPDATE conflict_review SET server_version = ? WHERE id = ?::uuid", before + 1, cid)
         val r = post("/v1/admin/conflicts/$cid/resolve", hydToken(), mapOf("resolution" to "apply_client")).expect(200).body()
         assertEquals("Proposed by tech", employer(id)); assertEquals(before + 2, r["applied_version"].asInt()); assertEquals(before + 2, version(tech, id))
         assertEquals("Nalgonda", get("/v1/workers/$id", tech.token).body()["present_district"].asText())
@@ -189,6 +200,21 @@ class ConflictTest : SyncTestBase() {
         )
         assertEquals("admin", row["actor_type"]); assertEquals(hydAdmin, row["actor_id"]); assertEquals("district_coordinator", row["actor_role"])
         assertEquals("conflict_resolution", row["via"])
+    }
+
+    @Test
+    fun `a worker is told and saves again, and what a tech saves again is settled`() {
+        val tech = hydTech(); val id = worker(tech); val v = version(tech, id); val own = workerToken(id)
+        patch("/v1/workers/$id", tech.token, mapOf("version" to v, "present_address" to "House 1")).expect(200)
+        val told = patch("/v1/workers/$id", own, mapOf("version" to v, "present_address" to "House 2")).expect(409).body()
+        assertEquals("version_conflict", told["code"].asText()); assertEquals(v + 1, told["current_version"].asInt()); assertEquals(0, openConflicts(id).size)
+        patch("/v1/workers/$id", own, mapOf("version" to v + 1, "present_address" to "House 2")).expect(200)
+        // a tech: the same field saved again settles it, another field does not
+        patch("/v1/workers/$id", tech.token, mapOf("version" to v, "employer_name" to "Old")).expect(409)
+        patch("/v1/workers/$id", tech.token, mapOf("version" to v + 2, "trade" to "plumber")).expect(200)
+        assertEquals("open", openConflicts(id).single()["status"])
+        patch("/v1/workers/$id", tech.token, mapOf("version" to v + 3, "employer_name" to "New")).expect(200)
+        assertEquals("superseded", openConflicts(id).single()["resolution"]); assertEquals("New", employer(id))
     }
 
     @Test

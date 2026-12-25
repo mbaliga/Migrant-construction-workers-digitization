@@ -65,6 +65,12 @@ object FormRules {
 
     fun phone(raw: String): ValidationIssue? = Phone.validate(raw).issues.firstOrNull { it.severity == Severity.ERROR }
 
+    /** A new account number, typed twice, or nothing at all. */
+    fun accountTyped(number: String, again: String): Boolean = number.isEmpty() || (number == again && number.length in 6..20 && number.all(Char::isDigit))
+
+    /** What can be read of a number that the server has shortened. */
+    fun lastDigits(shortened: String?): String? = shortened?.takeLastWhile(Char::isDigit)?.takeLast(4)?.ifEmpty { null }
+
     fun phoneE164(raw: String): String? = Phone.normaliseE164(raw)
 
     /** Nothing more is to come. Ten digits that begin with 91 may be the start of twelve. */
@@ -72,11 +78,15 @@ object FormRules {
 
     fun ifsc(raw: String): ValidationIssue? = Ifsc.validate(raw).issues.firstOrNull { it.severity == Severity.ERROR }
 
-    /** 4 digits, not all the same, not a simple run (1234/4321). The server applies its own rules too. */
+    /** What people choose most. The same list as on the server (WorkerAuthService) and in the iPhone app; docs/contracts/app/weak_pins.json holds all three together. */
+    val WEAK_PINS: Set<String> = (0..9).map { "$it$it$it$it" }.toSet() + setOf(
+        "1234", "4321", "0123", "3210", "1212", "1122", "1313", "2000", "2580", "0852", "6969", "1010", "2345", "5678", "6789", "9876", "1004", "1947",
+    )
+
+    /** 4 digits, and not one of [WEAK_PINS]. */
     fun pin(pin: String): String? = when {
         pin.length != 4 || !pin.all { it in '0'..'9' } -> "pin.format"
-        pin.toSet().size == 1 -> "pin.too_simple"
-        pin == "1234" || pin == "4321" || pin == "0123" || pin == "9876" -> "pin.too_simple"
+        pin in WEAK_PINS -> "pin.too_simple"
         else -> null
     }
 

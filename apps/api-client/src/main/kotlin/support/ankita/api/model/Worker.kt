@@ -143,6 +143,8 @@ data class DependantView(
     val fullName: String,
     val relation: String,
     val ageAtCapture: Int? = null,
+    /** Today's age, from the day they were written down. */
+    val age: Int? = null,
     val capturedOn: String? = null,
     val dob: String? = null,
     val gender: String? = null,
@@ -169,6 +171,11 @@ data class EnrollmentView(
     val status: String,
     val version: Int,
 )
+
+@Serializable data class CardNumberBody(val registrationNo: String)
+@Serializable data class CardStepBody(val version: Int, val status: String)
+/** What the card says. [renewed]: a new membership; without it the number, the date and the term of the current card are put right. */
+@Serializable data class CardBody(val registrationNo: String, val approvedOn: String, val membershipTerm: String? = null, val renewed: Boolean = false, /** Only the card they have now is put right; a form on its way stays as it is. */ val right: Boolean = false)
 
 @Serializable
 data class ConsentView(

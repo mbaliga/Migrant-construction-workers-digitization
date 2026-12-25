@@ -51,7 +51,7 @@ One line per decision, grouped by module. Newest decisions are appended to their
 - shared-model: validators return `ValidationResult<T>(value, issues)` with `ValidationIssue(field, code, severity, message)`; messages are fixed generic strings and never include the offending value; value holders (`AadhaarNumber`, `PhoneNumber`) override toString to a masked form
 - shared-model: all Form XXVII data classes and drafts override toString to print no personal data (id only), so an accidental log line or assertion message cannot leak PII
 - shared-model: Aadhaar rule = 12 digits, first digit 2-9, Verhoeff; Indic/full-width digits and space/hyphen separators accepted; phone accepts 10 digits, 0/91/+91/0091 prefixes (first digit 6-9) and normalises to +91XXXXXXXXXX which is also the phone_bidx input
-- shared-model: worker age 18-60 inclusive on the reference date (declaration date when not in the future, else today): 18 on the exact 18th birthday passes, the 61st birthday fails; DOB wins over declared age, a >1 year disagreement is a WARNING; neither supplied is an ERROR
+- shared-model: worker age 18-59 on the reference date (declaration date when not in the future, else today), as in section 12 of the BOCW Act: 18 on the exact 18th birthday passes, the 60th birthday fails; DOB wins over declared age, a >1 year disagreement is a WARNING; neither supplied is an ERROR
 - shared-model: nominee shares are `Percent2` (hundredths in an Int) so 33.33+33.33+33.34 sums exactly; the paper form names one nominee, who holds 100%
 - shared-model: severity split — ERROR for hard rules from the brief (name, aadhaar/phone/ifsc format when present, age, term/fees, minor nominee guardian, impossible values, future dates); WARNING for missing-but-nullable data (phone, social category, addresses, nominee, signature, enclosures), the spouse-nominee rule, unrecognised trade/relation, ration-card and bank-account oddities, work duration under 90 days
 - shared-model: fee/term rule accepts only (50,12)=1y and (50,60)=5y; the term may be omitted when the fee pair identifies it; any other combination is `fees.invalid_combination`
@@ -463,3 +463,104 @@ One line per decision, grouped by module. Newest decisions are appended to their
 - A worker who cannot answer (died, cannot be reached) is replaced by four steps in order: hidden, the family's yes with papers a field tech has seen, one admin, another admin. The order is in the service, in CHECKs on `erase_request` and in a trigger (V87), because staff alone must not be able to skip the family. The papers are ticked, not photographed: a copy of a death certificate would be one more thing to protect and delete
 - The person checks read the worker's mobile from the encrypted number: a hidden record has given up its index, and a field tech could otherwise have confirmed for themselves
 - A captured form without a worker still has nobody to ask, so deleting one stays off
+
+
+## Forms that end as records, work that is never lost, and an honest notice
+
+- A typed form becomes a worker's record when it arrives (`FormIntake`): worker, family, consents, enrolment and `active` in one transaction, so the worker can sign in minutes after saying yes. A form that cannot (`duplicate_phone`, `consent_missing`, `validation_failed`) keeps the reason in `capture_bundle.record_problem` and waits under "Forms to finish" in the Field app and on the office page. Nothing merges two people by itself: adding a form to an existing record is somebody's choice, made with the initials and the age of that record in sight, and asked a second time when the name differs or the ages are more than three years apart. A form filled in before the worker took their consent back does not open their record again (`consent_withdrawn`)
+- A mobile can belong to two people. Staff say so, both records are marked `phone_shared`, and both sign in with the SMS code and then their card number's last digits or their PIN. The PIN is accepted there because a new worker has no card number for weeks; it is as long as the four digits asked for otherwise, and needs the SMS code first
+- Card number and PIN work with the number typed into an enrolment too, not only with the NGO's list (`enrollment.registration_key`, V89)
+- Consent is only ever changed in a form by the field tech who is with the worker, never from the office, and a yes given while a form is corrected carries that time. Reading a form that belongs to a worker takes the office a reason, like the record itself; changing or opening a waiting one takes `work_cases`
+- `accept: true` on a form without a worker is refused (409 `no_record_yet`); it used to look finished and leave the worker without a record
+- Office staff write a form's record under a named delegation (`WriteDelegation.formIntake`) for their own districts; field techs finish their own forms
+- The worker's consent is part of the signed form: which notice, in which language, played or read out, and tapped by the worker. The notice is built from the website's privacy texts (`apps/tools/consent_notice.py --check` runs with every push), in all eight languages. Its version says `draft` until every language is checked. The app asks for no details before the yes, and "no" writes nothing down
+- Check-ins, check-outs and forms go into one list on the phone (`Outbox`), signed and stored before they are sent. The server refusing one for good sets that one aside with its reason; the others go on. A check-out never overtakes its check-in
+- The open shift is remembered on the phone from the last answer of the server plus what is not sent yet, so a day without signal can be started and ended. Hours are counted from the times on the phone when both ends have one, because an event signed without signal arrives hours later
+- Signing out keeps unsent work on the phone, locked, for the same tech; another tech on the same phone does not see it. A phone makes a new key at each sign-in by number, next to the one in use, and changes over only when the sign-in has worked. The server takes what any key of the same tech signed that nobody has revoked, so what was signed before still counts. A stored file that cannot be read is put aside, never deleted, and the Me page says so
+- Sign-in attempts are limited for each network address as well as for each number; when the whole service sees too many failures, each address gets a sixth of its tries. The first version refused everybody then, which would have let a stranger close the door for all workers. The numbers are high enough for a camp behind one mobile connection. They are in `AppProperties.Identity`, and `docs/SIGN_IN.md` lists them
+- Deleting for good also empties what was never under the worker's key: card, application and acknowledgement numbers, places, ages, family relations, claim references. A form that never became a record has no worker who could give the first yes: finish it as a record first, then the three checks apply. Whether staff may delete such a form alone is the NGO's to decide
+- The privacy page names what is locked and what is not, and says that a deleted record stays in backups for up to 14 days (7 on the server, 7 more in the provider's snapshots). `ankita restore` deletes the records again that were deleted since that backup
+- The ids of deleted records are also kept in a file outside the database, every ten minutes, because a restore is most often needed when the database is gone. What came back is hidden before the front door opens and deleted again without new checks, because all of them were there the first time (`erase_again`, which only the owner of the database fills). When the list may have a gap, the command says from when. Old archives go on time even when a new one cannot be made, but the newest one always stays: losing every backup in the week the database is failing would be worse than keeping one longer
+- One class compares worker PINs (`WorkerPins`), so every screen counts wrong tries the same way. Tries after an SMS code also count for the mobile over a day
+- A reason for hiding a record stays with the record and is cleared when it is deleted for good; the audit log keeps that it happened, by whom and when. The admin's reason for the deletion itself stays in the log, and the page says not to write names
+- What a form does is written to the audit log when all of it holds, so the log never names a record that was undone (`AuditService.whenItHolds`)
+- Staff write down what became of a form at the board: sent, then approved with the number and the date on the card, or refused, in the Field app and on the open record in the office. A worker's benefits and the renewal date hang on it, and until somebody writes it down the apps say that the form is filled in, not that the board is checking it (`card_status: filled`)
+- The number on the card has one address for everybody, also for workers from the NGO's list (`PUT /v1/workers/{id}/card-number`). The next import keeps what staff wrote, and finds people enrolled here by that number
+- What a card says has one address too (`PUT /v1/workers/{id}/card`: number, date, 1 or 5 years). It answers the form that is with the board, puts the current card right, or, with `renewed`, starts a new membership and makes the old one history. Somebody who is only on the NGO's list gets their first membership this way, so their benefits open as well. Whether a renewal keeps its number at the board is not known: staff write what is on the card.
+- A new form counts as a renewal from the day the card is due (`renewal_due_on`). Before that, or while a form is on its way, nothing new is made, and the answer says so (`new_form: false`) instead of only "done".
+- Where nobody wrote down when a card ends, the apps say that they do not know, never that there is no need to renew.
+- In a record, what staff did with a form is newer than the NGO's list and is shown, except that an approved card on the list stays "approved" while a new form is on its way. `lapsed` means that the date on the card is over; `renewal` is only what the list says.
+- A card number is compared the same way everywhere (`Registration.signInKey`), also when it does not fit the board's pattern. A hidden record gives its number up when staff write it down for somebody else, and whoever brings the record back is told.
+- A tech's phone holds the workers of one tech and their districts: another tech, or another district, starts with an empty copy
+
+
+## The worker app in eight languages, and help that answers
+
+- The Android worker app has the website's and the iPhone app's eight languages. Kannada, Odia, Tamil, Urdu and Bhojpuri are not written twice: `apps/tools/worker_texts.py` takes them from the iPhone app, the sign-in pages and the website, so a native speaker checks a line once. The few lines only Android has are in `worker_texts.json`. Every push fails when they drift apart
+- Every language but English is a draft, and pages about money, rights and help say so ("we are still checking the words"), as on the iPhone
+- A Hindi voice reads Bhojpuri, and Urdu where the phone has no Urdu voice, as on the website. The question page can be answered by touching a picture, because many phones cannot hear these languages
+- The help page has the board's numbers and 112, 181 and 1930. The NGO's own number and complaint officer are empty until the NGO gives them, and the app says "soon". `apps/tools/contacts.py` refuses a made-up number in every build and an empty one in a release beyond the internal track
+- Money after a worker's death (`DEATH_*`, `FUNERAL_*`) is shown as "If you die, your family can ask for this", with the nominee and without a claim button, in both worker apps, as on the web. The server took such a claim only from the nominee of a worker who has died already
+- The sign-in SMS says Ankita and is in the language of the app or page that asked. Each text fits one SMS. A real SMS sender needs the wording registered with the telecom companies, one entry for each language
+
+
+## Working a case: claims, family, nominee and a death
+
+- What a worker starts on their phone waits on one list for the staff of their area, longest wait first (`GET /v1/claims?open=true`), on the office page and in the Field app. Names on the list are initials; opening the worker shows them, with a reason
+- One address answers "what about this worker?" (`GET /v1/workers/{id}/case`): person, family, nominee, a death, benefits and claims. Each thing written there works the benefits out again at once, so staff see what it opened
+- Field techs write down that a claim has gone to the board, that it has not after all, or take a claim that was only started away again, with a reason. What the board answered is for the office
+- A death needs a look at the certificate and can be taken back while no claim for the family has been sent. The nominee whom the worker chose is not changed after the death. Claims the family started go away together with a death that was written down by mistake
+- "Not for you" is only said when it is known. A missing detail gives `details_missing` or `age_unknown`, and a worker who took back the yes to reminders gets `paused`; every page shows these three as "we do not know yet", with what to do. While it is paused no benefit is worked out and no SMS goes out
+- Before a yes in a worker app the notice is shown and can be heard, in the worker's language, and its version is stored with the yes. It is the same text as before a form (`apps/tools/consent_notice.py`), without the line that a no means that nothing is written down
+- The board registers workers who have completed 18 years and not completed 60 (BOCW Act 1996, section 12), so the ages are 18 to 59 everywhere. Staff can still write a higher age for somebody who has a record already
+- Only a refusal ends a session on the phone (401 or 403). A fault of the server is treated like a lost connection
+- A restore ends every session and every unused one-time code, and lists what somebody has to check by hand
+- A form whose name is on the NGO's list already is not made into a second record by itself: staff see village, district and the last digits of card and mobile, and say whether it is one of them. An age up to a few years off still counts as the same person
+- A new mobile, or none any more, is written down by staff after a look at a card or an ID. It ends the worker's sign-ins, and so does a new PIN on every other phone, and a one-time code from staff
+- A browser stores no sign-in key, also for field techs, because computers are shared
+- A card that must be renewed soon is still good, so claims can be started in that month. Nobody is told to renew once a new form is on its way, on any page or by SMS
+- A listed card without a date gives `card_date_missing`, which the pages show as "we do not know yet"
+- Each nominee claims their own share. The board's rule for several nominees is not known to us, so staff write down what the board pays
+- One "stop" ends every open yes for that purpose, however often it was given. A paid claim can be opened again with a reason, when it was written down by mistake
+- What the board wrote when it said no is shown to the worker as staff typed it, in the language they typed
+- A restore never replaces the data before the whole backup has been read, and keeps what was there for 7 days
+- Enrolling does not wait for a check-in or a work site. The office writes work sites down by name (`/v1/sites`); without an outline on the map the phone's place is stored and not compared
+- A form that nobody has sent to the board is on a list for the field tech and the office, renewals too, whatever the card says. After a week the worker is reminded of the date after all
+- What the server has shortened is never put into a box to type in: a new bank account is typed whole and twice, a corrected name whole
+- When two people changed the same thing, the first change stands, the second person is asked to look again, and the office page shows what was not taken
+- A worker comes in by a form only, because only the form asks for their yes
+- A lost answer signs nobody out: the refresh token before works again while its successor was never used, and a code from staff works again for ten minutes from the same screen. A copied token is still found out as soon as both sides have asked
+- A worker's own collision waits on no list: they are told and save again. What waits for the office shows the worker, who sent it, what the record says now and what would change, and cannot be put on top of something newer
+- All eight languages of the Android worker app come from the shared texts, English, Telugu and Hindi too, so that no language says something else
+- A form that was filled in and is not going can be taken away with a reason. The board has not refused it, and no page says so
+- The figures count everybody, without names, and the privacy page says so. The permission to use details for a better service covers everything beyond counting; nothing uses it yet
+- Claims of a hidden record are not on the work lists
+- Any record in the area with the same name and nearly the same age brings up "is it the same person?", not only the NGO's list, because a renewal comes in as a new form too
+- The Field app asks for the location where a form is signed, not only at a check-in, and keeps what was typed when it is refused
+- With a date that is over and a new form on its way, benefits wait for the board. Nobody is told to renew twice, and "good until" is shown only while it is true
+- A record belongs to one district. When the worker lives in another one now, an office role that sees both moves it (by adding a form from there, or on the open record), and it is logged. A field tech cannot take a record from a district they do not see: they hear only that there may be one, ask the worker, and leave the form for the office
+- The question "is it the same person?" shows six people at most, says when there are more, and narrows them by the end of the card number
+- The Field app signs with a key that needs the phone's own lock. Android 11 and newer: a PIN, a pattern or a fingerprint. Android 8 to 10: a fingerprint only
+- While the server restarts, the apps show what they have saved, and nobody is signed out
+- The apps and the pages after sign-in offer the benefits that the website lists, no more and no fewer (a test compares the two). Each says who it is for or when, because "you can ask" is only half of it. Money for school is not on the board's list as we know it, so it is switched off until the NGO has asked
+- Help after an accident, an illness or a death is open from the day of the card. No SMS says "now you can ask" about it
+- The form asks the worker whether they registered with Ankita before, while they are still there. With a "no", a name that another district has too does not hold the form up; a mobile that another district has still does
+- When the office gives a field tech other districts, their open check-in ends. A lost phone is signed out and loses its key with one button; a new PIN alone does not take the key away, because forms that were not sent yet are signed with it
+- A refused form takes away no card that the NGO's list still has
+- Birth and marriage money follows the sentence on the screen: a woman worker, a wife (birth only), and up to two daughters of 18 or more; marriage is not for somebody with a husband or wife on record. A test goes through those cases
+- Whoever says that they registered before, or is not sure, gets no new record in silence: when nobody with the name, the age or the mobile fits, staff look again by another spelling, an old mobile or the card number, and only then make a new one (`said_before`, `look_for`)
+- A worker who comes in by a form has the name of the district written down, because the office's tables go by it
+- A form without a mobile, for somebody whose record has one, asks whether they still have it. If not, it is taken out, whoever has it is signed out, and staff give a code. Whichever way a mobile is changed, the old phone is signed out
+- A worker's details are put right on the open record of the office page, with the whole record in sight, not from a list of initials in the Field app
+- An invite code whose answer was lost works again for ten minutes, until somebody has signed in with it, and only the newest key counts
+- One number can work in the field and at the office: a lost phone or a new PIN counts for both
+- Staff can write down that a worker wants no reminders and no benefits worked out. The yes comes only from the worker again
+- A card can be put right while its renewal is with the board; the renewal is not touched
+- After a change without signal the Field app keeps its list in sight and fetches everything again at the next sync
+- Whoever comes in with the NGO's list has their benefits worked out during the import, and the nightly run finds everybody who has no answer for a benefit yet. An update that changes a benefit ends with `UPDATE eligibility SET recheck_on = current_date`
+- A newer copy of the list that changes a mobile signs the old phone out too
+- Whoever may work on forms and claims may put a worker's name, age, mobile and card right: the page has one tick for all of it, and every change is logged
+- Somebody from the list is found again by name with mobile, receipt or camp, by every one the list ever had. Two people who have only the name and the camp in common stay two, and the report names the line
+- Somebody whose card ends when they are 60 or more gets an SMS that sends them to the field worker, because it may be the pension instead of a new card. The apps still show the date like for everybody. Whether the board renews at that age is a question for the board, and its answer decides what the apps say
+- The list "Cards to renew soon" leaves out whoever gets no SMS about it: a worker who has died, and one whose form is on its way
+- Whoever was erased or is hidden does not come back with a newer copy of the list unseen: by name, mobile, card number, receipt or camp the line is left out, or added and named in the report, with one word for each case (`docs/RECORDS.md`). A record in use always gets its own line, and one line that cannot be stored never stops the others

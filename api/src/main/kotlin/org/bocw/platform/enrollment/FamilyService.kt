@@ -67,7 +67,7 @@ class FamilyService(
         val age = currentAge(r.age, r.capturedOn, dob)
         return DependantView(
             r.id, r.workerId, if (level == PiiLevel.FULL) name else Masking.name(name), r.relation, r.age, r.capturedOn, if (level == PiiLevel.FULL) dob else null,
-            r.gender, r.isStudent, r.schoolClass, r.disability, age?.let { it < NomineeRules.MINOR_AGE_LIMIT }, r.version, level != PiiLevel.FULL,
+            r.gender, r.isStudent, r.schoolClass, r.disability, age?.let { it < NomineeRules.MINOR_AGE_LIMIT }, r.version, level != PiiLevel.FULL, age,
         )
     }
 
@@ -103,6 +103,14 @@ class FamilyService(
 
     private fun requireWorker(id: UUID) {
         if (named.queryForObject("SELECT count(*) FROM worker WHERE id = :id AND deleted_at IS NULL", mapOf("id" to id), Int::class.java) == 0) throw NotFoundException("Worker not found", "worker_not_found")
+    }
+
+    /** The worker chose while they lived. Whoever they chose stays, whichever way the change comes. */
+    private fun nomineesStay(workerId: UUID) {
+        val taken = named.queryForObject(
+            "SELECT count(*) FROM worker w WHERE w.id = :id AND w.status = 'deceased' AND EXISTS (SELECT 1 FROM nominee n WHERE n.worker_id = w.id AND n.deleted_at IS NULL)", mapOf("id" to workerId), Int::class.java,
+        )!!
+        if (taken > 0) throw ConflictException("The worker chose a nominee before they died", "nominee_chosen")
     }
 
     private class DepInput(val name: String, val relation: String, val age: Int?, val capturedOn: java.time.LocalDate, val dob: java.time.LocalDate?, val gender: String?,
@@ -359,6 +367,7 @@ class FamilyService(
         val version = req.version ?: throw PiiAccess.validation("version", "version.required")
         val (views, warnings) = tx.runAsCurrent {
             requireWorker(workerId)
+            nomineesStay(workerId)
             val current = nomineeSetVersion(workerId)
             if (current != version) throw ConflictException("The record was changed by someone else; re-read it and retry", "version_conflict", mapOf("current_version" to current))
             val (inputs, issues, _) = evaluateList(workerId, req)
@@ -379,6 +388,7 @@ class FamilyService(
         val id = clientId ?: UUID.fromString(org.bocw.shared.id.Uuid7.generate())
         val warnings = tx.runAsCurrent {
             requireWorker(workerId)
+            nomineesStay(workerId)
             val issues = mutableListOf<ValidationIssue>()
             val n = validateNominee(req, "nominee", issues)
             val existing = sumOfShares(workerId, null)
@@ -410,6 +420,7 @@ class FamilyService(
         val actor = WorkerWrites.require(allowWorker = true)
         val version = req.version ?: throw PiiAccess.validation("version", "version.required")
         val warnings = tx.runAsCurrent {
+            nomineesStay(workerId)
             val row = named.query("$nomSelect WHERE id = :id AND worker_id = :w AND deleted_at IS NULL FOR UPDATE", mapOf("id" to id, "w" to workerId)) { rs, _ -> nomRow(rs) }.firstOrNull()
                 ?: throw NotFoundException("Nominee not found", "nominee_not_found")
             if (row.version != version) throw ConflictException("The record was changed by someone else; re-read it and retry", "version_conflict", mapOf("current_version" to row.version))
@@ -448,6 +459,7 @@ class FamilyService(
         WorkerWrites.require(allowWorker = true)
         val why = PiiAccess.requireReason(reason)
         tx.runAsCurrent {
+            nomineesStay(workerId)
             val n = named.update(
                 "UPDATE nominee SET deleted_at = now(), deleted_reason = :r, version = version + 1 WHERE id = :id AND worker_id = :w AND deleted_at IS NULL",
                 mapOf("r" to why, "id" to id, "w" to workerId),

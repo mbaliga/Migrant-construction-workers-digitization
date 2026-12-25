@@ -30,6 +30,7 @@ data class NightlyResult(
  *  1. Lapse: approved enrollments with `valid_until < today` become `lapsed` (status transition + audit), and a worker whose last valid
  *     registration lapsed becomes `lapsed` (`active -> lapsed`, the same transition the enrollment module uses). Each affected worker is recomputed.
  *  2. Recompute every worker that has an eligibility row with `recheck_on <= today` (a waiting period ended, an age limit was crossed, a rule window opened or closed).
+ *     Then everybody who has no row for a benefit that is offered.
  *  3. Notifications as `notification` jobs (de-duplicated through `eligibility_notice`, so re-running is harmless): "scheme unlocked" for rows that
  *     became active on/just before today, and "renewal due" for registrations whose `renewal_due_on <= today <= valid_until`.
  *
@@ -52,6 +53,9 @@ class NightlyEligibilityJob(
     companion object {
         /** Advisory lock key: stable, arbitrary, unique to this job. */
         const val LOCK_KEY = 0x0B0C_E115_0001L
+
+        /** A form that nobody has sent to the board by then has probably been forgotten: the worker is reminded of the date after all. */
+        const val FORM_REST_DAYS = 7
     }
 
     @Scheduled(cron = "\${bocw.eligibility.nightly-cron:0 30 1 * * *}", zone = "Asia/Kolkata")
@@ -80,7 +84,7 @@ class NightlyEligibilityJob(
     private fun doRun(): NightlyResult {
         val today = Biz.todayJava(clock)
         val (lapsedEnrollments, lapsedWorkers) = lapseExpired(today)
-        val recomputed = recomputeDue(today)
+        val recomputed = recomputeDue(today) + fillGaps(today)
         val unlock = noticeUnlocked(today)
         val renewal = noticeRenewals(today)
         log.info("nightly eligibility run date={} lapsedEnrollments={} lapsedWorkers={} recomputed={} unlockNotices={} renewalNotices={}", today, lapsedEnrollments, lapsedWorkers, recomputed, unlock, renewal)
@@ -143,6 +147,28 @@ class NightlyEligibilityJob(
         return n
     }
 
+    /** Whoever has no answer yet for a benefit that is offered: an update brought a new one, or the record came in some other way. */
+    private fun fillGaps(today: LocalDate): Int {
+        var after: UUID? = null
+        var n = 0
+        while (true) {
+            val ids = tx.run(RlsContext.system()) {
+                named.query(
+                    """SELECT w.id FROM worker w
+                        WHERE w.deleted_at IS NULL AND (CAST(:after AS uuid) IS NULL OR w.id > CAST(:after AS uuid))
+                          AND EXISTS (SELECT 1 FROM scheme s WHERE s.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM eligibility e WHERE e.worker_id = w.id AND e.scheme_id = s.id))
+                        ORDER BY w.id LIMIT :n""",
+                    MapSqlParameterSource().addValue("after", after?.toString()).addValue("n", props.batchSize),
+                ) { rs, _ -> rs.getObject(1, UUID::class.java) }
+            }
+            ids.forEach { recompute.recompute(it, today) }
+            n += ids.size
+            if (ids.size < props.batchSize) break
+            after = ids.last()
+        }
+        return n
+    }
+
     // ------------------------------------------------------------------ 3. notifications
 
     private fun noticeUnlocked(today: LocalDate): Int {
@@ -152,8 +178,8 @@ class NightlyEligibilityJob(
                 val rows = named.query(
                     """INSERT INTO eligibility_notice (worker_id, kind, ref_id, ref_date)
                        SELECT e.worker_id, 'scheme_unlocked', e.scheme_id, e.unlocks_on
-                         FROM eligibility e JOIN worker w ON w.id = e.worker_id
-                        WHERE e.state = 'active' AND e.unlocks_on BETWEEN :from AND :today AND w.deleted_at IS NULL AND w.status <> 'deceased'
+                         FROM eligibility e JOIN worker ON worker.id = e.worker_id JOIN scheme ON scheme.id = e.scheme_id AND NOT scheme.when_needed
+                        WHERE e.state = 'active' AND e.unlocks_on BETWEEN :from AND :today AND worker.deleted_at IS NULL AND worker.status <> 'deceased' AND ${EligibilityRecomputeService.TRACKED}
                           AND NOT EXISTS (SELECT 1 FROM eligibility_notice n WHERE n.worker_id = e.worker_id AND n.kind = 'scheme_unlocked'
                                            AND n.ref_id = e.scheme_id AND n.ref_date = e.unlocks_on)
                         ORDER BY e.worker_id, e.scheme_id LIMIT :n
@@ -182,9 +208,11 @@ class NightlyEligibilityJob(
                 val rows = named.query(
                     """INSERT INTO eligibility_notice (worker_id, kind, ref_id, ref_date)
                        SELECT en.worker_id, 'renewal_due', en.id, en.valid_until
-                         FROM enrollment en JOIN worker w ON w.id = en.worker_id
+                         FROM enrollment en JOIN worker ON worker.id = en.worker_id
                         WHERE en.status = 'approved' AND en.deleted_at IS NULL AND en.renewal_due_on <= :today AND en.valid_until >= :today
-                          AND w.deleted_at IS NULL AND w.status <> 'deceased'
+                          AND worker.deleted_at IS NULL AND worker.status <> 'deceased' AND ${EligibilityRecomputeService.TRACKED}
+                          AND NOT EXISTS (SELECT 1 FROM enrollment w WHERE w.worker_id = en.worker_id AND w.deleted_at IS NULL
+                                           AND (w.status = 'submitted' OR (w.status = 'captured' AND w.created_at >= CAST(:today AS date) - $FORM_REST_DAYS)))
                           AND NOT EXISTS (SELECT 1 FROM eligibility_notice n WHERE n.worker_id = en.worker_id AND n.kind = 'renewal_due'
                                            AND n.ref_id = en.id AND n.ref_date = en.valid_until)
                         ORDER BY en.id LIMIT :n

@@ -19,15 +19,15 @@ object Ifsc {
     }
 }
 
-/** Worker eligibility age band (18-60 inclusive, on the reference date). */
+/** Worker eligibility age band on the reference date: 18 completed and 60 not completed (BOCW Act 1996, section 12), so 18 to 59. */
 object AgeRules {
     const val MIN_WORKER_AGE = 18
-    const val MAX_WORKER_AGE = 60
+    const val MAX_WORKER_AGE = 59
     const val MAX_PLAUSIBLE_AGE = 120
 
     /**
      * Exactly one of [dob] / [declaredAge] is enough; neither is an ERROR. The age on [reference] must be within
-     * 18..60: a person is 18 on their 18th birthday and still 60 until the day before the 61st. When both are given and
+     * 18..59: a person is 18 on their 18th birthday and still 59 until the day before the 60th. When both are given and
      * disagree by more than one year, a WARNING is added. Returns the resolved age.
      */
     fun validateWorker(
@@ -59,7 +59,7 @@ object AgeRules {
         val age = dobAge ?: declaredOk
         if (age == null) return ValidationResult.failure(issues)
         if (age < MIN_WORKER_AGE) issues += ValidationIssue.error(if (dobAge != null) dobField else ageField, "age.too_young", "Worker must be at least 18 years old.")
-        else if (age > MAX_WORKER_AGE) issues += ValidationIssue.error(if (dobAge != null) dobField else ageField, "age.too_old", "Worker must be at most 60 years old.")
+        else if (age > MAX_WORKER_AGE) issues += ValidationIssue.error(if (dobAge != null) dobField else ageField, "age.too_old", "Worker must be under 60 years old.")
         return if (issues.hasErrors()) ValidationResult.failure(issues) else ValidationResult.ok(age, issues)
     }
 }

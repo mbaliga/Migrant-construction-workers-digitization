@@ -18,6 +18,7 @@ import org.bocw.platform.jobs.JobRunner
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -79,7 +80,7 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
     @Test
     fun `seeded schemes are all flagged as placeholders needing NGO verification`() {
         val rows = owner.queryForList("SELECT code, name_en, amount_inr, amount_verified, needs_verification, verification_note, description_en FROM scheme ORDER BY code")
-        assertEquals(setOf("DEATH_ACCIDENTAL", "DEATH_NATURAL", "EDU_SCHOLARSHIP", "FUNERAL_EXPENSES", "MARRIAGE_ASSISTANCE", "MATERNITY", "PENSION"), rows.map { it["code"] }.toSet())
+        assertEquals(setOf("DEATH_ACCIDENTAL", "DEATH_NATURAL", "DISABILITY", "DISABILITY_AIDS", "EDU_SCHOLARSHIP", "FUNERAL_EXPENSES", "HOSPITAL", "MARRIAGE_ASSISTANCE", "MATERNITY", "PENSION", "SKILL_TRAINING"), rows.map { it["code"] }.toSet())
         rows.forEach {
             assertEquals(11111, it["amount_inr"]); assertEquals(false, it["amount_verified"]); assertEquals(true, it["needs_verification"])
             assertTrue((it["name_en"] as String).contains("PLACEHOLDER")); assertTrue((it["verification_note"] as String).startsWith("PLACEHOLDER — NEEDS NGO VERIFICATION against current TS BOCW notification"))
@@ -95,6 +96,43 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         }
     }
 
+    /** The website lists the board's benefits; what the apps offer has to be the same list, by the same names (site/src/text/en.json). */
+    @Test
+    fun `the apps offer the benefits that the website lists, and nobody gets an SMS about help for an accident`() {
+        val site = mapOf("marriage" to setOf("MARRIAGE_ASSISTANCE"), "birth" to setOf("MATERNITY"), "hospital" to setOf("HOSPITAL"), "disability" to setOf("DISABILITY"), "aids" to setOf("DISABILITY_AIDS"),
+            "death" to setOf("DEATH_NATURAL", "DEATH_ACCIDENTAL"), "funeral" to setOf("FUNERAL_EXPENSES"), "training" to setOf("SKILL_TRAINING"), "pension" to setOf("PENSION"))
+        val text = mapper.readTree(java.io.File("../site/src/text/en.json"))
+        assertEquals(site.keys, text.fieldNames().asSequence().filter { it.matches(Regex("b_[a-z]+")) && text.has(it + "_p") }.map { it.removePrefix("b_") }.toSet())
+        // deleted_reason: what V92 switched off (the tests switch it on again, see PostgresTestBase)
+        assertEquals(site.values.flatten().toSet(), owner.queryForList("SELECT code FROM scheme WHERE deleted_reason IS NULL", String::class.java).toSet())
+
+        val w = enrolled(); drainAll()
+        listOf("HOSPITAL", "DISABILITY", "DISABILITY_AIDS", "SKILL_TRAINING").forEach { assertEquals("active", eligibility(w.id)[it]!!["state"], it) }
+        sms.clear(); nightly.run(); drainAll()
+        assertTrue(sms.messagesTo(w.phone).isEmpty(), sms.messagesTo(w.phone).toString())
+    }
+
+    @Test
+    fun `birth and marriage money is for those whom the sentence on the screen names`() {
+        val w = enrolled(approveOn = today().minusDays(400)); drainAll()
+        fun codes() = eligibility(w.id).let { it["MATERNITY"]!!["reason_code"] to it["MARRIAGE_ASSISTANCE"]!!["reason_code"] }
+        fun state(code: String) = eligibility(w.id)[code]!!["state"]
+        fun again() { recompute.recompute(w.id) }
+        // a man, his wife and a daughter of 20
+        assertEquals("active" to "active", state("MATERNITY") to state("MARRIAGE_ASSISTANCE"))
+        // the daughter is a child: his wife may ask for a birth, and nobody for a marriage
+        owner.update("UPDATE dependant SET age_at_capture = 5 WHERE worker_id = ? AND relation = 'daughter'", w.id); owner.update("UPDATE dependant SET gender = 'female' WHERE worker_id = ? AND relation = 'spouse'", w.id); again()
+        assertEquals("active", state("MATERNITY")); assertNotEquals("active", state("MARRIAGE_ASSISTANCE"))
+        // no daughter and no wife: a man alone
+        owner.update("UPDATE dependant SET deleted_at = now() WHERE worker_id = ? AND relation <> 'son'", w.id); owner.update("UPDATE nominee SET relation = 'brother' WHERE worker_id = ?", w.id); again()
+        assertEquals("not_eligible" to "not_eligible", state("MATERNITY") to state("MARRIAGE_ASSISTANCE"))
+        // a woman who is not married; and one who is
+        owner.update("UPDATE worker SET gender = 'female' WHERE id = ?", w.id); again()
+        assertEquals("active" to "active", state("MATERNITY") to state("MARRIAGE_ASSISTANCE"))
+        owner.update("UPDATE nominee SET relation = 'spouse' WHERE worker_id = ?", w.id); again()
+        assertEquals("active", state("MATERNITY")); assertNotEquals("active", state("MARRIAGE_ASSISTANCE"), codes().toString())
+    }
+
     // ================================================================== recompute from queue
 
     @Test
@@ -103,7 +141,7 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         assertEquals(1, jobCount(w.id), "the worker, family and enrollment events are coalesced into one job")
         assertEquals(1, drainAll().coerceAtLeast(1))
         val before = eligibility(w.id)
-        assertEquals(7, before.size)
+        assertEquals(11, before.size)
         assertEquals("unlocks_on", before["DEATH_NATURAL"]!!["state"]); assertNull(before["DEATH_NATURAL"]!!["unlocks_on"])
         assertEquals("Unlocks after board approval of the registration", before["DEATH_NATURAL"]!!["reason"])
         assertEquals("pending_approval", before["PENSION"]!!["reason_code"])
@@ -122,8 +160,8 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         val unlock = today().plusDays(365)
         assertEquals("unlocks_on", after["MARRIAGE_ASSISTANCE"]!!["state"]); assertEquals(unlock, (after["MARRIAGE_ASSISTANCE"]!!["unlocks_on"] as java.sql.Date).toLocalDate())
         assertTrue((after["MARRIAGE_ASSISTANCE"]!!["reason"] as String).endsWith("— 1 year after enrollment"), after["MARRIAGE_ASSISTANCE"]!!["reason"].toString())
-        assertEquals("not_eligible", after["EDU_SCHOLARSHIP"]!!["state"]); assertEquals("no_dependant", after["EDU_SCHOLARSHIP"]!!["reason_code"])
-        assertEquals("not_eligible", after["MATERNITY"]!!["state"]) // male worker, but the wife is 32: she is the spouse
+        assertEquals("not_eligible", after["EDU_SCHOLARSHIP"]!!["state"]); assertEquals("details_missing", after["EDU_SCHOLARSHIP"]!!["reason_code"])   // nobody wrote down yet whether the child is at school
+        assertEquals("unlocks_on", after["MATERNITY"]!!["state"]) // a man, with a daughter of 20
         assertEquals(today().plusYears(5), (death["valid_until"] as java.sql.Date).toLocalDate())
         assertEquals(today().plusYears(5).minusDays(30), (death["renewal_due_on"] as java.sql.Date).toLocalDate())
 
@@ -148,7 +186,7 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         start.countDown(); pool.shutdown(); assertTrue(pool.awaitTermination(60, TimeUnit.SECONDS))
         assertTrue(errors.isEmpty(), errors.toString())
         val rows = eligibility(w.id)
-        assertEquals(7, rows.size)
+        assertEquals(11, rows.size)
         assertEquals("unlocks_on", rows["EDU_SCHOLARSHIP"]!!["state"])
         val live = rls.run(org.bocw.platform.common.RlsContext.system()) { recompute.evaluateAsOf(w.id, recompute.today())!! }.associateBy { it.schemeCode }
         rows.forEach { (code, row) -> assertEquals(live[code]!!.state.wire, row["state"], code); assertEquals(live[code]!!.reason, row["reason"], code) }
@@ -160,14 +198,14 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         val drains = Executors.newFixedThreadPool(4); val done = (1..4).map { drains.submit<Int> { runner.drain() } }
         done.forEach { it.get(60, TimeUnit.SECONDS) }; drains.shutdown()
         drainAll()
-        others.forEach { assertEquals(7, eligibility(it.id).size) }
+        others.forEach { assertEquals(11, eligibility(it.id).size) }
         assertEquals(0, owner.queryForObject("SELECT count(*) FROM job WHERE kind = 'eligibility_recompute' AND status IN ('queued', 'running')", Int::class.java))
     }
 
     @Test
     fun `a deleted worker loses the eligibility rows`() {
         val w = enrolled(); drainAll()
-        assertEquals(7, eligibility(w.id).size)
+        assertEquals(11, eligibility(w.id).size)
         delete("/v1/workers/${w.id}", superToken(), "reason" to "duplicate record").expect(204)
         drainAll()
         assertEquals(0, eligibility(w.id).size)
@@ -183,7 +221,7 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
 
         val r = get("/v1/me/schemes", ta).expect(200)
         val list = r.body()
-        assertEquals(7, list.size())
+        assertEquals(11, list.size())
         val byCode = list.associateBy { it["scheme_code"].asText() }
         val death = byCode["DEATH_NATURAL"]!!
         assertEquals("active", death["state_chip"].asText()); assertEquals("active", death["state"].asText()); assertEquals("cash", death["benefit_type"].asText())
@@ -195,7 +233,7 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         assertFalse(byCode["PENSION"]!!.has("nominee_display")); assertFalse(byCode["EDU_SCHOLARSHIP"]!!.has("nominee_display"))
         assertEquals("unlocks_on", byCode["MARRIAGE_ASSISTANCE"]!!["state_chip"].asText()); assertEquals(today().plusDays(365).toString(), byCode["MARRIAGE_ASSISTANCE"]!!["unlocks_on"].asText())
         assertTrue(byCode["MARRIAGE_ASSISTANCE"]!!["reason"].asText().startsWith("Unlocks "))
-        assertEquals(listOf("DEATH_NATURAL", "DEATH_ACCIDENTAL", "FUNERAL_EXPENSES", "EDU_SCHOLARSHIP", "MATERNITY", "MARRIAGE_ASSISTANCE", "PENSION"), list.map { it["scheme_code"].asText() })
+        assertEquals(listOf("DEATH_NATURAL", "DEATH_ACCIDENTAL", "FUNERAL_EXPENSES", "HOSPITAL", "DISABILITY", "DISABILITY_AIDS", "SKILL_TRAINING", "EDU_SCHOLARSHIP", "MATERNITY", "MARRIAGE_ASSISTANCE", "PENSION"), list.map { it["scheme_code"].asText() })
         assertTrue(r.response.getHeader("Cache-Control")!!.let { "no-cache" in it && "private" in it })
         // reading the nominee name is audit logged (no personal data in the entry)
         assertEquals(auditBefore + 1, owner.queryForObject("SELECT count(*) FROM audit_log WHERE action = 'me.schemes.read' AND entity_id = ?", Int::class.java, a.id))
@@ -246,8 +284,10 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         val scheme = owner.queryForObject("SELECT id FROM scheme WHERE code = 'MARRIAGE_ASSISTANCE'", UUID::class.java)
         owner.update("INSERT INTO claim (id, worker_id, scheme_id, claimant_type, status) VALUES (?, ?, ?, 'worker', 'filed')", UUID.randomUUID(), w.id, scheme)
         assertEquals("claim_in_progress", chips()["MARRIAGE_ASSISTANCE"]!!["state_chip"].asText()); assertTrue(chips()["MARRIAGE_ASSISTANCE"]!!["claim_in_progress"].asBoolean())
-        // a paid claim reaches the one-claim limit after a recompute
+        // paid once: there can be a second daughter. Paid twice: that was all
         owner.update("UPDATE claim SET status = 'paid' WHERE worker_id = ?", w.id); recompute.recompute(w.id)
+        assertEquals("active", chips()["MARRIAGE_ASSISTANCE"]!!["state_chip"].asText())
+        owner.update("INSERT INTO claim (id, worker_id, scheme_id, claimant_type, status) VALUES (?, ?, ?, 'worker', 'paid')", UUID.randomUUID(), w.id, scheme); recompute.recompute(w.id)
         assertEquals("claimed", chips()["MARRIAGE_ASSISTANCE"]!!["state_chip"].asText())
         // 5 year term, so move the registration to end in 10 days: renewal due (inside 30 days)
         owner.update("UPDATE enrollment SET valid_until = ?, renewal_due_on = ? WHERE id = ?", java.sql.Date.valueOf(today().plusDays(10)), java.sql.Date.valueOf(today().minusDays(20)), w.enrollmentId)
@@ -255,6 +295,13 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         val c = chips()
         assertEquals("renewal_due", c["DEATH_NATURAL"]!!["state_chip"].asText()); assertTrue(c["DEATH_NATURAL"]!!["renewal_due"].asBoolean()); assertEquals(today().plusDays(10).toString(), c["DEATH_NATURAL"]!!["valid_until"].asText())
         assertEquals("active", c["DEATH_NATURAL"]!!["state"].asText())
+        // the renewal is with us already: nobody is told to renew a second time, on the screen or by SMS
+        post("/v1/workers/${w.id}/enrollments", w.tech.token, mapOf("membership_term" to "1y")).expect(201); recompute.recompute(w.id); sms.clear()
+        val d = chips()["DEATH_NATURAL"]!!; assertEquals("active", d["state_chip"].asText()); assertFalse(d["renewal_due"].asBoolean())
+        nightly.run(); drainAll(); assertTrue(sms.messagesTo(w.phone).isEmpty())
+        // but a form that nobody has sent to the board for a week was forgotten, and the date still counts
+        owner.update("UPDATE enrollment SET created_at = now() - interval '9 days' WHERE worker_id = ? AND status = 'captured'", w.id)
+        nightly.run(); drainAll(); assertEquals(1, sms.messagesTo(w.phone).size)
     }
 
     @Test
@@ -263,7 +310,7 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         val other = newTechIn()
         assertEquals(404, get("/v1/workers/${w.id}/schemes", other.token).status())
         val tech = get("/v1/workers/${w.id}/schemes", w.tech.token).expect(200)
-        assertEquals(7, tech.body().size()); assertTrue(tech.text().contains("Fakenomineec Three"))
+        assertEquals(11, tech.body().size()); assertTrue(tech.text().contains("Fakenomineec Three"))
         assertEquals(1, auditCountFor("worker.schemes.read", w.id))
         val admin = get("/v1/workers/${w.id}/schemes", superToken()).expect(200)
         assertFalse(admin.text().contains("Fakenomineec")); assertTrue(admin.text().contains("F***"))
@@ -305,23 +352,22 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
 
         advance(Duration.ofDays(1))
         val res = nightly.run()!!
-        assertTrue(res.recomputed >= 1); assertTrue(res.unlockNotices >= 2, "edu scholarship and marriage assistance unlock tomorrow: $res")
+        assertTrue(res.recomputed >= 1); assertTrue(res.unlockNotices >= 3, "school, marriage and birth (the daughter is 20) unlock tomorrow: $res")
         val after = eligibility(w.id)
         assertEquals("active", after["EDU_SCHOLARSHIP"]!!["state"]); assertEquals("active", after["MARRIAGE_ASSISTANCE"]!!["state"])
         assertEquals(res.date, (after["EDU_SCHOLARSHIP"]!!["unlocks_on"] as java.sql.Date).toLocalDate())
         assertEquals("Active since " + EligibilityEngine.fmt(res.date), after["EDU_SCHOLARSHIP"]!!["reason"])
         assertTrue(sms.messagesTo(w.phone).isEmpty(), "notifications go through the queue")
-        assertEquals(2, owner.queryForObject("SELECT count(*) FROM job WHERE kind = 'notification' AND payload->>'worker_id' = ? AND status = 'queued'", Int::class.java, w.id.toString()))
+        assertEquals(3, owner.queryForObject("SELECT count(*) FROM job WHERE kind = 'notification' AND payload->>'worker_id' = ? AND status = 'queued'", Int::class.java, w.id.toString()))
         drainAll()
         val sent = sms.messagesTo(w.phone)
-        assertEquals(2, sent.size)
-        assertTrue(sent.all { it.message.startsWith("BOCW సంక్షేమ బోర్డు") }, "preferred language is Telugu")
-        assertTrue(sent.any { it.message.contains("పిల్లల విద్యా ఉపకారవేతనం") })
+        assertEquals(3, sent.size)
+        assertTrue(sent.all { it.message.startsWith("Ankita: ఇప్పుడు") }, "preferred language is Telugu")
         // idempotent: a second run (e.g. a second instance a minute later) sends nothing new
         val again = nightly.run()!!
         assertEquals(0, again.unlockNotices); assertEquals(0, again.renewalNotices)
-        drainAll(); assertEquals(2, sms.messagesTo(w.phone).size)
-        assertEquals(2, owner.queryForObject("SELECT count(*) FROM eligibility_notice WHERE worker_id = ? AND kind = 'scheme_unlocked'", Int::class.java, w.id))
+        drainAll(); assertEquals(3, sms.messagesTo(w.phone).size)
+        assertEquals(3, owner.queryForObject("SELECT count(*) FROM eligibility_notice WHERE worker_id = ? AND kind = 'scheme_unlocked'", Int::class.java, w.id))
     }
 
     @Test
@@ -342,6 +388,32 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         // not before the 30 day window: a registration ending in 31 days stays quiet
         val q = enrolled(approveOn = today().minusDays(334)); owner.update("UPDATE enrollment SET valid_until = ?, renewal_due_on = ? WHERE id = ?", java.sql.Date.valueOf(today().plusDays(31)), java.sql.Date.valueOf(today().plusDays(1)), q.enrollmentId)
         drainAll(); sms.clear(); nightly.run(); drainAll(); assertTrue(sms.messagesTo(q.phone).isEmpty())
+    }
+
+    @Test
+    fun `a worker who takes back the yes to reminders sees no benefits and gets no SMS until they say yes again`() {
+        val w = enrolled(approveOn = today().minusDays(335))
+        owner.update("UPDATE enrollment SET membership_term = '1y', valid_until = ?, renewal_due_on = ? WHERE id = ?", java.sql.Date.valueOf(today().plusDays(30)), java.sql.Date.valueOf(today()), w.enrollmentId)
+        drainAll(); sms.clear()
+        val me = workerToken(w.id)
+        val yes = get("/v1/workers/${w.id}/consents", me).expect(200).body().first { it["purpose"].asText() == "benefit_tracking" && !it.hasNonNull("withdrawn_at") }["id"].asText()
+        post("/v1/workers/${w.id}/consents/$yes/withdraw", me).expect(200); drainAll()
+        val off = get("/v1/me/schemes", me).expect(200).body()
+        assertTrue(off.all { it["state"].asText() == "not_eligible" && it["reason_code"].asText() == "paused" && !it.hasNonNull("renewal_due_on") }, off.toString())
+        nightly.run(); drainAll()
+        assertTrue(sms.messagesTo(w.phone).isEmpty(), "no reminder after the no")
+
+        consent(w.tech, w.id, "benefit_tracking").expect(201); drainAll()
+        assertEquals("active", eligibility(w.id)["DEATH_NATURAL"]!!["state"])
+        nightly.run(); drainAll()
+        assertEquals(1, sms.messagesTo(w.phone).size)
+        // a message that was already waiting when the worker said no isn't sent either
+        val q = enrolled(approveOn = today().minusDays(335))
+        owner.update("UPDATE enrollment SET membership_term = '1y', valid_until = ?, renewal_due_on = ? WHERE id = ?", java.sql.Date.valueOf(today().plusDays(30)), java.sql.Date.valueOf(today()), q.enrollmentId)
+        drainAll(); nightly.run()
+        val given = get("/v1/workers/${q.id}/consents", workerToken(q.id)).expect(200).body().first { it["purpose"].asText() == "benefit_tracking" }["id"].asText()
+        post("/v1/workers/${q.id}/consents/$given/withdraw", workerToken(q.id)).expect(200); drainAll()
+        assertTrue(sms.messagesTo(q.phone).isEmpty())
     }
 
     @Test
@@ -467,7 +539,7 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         assertEquals(1, owner.queryForObject("SELECT count(*) FROM job WHERE kind = 'eligibility_recompute' AND status = 'queued' AND payload->>'fanout' = 'true'", Int::class.java))
         // draining with the real handler finishes the walk: every worker has rows
         drainAll()
-        ws.forEach { assertEquals(7, eligibility(it.id).size) }
+        ws.forEach { assertEquals(11, eligibility(it.id).size) }
         events.hashCode() // bean wiring check
     }
 

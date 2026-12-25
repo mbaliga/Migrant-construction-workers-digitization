@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by apps/tools/worker_texts.py from the words of the iPhone app and the website. Change them there, then run it. -->
+<resources>
+    <string name="core_beta_notice">இது ட்ரையல் ஆப். யாருடைய உண்மையான விவரத்தையும் டைப் செய்யாதீர்கள்.</string>
+    <string name="core_listen">ஆடியோ கேட்க</string>
+    <string name="core_stop">நிறுத்த</string>
+    <string name="core_back">பின்னால்</string>
+    <string name="core_retry">மறுபடியும் முயற்சி செய்யுங்கள்</string>
+    <string name="core_take_me_back">வேண்டாம், திரும்பிப் போங்கள்</string>
+    <string name="core_offline_saved">சிக்னல் இல்லை. இது உங்கள் போனில் சேவ் ஆனது.</string>
+    <string name="core_err_offline">சிக்னல் இல்லை. கொஞ்ச நேரம் கழித்து முயற்சி செய்யுங்கள்.</string>
+    <string name="core_err_session">மறுபடியும் லாகின் செய்யுங்கள்.</string>
+    <string name="core_err_forbidden">இதை நீங்கள் செய்ய முடியாது.</string>
+    <string name="core_err_not_found">இது இங்கே இல்லை.</string>
+    <string name="core_err_conflict">வேறு ஒருவர் இதை மாற்றிவிட்டார். இன்னொரு முறை பார்த்து, மீண்டும் சேவ் செய்யுங்கள்.</string>
+    <string name="core_err_validation">நீங்கள் டைப் செய்ததில் ஏதோ தப்பு. மறுபடியும் பாருங்கள்.</string>
+    <string name="core_err_rate_limited">நிறைய முறை முயற்சி செய்துவிட்டீர்கள். கொஞ்சம் காத்திருங்கள்.</string>
+    <string name="core_err_generic">ஏதோ தப்பு நடந்துவிட்டது. மறுபடியும் முயற்சி செய்யுங்கள்.</string>
+    <string name="core_name">அங்கிதா</string>
+    <string name="core_on_this_phone">இந்த போனில்</string>
+    <string name="core_cloud">எங்கள் கம்ப்யூட்டரில்</string>
+    <string name="core_up_to_date">எல்லாம் புதுசாக இருக்கிறது</string>
+    <string name="core_offline_queued">சிக்னல் இல்லை. %1$d மாற்றங்கள் பிறகு போகும்.</string>
+    <string name="core_queued">%1$d மாற்றங்கள் அனுப்ப வேண்டும்</string>
+    <string name="core_emulation_banner">%1$s ஆகப் பார்க்கிறீர்கள் · பார்க்க மட்டும் முடியும் · இன்னும் %2$s</string>
+    <string name="core_emulation_end">முடிக்க</string>
+    <string name="core_biometric_title">இது நீங்கள்தான் என்று காட்டுங்கள்</string>
+    <string name="core_biometric_subtitle">கையெழுத்துக்கு விரலை வையுங்கள்</string>
+    <string name="core_cancel">வேண்டாம்</string>
+    <string name="core_err_biometric_cancelled">விரல் சரிபார்ப்பு நின்றுவிட்டது.</string>
+    <string name="core_err_biometric_unavailable">முதலில் இந்த போனில் விரல் ரேகை அல்லது லாக் வையுங்கள்.</string>
+    <string name="core_err_read_only">இங்கே பார்க்க மட்டும்தான் முடியும்.</string>
+    <string name="core_err_device_revoked">ஆபீஸ் இந்த போனை நிறுத்திவிட்டது. புது கோட் கேளுங்கள்.</string>
+    <string name="core_err_not_configured">இது இன்னும் தொடங்கவில்லை.</string>
+</resources>

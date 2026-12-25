@@ -1,16 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- TODO(translation): MACHINE PLACEHOLDER Telugu strings. Human review by a native speaker is required before release (docs/TODO-PRODUCTION.md). -->
+<!-- Written by apps/tools/worker_texts.py from the words of the iPhone app and the website. Change them there, then run it. -->
 <resources>
-    <string name="core_beta_notice">బీటా: నమూనా సమాచారం మాత్రమే. ఎవరి నిజమైన వివరాలూ నమోదు చేయవద్దు.</string>
+    <string name="core_beta_notice">ఇది ట్రయల్ యాప్. ఎవరి అసలు వివరాలూ టైప్ చేయకండి.</string>
     <string name="core_listen">వినండి</string>
     <string name="core_stop">ఆపండి</string>
-    <string name="core_back">వెనుకకు</string>
+    <string name="core_back">వెనక్కి</string>
     <string name="core_retry">మళ్ళీ ప్రయత్నించండి</string>
-    <string name="core_take_me_back">నన్ను వెనక్కి తీసుకెళ్ళండి</string>
+    <string name="core_take_me_back">వద్దు, వెనక్కి వెళ్ళండి</string>
+    <string name="core_offline_saved">సిగ్నల్ లేదు. ఇది మీ ఫోన్‌లో సేవ్ అయి ఉన్నది.</string>
+    <string name="core_err_offline">సిగ్నల్ లేదు. కాసేపాగి ప్రయత్నించండి.</string>
+    <string name="core_err_session">మళ్ళీ లాగిన్ అవ్వండి.</string>
+    <string name="core_err_forbidden">మీరు ఇది చేయలేరు.</string>
+    <string name="core_err_not_found">ఇది ఇక్కడ లేదు.</string>
+    <string name="core_err_conflict">వేరేవాళ్ళు దీన్ని మార్చారు. మరోసారి చూసి, మళ్ళీ సేవ్ చేయండి.</string>
+    <string name="core_err_validation">మీరు టైప్ చేసిన దాంట్లో ఏదో తప్పు ఉంది. మళ్ళీ చూడండి.</string>
+    <string name="core_err_rate_limited">చాలాసార్లు ప్రయత్నించారు. కాసేపు ఆగండి.</string>
+    <string name="core_err_generic">ఏదో తప్పు జరిగింది. మళ్ళీ ప్రయత్నించండి.</string>
+    <string name="core_name">అంకిత</string>
     <string name="core_on_this_phone">ఈ ఫోన్‌లో</string>
     <string name="core_cloud">క్లౌడ్</string>
     <string name="core_up_to_date">తాజాగా ఉంది</string>
-    <string name="core_offline_saved">సిగ్నల్ లేదు: ఈ ఫోన్‌లో సేవ్ అయినది చూపిస్తున్నాం</string>
     <string name="core_offline_queued">సిగ్నల్ లేదు: %1$d మార్పులు తర్వాత పంపబడతాయి</string>
     <string name="core_queued">%1$d మార్పులు పంపడానికి వేచి ఉన్నాయి</string>
     <string name="core_emulation_banner">%1$s గా చూస్తున్నారు · చదవడానికి మాత్రమే · %2$s మిగిలింది</string>
@@ -18,18 +27,9 @@
     <string name="core_biometric_title">ఇది మీరే అని నిర్ధారించండి</string>
     <string name="core_biometric_subtitle">సంతకం చేయడానికి వేలిముద్ర సెన్సార్‌ను తాకండి</string>
     <string name="core_cancel">రద్దు చేయి</string>
-    <string name="core_err_offline">సిగ్నల్ లేదు. మీ డేటా ఈ ఫోన్‌లో సురక్షితంగా ఉంది; సిగ్నల్ వచ్చాక మళ్ళీ ప్రయత్నించండి.</string>
-    <string name="core_err_session">దయచేసి మళ్ళీ లాగిన్ అవ్వండి.</string>
     <string name="core_err_biometric_cancelled">వేలిముద్ర తనిఖీ రద్దు అయింది.</string>
     <string name="core_err_biometric_unavailable">ముందుగా ఈ ఫోన్‌లో వేలిముద్ర లేదా స్క్రీన్ లాక్ సెట్ చేయాలి.</string>
     <string name="core_err_read_only">టెక్‌గా చూడటం చదవడానికి మాత్రమే.</string>
     <string name="core_err_device_revoked">ఈ ఫోన్‌ను ఆఫీస్ తొలగించింది. కొత్త ఆహ్వానం అడగండి.</string>
-    <string name="core_err_forbidden">దీనికి మీకు అనుమతి లేదు.</string>
-    <string name="core_err_not_found">కనుగొనబడలేదు.</string>
-    <string name="core_err_conflict">దీన్ని మరొకరు మార్చారు. ఆఫీస్ సమీక్షిస్తుంది.</string>
-    <string name="core_err_validation">దయచేసి గుర్తించిన వివరాలను సరిచూడండి.</string>
-    <string name="core_err_rate_limited">చాలా ప్రయత్నాలు. కొంచెం ఆగండి.</string>
     <string name="core_err_not_configured">ఈ సైన్-ఇన్ ఇంకా సెట్ కాలేదు.</string>
-    <string name="core_err_generic">ఏదో తప్పు జరిగింది. మళ్ళీ ప్రయత్నించండి.</string>
-    <string name="core_name">అంకిత</string>
 </resources>

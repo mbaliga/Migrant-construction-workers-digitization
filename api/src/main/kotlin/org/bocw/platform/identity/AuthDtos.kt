@@ -28,15 +28,22 @@ data class OtpVerifyBody(
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class WorkerChoiceBody(
     @field:NotBlank @field:Size(max = 100) @field:Schema(description = "`choice_ticket` from the 409 `worker_choice_needed`") val choiceTicket: String = "",
-    @field:NotBlank @field:Size(min = 4, max = 40) @field:Schema(example = "1234", description = "The last four or more digits of the worker's registration or receipt number")
-    val lastDigits: String = "",
+    @field:Size(max = 40) @field:Schema(example = "1234", description = "The last four or more digits of the worker's registration or receipt number") val lastDigits: String = "",
+    @field:Size(max = 12) @field:Schema(description = "Instead of `last_digits`: the worker's PIN") val pin: String? = null,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
-data class WorkerCodeLoginBody(@field:NotBlank @field:Size(max = 32) @field:Schema(example = "K7M2Q-9XH4P") val code: String = "")
+data class WorkerCodeLoginBody(
+    @field:NotBlank @field:Size(max = 32) @field:Schema(example = "K7M2Q-9XH4P") val code: String = "",
+    @field:Size(min = 16, max = 64) @field:Schema(description = "Made up by the app, the same for every try from one screen. When the answer to a right code gets lost, the same code with the same `attempt` works once more within ten minutes")
+    val attempt: String? = null,
+)
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
-data class PinSetBody(@field:NotBlank @field:Size(min = 4, max = 4) @field:Schema(example = "4821") val pin: String = "")
+data class PinSetBody(
+    @field:NotBlank @field:Size(min = 4, max = 4) @field:Schema(example = "4821") val pin: String = "",
+    @field:Size(max = 200) @field:Schema(description = "The refresh token of this phone: every other phone is signed out then") val refreshToken: String? = null,
+)
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class PinLoginBody(

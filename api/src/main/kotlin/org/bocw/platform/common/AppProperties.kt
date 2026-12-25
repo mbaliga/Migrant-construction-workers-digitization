@@ -33,7 +33,16 @@ data class AppProperties(
         /** Beta server only (no real SMS there): one 6-digit code every sample worker can sign in with. Blank = random codes. Refused outside profile `beta`. */
         val testerOtp: String = "",
         val otpPerPhonePerHour: Int = 5,
-        val otpPerIpPerHour: Int = 30,
+        /** High on purpose: a labour camp often shares one address. Messages go to known numbers only, and wrong codes have their own limit below. */
+        val otpPerIpPerHour: Int = 600,
+        /** Wrong codes from one address (an hour, a day) before it has to wait. Above the number for everybody (an hour), each address gets a sixth of its tries. */
+        val otpFailuresPerIpPerHour: Int = 100,
+        val otpFailuresPerIpPerDay: Int = 400,
+        val otpFailuresPerHour: Int = 3000,
+        /** The same for wrong PINs. The SMS way in stays open. */
+        val pinFailuresPerIpPerHour: Int = 30,
+        val pinFailuresPerIpPerDay: Int = 100,
+        val pinFailuresPerHour: Int = 500,
         val pinMaxFailures: Int = 5,
         val pinBcryptStrength: Int = 12,
         /** How long a member of staff has to make their PIN after an admin added them or opened the set-up again. */

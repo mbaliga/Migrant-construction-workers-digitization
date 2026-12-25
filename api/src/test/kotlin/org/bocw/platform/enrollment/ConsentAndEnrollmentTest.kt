@@ -108,6 +108,10 @@ class ConsentAndEnrollmentTest : EnrollmentTestBase() {
         consent(tech, id, "benefit_tracking", mapOf("notice_version" to "v2")).expect(201)
         activate(tech, id).expect(200)
         assertTrue(jobCount(id) >= 1)
+        // yes to two versions of the notice: one no ends both
+        val newer = consent(tech, id, "benefit_tracking", mapOf("notice_version" to "v3")).expect(201).body()["id"].asText()
+        post("/v1/workers/$id/consents/$newer/withdraw", tech.token).expect(200)
+        assertEquals(listOf("enrollment"), get("/v1/workers/$id", tech.token).body()["consents"].map { it.asText() })
     }
 
     // ---------------------------------------------------------------- enrollment

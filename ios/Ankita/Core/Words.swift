@@ -141,3 +141,27 @@ enum Day {
         text(calendar.date(byAdding: .day, value: days, to: now)!)
     }
 }
+
+/// The notice of apps/tools/consent_notice.py: Text/consent_notice.json, the same words as in the Android apps.
+struct ConsentNotice: Decodable {
+    struct Part: Decodable { var heading: String?; var lines: [String] }
+    struct Text: Decodable { var code, title, ask, yes, no: String
+        var again: [Part]
+
+        /// All of it in the order it is read out, and then the two answers.
+        var everything: [String] { spoken + [yes, no] }
+        var spoken: [String] { [title] + again.flatMap { part in (part.heading.map { [$0] } ?? []) + part.lines } + [ask] }
+    }
+
+    var version: String
+    var languages: [Text]
+
+    static let shared: ConsentNotice = {
+        guard let url = Bundle.main.url(forResource: "consent_notice", withExtension: "json"), let data = try? Data(contentsOf: url),
+              let notice = try? JSONDecoder().decode(ConsentNotice.self, from: data)
+        else { fatalError("Text/consent_notice.json is missing or broken") }
+        return notice
+    }()
+
+    func text(_ language: Language) -> Text { languages.first { $0.code == language.rawValue } ?? languages[0] }
+}

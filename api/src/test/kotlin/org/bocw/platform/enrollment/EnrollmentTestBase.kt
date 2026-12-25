@@ -133,7 +133,7 @@ abstract class EnrollmentTestBase : FieldopsTestBase() {
             item2 = FormItem2Caste(category),
             item3 = FormItem3Age(dob = org.bocw.shared.date.LocalDate(dob.year, dob.monthValue, dob.dayOfMonth), age = 35),
             item4 = FormItem4Guardian("Fake Father One"),
-            item5Dependants = listOf(FormDependantRow("Fake Spouse One", "spouse", 32), FormDependantRow("Fake Child One", "son", 8), FormDependantRow("Fake Child Two", "daughter", 5)),
+            item5Dependants = listOf(FormDependantRow("Fake Spouse One", "spouse", 32), FormDependantRow("Fake Child One", "son", 8), FormDependantRow("Fake Child Two", "daughter", 20)),
             item6Nominee = FormItem6Nominee(fullName = nomineeName, fatherOrHusbandName = name, age = nomineeAge, relationship = nomineeRelation, phone = "+919812345678",
                 guardianName = guardian, bankAccountNo = "998877665544", ifsc = "SBIN0001234"),
             item7PermanentAddress = FormAddress("H.No 1-2, Fake Village"),

@@ -20,7 +20,16 @@ rm workbook.xlsx
 ```
 
 It prints counts, and writes a list such as `HYD!120,mobile.unusable` (tab, line, what is wrong) into `/opt/ankita/imports`. Neither says who anybody is.
-Run it again with a newer copy at any time: unchanged people are left alone, and what staff typed in since is not overwritten.
+Run it again with a newer copy at any time: unchanged people are left alone, and what staff typed in since is not overwritten, the number of the card
+included. Somebody enrolled in the Field app is found by that number too. A mobile or a receipt that is new or changed does not make a second person: the
+same name, village and camp are enough when nobody else in the copy fits. Where they are not, the line is added and the report says `maybe_here_already`.
+`line_not_loaded` is a line that could not be stored; the others were. `maybe_removed_earlier` is a line left out because somebody with that name, village and camp was erased or is hidden: if it is another person, enrol them with a form.
+`added_but_name_was_removed` is a line that was added although somebody of the same name in that district was erased, because the line says too little to tell: ask, and
+delete it again if it is them. `added_but_mobile_was_removed` and `added_but_card_was_removed` say the same about a mobile or a card number under another name: a family shares phones, or it is that person with the
+name written differently. `removed_earlier` is a line left out because that very person was erased or is hidden; with a record they have now, the line goes there. A card number alone is a guess, so the
+report then says `maybe_removed_earlier`. With `removed_but_similar_in_use` somebody of nearly that name uses the same mobile: if it is the same person, write
+their card down on that record. All of this also holds for somebody who was enrolled in the app and never was on the list. `mobile.now_shared` means that a mobile somebody here had alone is shared from
+now on: look them up, because without a PIN and a card number they need a sign-in code from staff.
 
 ## What it does with a line
 
@@ -30,9 +39,10 @@ Run it again with a newer copy at any time: unchanged people are left alone, and
 | Dates | Read in every way the sheet has them. One before 2023 or in the future is a typing error: the camp stays, without a date. |
 | Blank "card delivered" | `unknown`, never "no". |
 | Same person twice | Joined on card number, or on name with mobile or receipt, **only when the names agree**. Joining two people would show one of them the other's record. |
-| Same card number, different names | Nobody keeps it as a way in, and both are marked `registration_clash` for the office. |
+| Same card number, different names | Nobody keeps it as a way in, and both are marked `registration_clash` for the office. If staff read the number off somebody's card here, that person keeps it, only the new line is marked, and the report says `registration.kept_by_staff`. |
+| A card number that does not fit the board's pattern | Marked `registration_odd`. It still opens the record with the PIN, unless two people have it. It never joins two lines. |
 | Similar names on one mobile | Left apart and marked `maybe_twice`: a brother looks like this too. |
-| Names, mobiles, villages, card and receipt numbers | Encrypted under each worker's own key, with keyed hashes for searching. Erasing a worker destroys the key, and the hash stops the next import from bringing them back. |
+| Names, mobiles, villages, card and receipt numbers | Encrypted under each worker's own key, with keyed hashes for searching. Erasing a worker destroys the key, and the hashes of everything the list ever said about them stop the next import from bringing them back. |
 | Field techs' phones | Not filled with imported people. A tech looks one person up, and that look is logged. |
 
 ## Who sees what

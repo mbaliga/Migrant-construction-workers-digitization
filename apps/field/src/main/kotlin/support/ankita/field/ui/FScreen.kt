@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import support.ankita.core.ui.Picture
 import support.ankita.core.ui.ScreenScaffoldTop
+import support.ankita.core.ui.ScreenTitle
 import support.ankita.field.FieldApp
 
 val LocalFieldApp = staticCompositionLocalOf<FieldApp> { error("FieldApp not provided") }
@@ -25,11 +26,12 @@ val LocalReadOnly = staticCompositionLocalOf { false }
 
 @Composable
 fun FScreen(title: String, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}, picture: Int? = null, content: @Composable ColumnScope.() -> Unit) {
-    Scaffold(topBar = { ScreenScaffoldTop(title, onBack, actions) }) { padding ->
+    Scaffold(topBar = { ScreenScaffoldTop(onBack, actions) }) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            ScreenTitle(title)
             if (picture != null) Picture(picture, size = 112.dp)
             content()
         }

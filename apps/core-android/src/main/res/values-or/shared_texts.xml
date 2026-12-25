@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by apps/tools/worker_texts.py from the words of the iPhone app and the website. Change them there, then run it. -->
+<resources>
+    <string name="core_beta_notice">ଏହା ଟ୍ରାଏଲ୍ ଆପ୍। କାହାରି ଅସଲି ତଥ୍ୟ ଲେଖନ୍ତୁ ନାହିଁ।</string>
+    <string name="core_listen">ଶୁଣନ୍ତୁ</string>
+    <string name="core_stop">ବନ୍ଦ କରନ୍ତୁ</string>
+    <string name="core_back">ପଛକୁ</string>
+    <string name="core_retry">ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ</string>
+    <string name="core_take_me_back">ନାହିଁ, ଫେରିଯାଆନ୍ତୁ</string>
+    <string name="core_offline_saved">ନେଟୱର୍କ ନାହିଁ। ଏହା ଆପଣଙ୍କ ଫୋନରେ ସେଭ୍ ଥିବା ତଥ୍ୟ।</string>
+    <string name="core_err_offline">ନେଟୱର୍କ ନାହିଁ। କିଛି ସମୟ ପରେ ଚେଷ୍ଟା କରନ୍ତୁ।</string>
+    <string name="core_err_session">ପୁଣି ଲଗ୍ ଇନ୍ କରନ୍ତୁ।</string>
+    <string name="core_err_forbidden">ଆପଣ ଏହା କରିପାରିବେ ନାହିଁ।</string>
+    <string name="core_err_not_found">ଏହା ଏଠାରେ ନାହିଁ।</string>
+    <string name="core_err_conflict">ଅନ୍ୟ କେହି ଏହାକୁ ବଦଳାଇଛନ୍ତି। ଆଉ ଥରେ ଦେଖନ୍ତୁ, ତାପରେ ପୁଣି ସେଭ୍ କରନ୍ତୁ।</string>
+    <string name="core_err_validation">ଆପଣ ଯାହା ଲେଖିଛନ୍ତି, ସେଥିରେ କିଛି ଭୁଲ୍ ଅଛି। ପୁଣି ଦେଖନ୍ତୁ।</string>
+    <string name="core_err_rate_limited">ବହୁତ ଥର ଚେଷ୍ଟା ହୋଇଗଲା। ଟିକେ ରୁହନ୍ତୁ।</string>
+    <string name="core_err_generic">କିଛି ଭୁଲ୍ ହୋଇଗଲା। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।</string>
+    <string name="core_name">ଅଙ୍କିତା</string>
+    <string name="core_on_this_phone">ଏହି ଫୋନରେ</string>
+    <string name="core_cloud">ଆମ କମ୍ପ୍ୟୁଟରରେ</string>
+    <string name="core_up_to_date">ସବୁ ନୂଆ ଅଛି</string>
+    <string name="core_offline_queued">ନେଟୱର୍କ ନାହିଁ। %1$dଟି ବଦଳ ପରେ ପଠାଯିବ।</string>
+    <string name="core_queued">%1$dଟି ବଦଳ ପଠାଯିବାକୁ ବାକି ଅଛି</string>
+    <string name="core_emulation_banner">%1$s ଭାବେ ଦେଖୁଛନ୍ତି · କେବଳ ଦେଖିହେବ · ଆଉ %2$s</string>
+    <string name="core_emulation_end">ବନ୍ଦ କରନ୍ତୁ</string>
+    <string name="core_biometric_title">ଏହା ଆପଣ ବୋଲି ଦେଖାନ୍ତୁ</string>
+    <string name="core_biometric_subtitle">ଦସ୍ତଖତ ପାଇଁ ଆଙ୍ଗୁଠି ରଖନ୍ତୁ</string>
+    <string name="core_cancel">ବାତିଲ</string>
+    <string name="core_err_biometric_cancelled">ଆଙ୍ଗୁଠି ଯାଞ୍ଚ ବନ୍ଦ ହୋଇଗଲା।</string>
+    <string name="core_err_biometric_unavailable">ଆଗ ଏହି ଫୋନରେ ଆଙ୍ଗୁଠି କିମ୍ବା ଲକ୍ ସେଟ୍ କରନ୍ତୁ।</string>
+    <string name="core_err_read_only">ଏଠି କେବଳ ଦେଖିହେବ।</string>
+    <string name="core_err_device_revoked">ଅଫିସ ଏହି ଫୋନ ବନ୍ଦ କରିଛି। ନୂଆ କୋଡ୍ ମାଗନ୍ତୁ।</string>
+    <string name="core_err_not_configured">ଏହା ଏବେ ଚାଲୁ ହୋଇନାହିଁ।</string>
+</resources>

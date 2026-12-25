@@ -36,6 +36,23 @@ Any other provider works the same way: the script only needs a fresh Ubuntu 24.0
 | `ankita update` | backs up, fetches the current code, restarts |
 | `ankita reseed --yes` | wipes what testers typed and reloads the sample people |
 
+A deleted record stays in the backups until they are thrown away: 7 days on the server, and 7 more in the provider's snapshots of it. The privacy page
+says 14 days, so keep no more than 7 daily snapshots, delete manual ones, and change that page first if this ever changes. Old
+archives go on time even when a new one cannot be made (only the newest always stays), and every `ankita` command then says that the last backup failed.
+
+The ids of deleted records, and nothing else, are copied every ten minutes to `/opt/ankita/deleted-records.txt`, outside the database. `ankita restore`
+hides the records that came back before anybody can sign in, and the server deletes them again by itself. If the database could not be read before it
+was replaced, the command says since when the list may be incomplete: ask every admin what they deleted after that. A restore
+also signs everybody out and lists what somebody has to check by hand: access, mobile numbers, permissions and hidden records are as they were on the day of the
+backup.
+
+A restore loads the backup beside the database that is there and only then puts it in its place, so a damaged file changes nothing. What was there before
+is kept as `before-restore-….tar` for 7 days, and `ankita restore` with that file goes back to it. This needs free disk space of about twice the data.
+
+To move to another machine: stop the old server (`docker compose` down, or switch the machine off). Create the new one **without** the launch script, because that script starts the
+server with new keys. Make the folder `/opt/ankita` there and copy three files from the old machine into it: `beta.env` (the keys), `deleted-records.txt` (what must
+not come back) and the newest backup. Only then run the launch script by hand, and `ankita restore FILE` after it. Without `deleted-records.txt` nothing on the new machine knows which records were deleted after the backup, and the restore says so.
+
 Backups stay on the same server, so also turn on the provider's automatic snapshots. A backup is useless without the two `BOCW_` keys from
 `ankita secrets`.
 
@@ -66,10 +83,12 @@ The *Android beta* workflow builds both apps against `https://api.ankita.support
 
 - `ankita-beta-apks`: install directly on a phone, no Play account needed. App ids end in `.beta`, so they sit beside the Play versions. They are
   signed with a throwaway key, so uninstall the old one before installing a newer one.
+- Phones: Android 8 or newer. A field tech's phone also needs a screen lock (a PIN is enough), and with Android 8 to 10 a fingerprint reader: forms are
+  signed with a key that Android keeps behind it. The worker app needs neither.
 - `ankita-play-bundles`: for Google Play. Unsigned until the upload key below exists.
 
 The look, the pictures and the launcher icons follow [site/BRAND.md](../site/BRAND.md): Ankita is a white ladder on peacock, Ankita Field a peacock
-ladder on marigold. The worker app is in English, Telugu and Hindi; the Field app is in English.
+ladder on marigold. The worker app is in the same eight languages as the website and the iPhone app; the Field app is in English, with the consent notice in all eight.
 *Apps with server* uses both apps on an emulator against this whole server: a worker's code, office staff with code and PIN, a field tech who joins with a
 one-time code and signs a check-in, and a record that a field tech, the worker and an admin delete together.
 
@@ -106,7 +125,7 @@ The beta must not hold them. This is a decision for the NGO, and each line below
 | **Anyone with the tester code can sign in** as any sample worker | A DLT-registered SMS provider, and the `prod` profile (it refuses the tester code) |
 | **The sample staff numbers share one PIN** and everybody's code is the same | Real SMS codes. Then every person has their own number, code and PIN; the sample staff exist only on test servers |
 | **Aadhaar** checks are simulated and there is no Aadhaar vault | The licensed AUA/KUA partner connected, and UIDAI's storage rules met. Until then collect no Aadhaar numbers |
-| **Scheme amounts and rules are placeholders**, so the app can tell a worker something false about money | Each scheme checked against the board's current notification |
+| **Scheme amounts and rules are placeholders**, so the app can tell a worker something false about money | Each scheme checked against the board's current notification. Money for school is switched off, because the board's list on the website does not have it. If the board pays it: `UPDATE scheme SET deleted_at = NULL WHERE code = 'EDU_SCHOLARSHIP'; UPDATE eligibility SET recheck_on = current_date;`, and workers see it from the next night on |
 | **Form reading, speech and translation are canned samples** | Real engines, measured on real Form XXVII scans |
 | **Encryption keys sit on the same server as the data** | A cloud key service with separate access |
 | **Backups are on the same machine**, no point-in-time recovery | Managed Postgres and off-server backups in India, with a tested restore |

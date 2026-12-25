@@ -2,18 +2,18 @@
 "latin": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~·×–‘’“”",
 "deva": "ँंअआइईउऊएऐऑओऔकखगघचछजझञटठडढतथदधनपफबभमयरलवशषसह़ािीुूेैॉोौ्।",
 "telu": "ంఅఆఇఈఉఎఏఒఓకగచఛజటడణతథదధనపఫబభమయరలళవశషసహాిీుూెేైొోౌ్‌",
-"knda": "ಂಅಆಇಈಊಎಏಒಓಕಖಗಚಜಟಡಣತಥದಧನಪಫಬಭಮಯರಲಳವಶಷಸಹಾಿೀುೂೃೆೇೈೊೋೌ್‌",
+"knda": "ಂಅಆಇಈಉಊಎಏಒಓಕಖಗಚಜಟಡಣತಥದಧನಪಫಬಭಮಯರಲಳವಶಷಸಹಾಿೀುೂೃೆೇೈೊೋೌ್‌",
 "taml": "ஃஅஆஇஉஊஎஏஐஒகஙசஜஞடணதநனபமயரறலளழவஷஸாிீுூெேைொோ்",
 "orya": "।ଁଂଅଆଇଉଏଓକଖଗଘଙଚଛଜଝଞଟଠଡଢଣତଥଦଧନପଫବଭମଯରଲଳଶଷସହ଼ାିୀୁୂୃେୋୌ୍ୟୱ‌",
 "arab": "،؟آؤئابتجحخدذرزسشصضطظعغفقلمنوِٹپچڈڑکگںھہیے۔",
 "texts": {
-"ta": "698261ccc5f0ffc802e7ec7769a9e9e02dbc97c13cc6cd14503bd6ab35e4b5f5",
-"bho": "34133ddabeaa4ff2b2a17a9248da616f11baa8bc2b3a6dc2f5d8de3bbdddf035",
-"kn": "ca0cc58d768e6f48a862c0c05cec80f771dd372894157d515ff106e18aedea9e",
-"ur": "aa046add8f74d41fa713a113c43c6c66a2b0b01947c9cde8cd0ae0279daf37df",
-"en": "58ceaa5f3d4cdfae8c64d26bf29e14da8550fe7a8c708ae5d90018d4a85fcde0",
-"hi": "0fb170c008705bd9fb2f38cb561ab4cbf73290553f01e6cf52793028758f215e",
-"or": "31a867dbc073cd410ae99efd770ced4f9931fb8b09d303dac6b721edbb0e33d3",
-"te": "3eecc65e56c4a48c78023f65fbd504d992e085e437dd4921f5b17a07390c343f"
+"ta": "9976817cdccc387a3dbb79a474de59eae4f3133c140937526b8d03f4a9359fcd",
+"bho": "5fe5c1988f9a3436a7ee9c4da4e06dabeabddf9a7144fec3a21a771b02074998",
+"kn": "bfd44e5305449abaf650cd0996e69d9fb7ed67b8d01ed094c21c23f84f9a21fe",
+"ur": "d5ca3bc9f15dc704fa8f7ecfd94ab2f069ba65ed8cc3bf5851af7f0fb9cd5b7d",
+"en": "a8d74638a9aa56b7bcdaaf25c3282b3b3b44a732f0f7b2374f2e6b517945f4cf",
+"hi": "e6a906d04ebd5a377426ff76e53290b02f9687ff36bd13fa8698ccd0a07e4f90",
+"or": "0ce4e3808dc67398cb4d991b3b739345bb5c00a228d53b56b4834ce3ae61d1fc",
+"te": "15986e86e65dd64576419f9cd6e2a75f5e1169719cc42ebbf368971228a8a1f4"
 }
 }

@@ -34,8 +34,6 @@ import support.ankita.api.http.ApiException
 import support.ankita.api.model.DashboardResponse
 import support.ankita.api.model.TechCreateRequest
 import support.ankita.api.model.TechItem
-import support.ankita.api.model.WorkerFields
-import support.ankita.api.model.WorkerListItem
 import support.ankita.api.routing.Capabilities
 import support.ankita.api.routing.RoomSet
 import support.ankita.api.validation.FormRules
@@ -44,7 +42,6 @@ import support.ankita.core.ui.Dates
 import support.ankita.core.ui.ErrorText
 import support.ankita.core.ui.InputField
 import support.ankita.core.ui.Load
-import support.ankita.core.ui.QuietButton
 import support.ankita.core.ui.StateChip
 import support.ankita.core.ui.StateGlyph
 import support.ankita.core.ui.rememberLoad
@@ -61,7 +58,7 @@ private sealed interface AdminScreen {
     data class ViewAs(val tech: TechItem) : AdminScreen
 }
 
-/** Admin rooms on the phone: Overview, Field team (invite, view as tech), Conflicts, Add/correct worker. Tabs follow capabilities. */
+/** Admin rooms on the phone: Overview, Field team (invite, view as tech), Conflicts. A worker is put right on the office page of the website, where their whole record is in sight. Tabs follow capabilities. */
 @Composable
 fun AdminRooms(set: RoomSet.AdminRooms, onSignedOut: () -> Unit, onEmulationStarted: () -> Unit) {
     val app = LocalFieldApp.current
@@ -73,7 +70,6 @@ fun AdminRooms(set: RoomSet.AdminRooms, onSignedOut: () -> Unit, onEmulationStar
         add(Tab("overview", stringResource(R.string.f_tab_overview), Icons.Filled.Home))
         if (Capabilities.INVITE_TECH in caps || Capabilities.EMULATE_TECH in caps) add(Tab("team", stringResource(R.string.f_tab_team), Icons.Filled.Person))
         if (Capabilities.REVIEW_CONFLICTS in caps) add(Tab("conflicts", stringResource(R.string.f_tab_conflicts), Icons.Filled.Warning))
-        if (Capabilities.OVERRIDE_WORKER in caps) add(Tab("add", stringResource(R.string.f_tab_add), Icons.Filled.Add))
     }
     val signOut = {
         scope.launch {
@@ -90,7 +86,6 @@ fun AdminRooms(set: RoomSet.AdminRooms, onSignedOut: () -> Unit, onEmulationStar
             when (key) {
                 "team" -> TeamScreen(caps, onInvite = { screen = AdminScreen.Invite }, onViewAs = { screen = AdminScreen.ViewAs(it) })
                 "conflicts" -> ConflictsScreen()
-                "add" -> AddOrOverrideScreen()
                 else -> OverviewScreen(caps, signOut)
             }
         }
@@ -316,7 +311,7 @@ private fun ViewAsScreen(tech: TechItem, onBack: () -> Unit, onStarted: () -> Un
     }
 }
 
-/** A9 Conflicts (read here; resolution stays on the admin web console, which shows both versions side by side). */
+/** A9 Conflicts (read here; the office page on the web decides which one stays). */
 @Composable
 private fun ConflictsScreen() {
     val app = LocalFieldApp.current
@@ -334,85 +329,5 @@ private fun ConflictsScreen() {
                 }
             }
         }
-    }
-}
-
-/** A8 Add a worker or correct one; both need a reason that goes into the override record. */
-@Composable
-private fun AddOrOverrideScreen() {
-    val app = LocalFieldApp.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var mode by remember { mutableStateOf("new") }
-    var query by remember { mutableStateOf("") }
-    var picked by remember { mutableStateOf<WorkerListItem?>(null) }
-    var name by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
-    var district by remember { mutableStateOf("") }
-    var region by remember { mutableStateOf("") }
-    var reason by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
-    val found = rememberLoad(mode, query) {
-        if (mode == "override" && query.length >= 2) app.core.api.findWorkers(name = query, limit = 20).items else emptyList()
-    }
-    FScreen(stringResource(R.string.f_add_title)) {
-        listOf("new" to R.string.f_add_new, "override" to R.string.f_override).forEach { (m, label) ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = mode == m, onClick = { mode = m; picked = null; message = null })
-                Text(stringResource(label))
-            }
-        }
-        if (mode == "override" && picked == null) {
-            InputField(query, { query = it.take(60) }, stringResource(R.string.f_pick_worker))
-            (found.state as? Load.Ready)?.value?.forEach { w ->
-                TextButton(onClick = {
-                    picked = w
-                    name = w.displayName
-                    district = w.presentDistrict.orEmpty()
-                    phone = ""
-                }) { Text(listOfNotNull(w.displayName, w.presentDistrict).joinToString(" · ")) }
-            }
-            return@FScreen
-        }
-        val phoneError = phone.takeIf { it.isNotBlank() }?.let { FormRules.phone(it) }
-        InputField(name, { name = it.take(100) }, stringResource(R.string.f_full_name))
-        InputField(phone, { phone = it.filter(Char::isDigit).take(10) }, stringResource(R.string.f_phone), keyboard = KeyboardType.Phone,
-            error = phoneError?.let { stringResource(support.ankita.core.R.string.core_err_validation) })
-        InputField(district, { district = it.take(60) }, stringResource(R.string.f_district))
-        if (mode == "new") RegionPicker(region) { region = it }
-        val short = reason.isNotBlank() && FormRules.reason(reason) != null
-        InputField(reason, { reason = it.take(500) }, stringResource(R.string.f_reason), singleLine = false,
-            error = if (short) stringResource(R.string.f_reason_short) else null)
-        val ready = !busy && name.isNotBlank() && phoneError == null && reason.isNotBlank() && !short && (mode != "new" || (region.isNotBlank() && phone.isNotBlank()))
-        BigButton(stringResource(if (mode == "new") R.string.f_add_new else R.string.f_override),
-            icon = Icons.Filled.Add, enabled = ready, onClick = {
-                busy = true
-                message = null
-                scope.launch {
-                    message = try {
-                        val e164 = phone.takeIf { it.isNotBlank() }?.let { FormRules.phoneE164(it) ?: it }
-                        val p = picked
-                        if (mode == "new") {
-                            app.core.api.adminCreateWorker(WorkerFields(regionId = region, fullName = name.trim(), phone = e164, presentDistrict = district.ifBlank { null }, reason = reason.trim()))
-                            context.getString(R.string.f_created)
-                        } else if (p != null) {
-                            app.core.api.adminOverrideWorker(p.id, p.version, WorkerFields(
-                                fullName = name.trim().takeIf { it != p.displayName },
-                                phone = e164,
-                                presentDistrict = district.ifBlank { null }?.takeIf { it != p.presentDistrict },
-                                reason = reason.trim(),
-                            ))
-                            picked = null
-                            context.getString(R.string.f_override_saved)
-                        } else null
-                    } catch (e: Exception) {
-                        context.getString(ErrorText.of(e))
-                    } finally {
-                        busy = false
-                    }
-                }
-            })
-        message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
     }
 }

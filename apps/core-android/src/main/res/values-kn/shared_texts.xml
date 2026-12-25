@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by apps/tools/worker_texts.py from the words of the iPhone app and the website. Change them there, then run it. -->
+<resources>
+    <string name="core_beta_notice">ಇದು ಟ್ರಯಲ್ ಆ್ಯಪ್. ಯಾರದ್ದೂ ನಿಜವಾದ ಮಾಹಿತಿ ಹಾಕಬೇಡಿ.</string>
+    <string name="core_listen">ಓದಿ ಹೇಳಿ</string>
+    <string name="core_stop">ನಿಲ್ಲಿಸಿ</string>
+    <string name="core_back">ಹಿಂದೆ</string>
+    <string name="core_retry">ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ</string>
+    <string name="core_take_me_back">ಬೇಡ, ಹಿಂದೆ ಹೋಗಿ</string>
+    <string name="core_offline_saved">ಸಿಗ್ನಲ್ ಇಲ್ಲ. ಇದು ನಿಮ್ಮ ಫೋನಿನಲ್ಲಿ ಸೇವ್ ಆಗಿದ್ದು.</string>
+    <string name="core_err_offline">ಸಿಗ್ನಲ್ ಇಲ್ಲ. ಸ್ವಲ್ಪ ಹೊತ್ತು ಬಿಟ್ಟು ಪ್ರಯತ್ನಿಸಿ.</string>
+    <string name="core_err_session">ಮತ್ತೆ ಲಾಗಿನ್ ಆಗಿ.</string>
+    <string name="core_err_forbidden">ನೀವು ಇದನ್ನು ಮಾಡೋಕೆ ಆಗೋದಿಲ್ಲ.</string>
+    <string name="core_err_not_found">ಇದು ಇಲ್ಲಿ ಇಲ್ಲ.</string>
+    <string name="core_err_conflict">ಬೇರೆಯವರು ಇದನ್ನು ಬದಲಾಯಿಸಿದ್ದಾರೆ. ಇನ್ನೊಮ್ಮೆ ನೋಡಿ, ಮತ್ತೆ ಸೇವ್ ಮಾಡಿ.</string>
+    <string name="core_err_validation">ನೀವು ಹಾಕಿದ್ದರಲ್ಲಿ ಏನೋ ತಪ್ಪಿದೆ. ಮತ್ತೆ ನೋಡಿ.</string>
+    <string name="core_err_rate_limited">ತುಂಬಾ ಸಲ ಪ್ರಯತ್ನ ಆಯಿತು. ಸ್ವಲ್ಪ ಕಾಯಿರಿ.</string>
+    <string name="core_err_generic">ಏನೋ ತಪ್ಪಾಯಿತು. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.</string>
+    <string name="core_name">ಅಂಕಿತಾ</string>
+    <string name="core_on_this_phone">ಈ ಫೋನಿನಲ್ಲಿ</string>
+    <string name="core_cloud">ನಮ್ಮ ಕಂಪ್ಯೂಟರಿನಲ್ಲಿ</string>
+    <string name="core_up_to_date">ಎಲ್ಲಾ ಹೊಸದಾಗಿದೆ</string>
+    <string name="core_offline_queued">ಸಿಗ್ನಲ್ ಇಲ್ಲ. %1$d ಬದಲಾವಣೆ ಆಮೇಲೆ ಹೋಗುತ್ತೆ.</string>
+    <string name="core_queued">%1$d ಬದಲಾವಣೆ ಕಳಿಸೋದು ಬಾಕಿ ಇದೆ</string>
+    <string name="core_emulation_banner">%1$s ಆಗಿ ನೋಡ್ತಿದ್ದೀರಿ · ನೋಡೋಕೆ ಮಾತ್ರ · ಇನ್ನೂ %2$s</string>
+    <string name="core_emulation_end">ಮುಗಿಸಿ</string>
+    <string name="core_biometric_title">ಇದು ನೀವೇ ಅಂತ ತೋರಿಸಿ</string>
+    <string name="core_biometric_subtitle">ಸಹಿಗಾಗಿ ಬೆರಳು ಇಡಿ</string>
+    <string name="core_cancel">ಬೇಡ</string>
+    <string name="core_err_biometric_cancelled">ಬೆರಳಿನ ಚೆಕ್ ನಿಂತುಹೋಯ್ತು.</string>
+    <string name="core_err_biometric_unavailable">ಮೊದಲು ಈ ಫೋನಿನಲ್ಲಿ ಬೆರಳಚ್ಚು ಅಥವಾ ಲಾಕ್ ಹಾಕಿ.</string>
+    <string name="core_err_read_only">ಇಲ್ಲಿ ನೋಡೋಕೆ ಮಾತ್ರ ಆಗುತ್ತೆ.</string>
+    <string name="core_err_device_revoked">ಆಫೀಸ್ ಈ ಫೋನ್ ನಿಲ್ಲಿಸಿದೆ. ಹೊಸ ಕೋಡ್ ಕೇಳಿ.</string>
+    <string name="core_err_not_configured">ಇದು ಇನ್ನೂ ಶುರು ಆಗಿಲ್ಲ.</string>
+</resources>

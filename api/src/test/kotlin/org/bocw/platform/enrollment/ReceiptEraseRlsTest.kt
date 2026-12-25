@@ -56,7 +56,7 @@ class ReceiptEraseRlsTest : EnrollmentTestBase() {
         assertTrue(r["sms_sent"].asBoolean()); assertFalse(r["replayed"].asBoolean()); assertEquals("te", r["language"].asText()); assertEquals("ACK-2026-555", r["reference_no"].asText())
         val msg = sms.lastTo(phone)!!.message
         val date = java.time.LocalDate.ofInstant(clock.now, Biz.IST).format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy"))
-        assertTrue(msg.contains("ACK-2026-555")); assertTrue(msg.contains(date)); assertTrue(msg.contains("సంక్షేమ"), msg)
+        assertTrue(msg.contains("ACK-2026-555")); assertTrue(msg.contains(date)); assertTrue(msg.startsWith("Ankita: ") && msg.contains("సంఖ్య"), msg)
         assertEquals(ReceiptTemplates.render("te", "ACK-2026-555", java.time.LocalDate.ofInstant(clock.now, Biz.IST)), msg)
         assertFalse(msg.contains(name) || msg.contains(name.substringBefore(' ')) || msg.contains(phone.drop(3)))
         // recorded without phone or text; audit has no phone either
@@ -71,17 +71,19 @@ class ReceiptEraseRlsTest : EnrollmentTestBase() {
     }
 
     @Test
-    fun `receipt languages en te hi and fallback to English`() {
+    fun `receipt comes from Ankita, in the eight languages of the apps, with English for any other`() {
         val tech = newTechIn()
         fun sendFor(lang: String?): String {
             val phone = randomPhone(); val (_, eid) = enrolled(tech, phone, lang, "ACK-L-1")
             post("/v1/enrollments/$eid/receipt", tech.token).expect(200)
             return sms.lastTo(phone)!!.message
         }
-        assertTrue(sendFor("en").startsWith("BOCW Welfare Board"))
-        assertTrue(sendFor("hi").contains("कल्याण")); assertTrue(sendFor("te").contains("సంక్షేమ"))
-        assertTrue(sendFor("bho").startsWith("BOCW Welfare Board"))
-        assertTrue(sendFor(null).startsWith("BOCW Welfare Board"))
+        val en = "Ankita: your form"
+        assertTrue(sendFor("en").startsWith(en))
+        for (l in listOf("te", "hi", "bho", "kn", "ta", "or", "ur")) sendFor(l).let { assertTrue(it.startsWith("Ankita: ") && !it.startsWith(en) && it.contains("ACK-L-1"), it) }
+        assertTrue(sendFor("mr").startsWith(en))
+        // no language on record: the one they said yes in, which is Telugu here
+        sendFor(null).let { assertTrue(it.startsWith("Ankita: ") && it.contains("సంఖ్య"), it) }
     }
 
     @Test
@@ -133,6 +135,8 @@ class ReceiptEraseRlsTest : EnrollmentTestBase() {
         val before = owner.queryForMap("SELECT full_name_enc, phone_enc, aadhaar_ref_enc, social_category_enc, phone_bidx FROM worker WHERE id = ?", id)
         val depBlob = owner.queryForObject("SELECT full_name_enc FROM dependant WHERE worker_id = ? LIMIT 1", ByteArray::class.java, id)!!
         val nomBlob = owner.queryForObject("SELECT full_name_enc FROM nominee WHERE worker_id = ? LIMIT 1", ByteArray::class.java, id)!!
+        val eid = get("/v1/workers/$id/enrollments", tech.token).body()[0]
+        patch("/v1/enrollments/${eid["id"].asText()}", tech.token, mapOf("version" to eid["version"].asInt(), "registration_no" to "REG-77001", "application_no" to "APP-77001", "acknowledgement_no" to "ACK-77001", "declared_place" to "Testpalli")).expect(200)
         val ec = columns.forRow("worker", id, id)
         assertEquals(name, ec.dec("full_name_enc", before["full_name_enc"] as ByteArray))   // readable before
 
@@ -161,6 +165,13 @@ class ReceiptEraseRlsTest : EnrollmentTestBase() {
         assertTrue(row["deleted_at"] != null); assertTrue((row["deleted_reason"] as String).startsWith("erasure")); assertNull(row["phone_bidx"]); assertNull(row["name_bidx"]); assertNull(row["aadhaar_last4"])
         assertEquals(0, owner.queryForObject("SELECT count(*) FROM dependant WHERE worker_id = ? AND deleted_at IS NULL", Int::class.java, id))
         assertEquals(1, auditCountFor("worker.erase", id))
+        // what was never under the key is emptied: numbers, places, ages, the family
+        for (t in listOf("worker", "dependant", "nominee", "enrollment", "enrollment_receipt", "claim", "capture_bundle", "camp_record")) {
+            val rows = owner.queryForList("SELECT to_jsonb(x)::text FROM $t x WHERE ${if (t == "worker") "id" else "worker_id"} = ?", String::class.java, id)
+            for (left in listOf("77001", "Testpalli")) assertFalse(rows.any { it.contains(left) }, "$t still holds $left")
+        }
+        val bare = owner.queryForMap("SELECT age_declared, birth_year, gender, trade, preferred_language FROM worker WHERE id = ?", id)
+        assertTrue(bare.values.all { it == null }, bare.toString())
         // the phone can be registered again; the shredded owner is never re-keyed
         createWorker(tech, workerBody(phone = phone))
         assertThrows(CryptoException::class.java) { ec.enc("full_name_enc", "again") }

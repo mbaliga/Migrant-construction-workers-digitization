@@ -44,7 +44,9 @@ import support.ankita.api.model.WorkerDetail
 import support.ankita.api.model.MyErasure
 import support.ankita.api.model.WorkerRecord
 import support.ankita.api.model.WorkerFields
+import support.ankita.api.validation.CardDates
 import support.ankita.api.validation.FormRules
+import support.ankita.core.consentNotice
 import support.ankita.core.ui.BigButton
 import support.ankita.core.ui.Dates
 import support.ankita.core.ui.ErrorPanel
@@ -68,13 +70,15 @@ private data class RecordData(val worker: WorkerDetail, val enrollment: Enrollme
 /** What the board has said, in words. A card without a known end date is "approved", never "good". */
 private fun cardWords(r: WorkerRecord): Int = when (r.cardStatus) {
     "approved" -> R.string.w_card_approved
+    "filled" -> R.string.w_card_filled
     "waiting" -> R.string.w_card_waiting
     "renewal" -> R.string.w_card_renewing
+    "lapsed" -> R.string.w_renewal_over
     "not_approved", "rejected" -> R.string.w_card_refused
     else -> R.string.w_card_none
 }
 
-private fun latest(list: List<EnrollmentView>): EnrollmentView? = list.maxByOrNull { it.validUntil ?: "" }
+private fun latest(list: List<EnrollmentView>): EnrollmentView? = CardDates(list).card ?: list.maxByOrNull { it.id }
 
 /** W8: my record / ID card. Aadhaar is shown as the last four digits only. */
 @Composable
@@ -105,7 +109,7 @@ fun RecordScreen(onOpen: (String) -> Unit, onSignedOut: () -> Unit) {
             d.worker.fullName,
             d.worker.aadhaarLast4?.let { stringResource(R.string.w_aadhaar_last4, it) },
             (d.enrollment?.registrationNo ?: d.record?.registrationNo)?.let { stringResource(R.string.w_registration_no, it) },
-            d.enrollment?.validUntil?.let { stringResource(R.string.w_valid_until, Dates.day(it)) },
+            d.enrollment?.validUntil?.takeIf { it >= java.time.LocalDate.now().toString() }?.let { stringResource(R.string.w_valid_until, Dates.day(it)) },
             d.record?.let { stringResource(cardWords(it)) },
             when (d.record?.takeIf { it.cardStatus == "approved" }?.cardReceived) {
                 "yes" -> stringResource(R.string.w_card_got)
@@ -217,10 +221,21 @@ fun EraseScreen(onBack: () -> Unit) {
 @Composable
 fun RenewalScreen(onBack: () -> Unit, onHelp: () -> Unit) {
     val app = LocalWorkerApp.current
-    val load = rememberLoad(app) { latest(app.core.api.enrollments(app.workerId ?: error("not signed in")).value) }
-    val e = (load.state as? Load.Ready<EnrollmentView?>)?.value
-    val due = e?.renewalDueOn ?: e?.validUntil
-    val dueText = due?.let { stringResource(R.string.w_renewal_due_on, Dates.day(it)) } ?: stringResource(R.string.w_renewal_none)
+    val load = rememberLoad(app) {
+        val forms = app.core.api.enrollments(app.workerId ?: error("not signed in")).value
+        CardDates(forms) to runCatching { app.core.api.myRecord() }.getOrNull()?.value
+    }
+    val dueText = (load.state as? Load.Ready<Pair<CardDates, WorkerRecord?>>)?.value?.let { (dates, record) ->
+        val until = dates.card?.validUntil?.let { Dates.day(it) }.orEmpty()
+        when (dates.renewal(record?.cardStatus)) {
+            CardDates.Renewal.UNKNOWN -> stringResource(R.string.w_renewal_unknown)
+            CardDates.Renewal.STATE -> stringResource(cardWords(record!!))
+            CardDates.Renewal.LATER -> stringResource(R.string.w_renewal_none) + "\n" + stringResource(R.string.w_valid_until, until)
+            CardDates.Renewal.SOON -> stringResource(R.string.w_renewal_due_on, until)
+            CardDates.Renewal.WAITING -> stringResource(if (dates.waiting?.status == "submitted") R.string.w_card_waiting else R.string.w_card_filled) + if (dates.over || until.isEmpty()) "" else "\n" + stringResource(R.string.w_valid_until, until)
+            CardDates.Renewal.OVER -> stringResource(R.string.w_renewal_over)
+        }
+    }.orEmpty()
     val how = stringResource(R.string.w_renewal_how)
     WScreen(stringResource(R.string.w_renewal_title), "$dueText. $how", onBack = onBack) {
         when (val s = load.state) {
@@ -256,7 +271,7 @@ fun FamilyScreen(onBack: () -> Unit) {
                             androidx.compose.material3.Icon(Icons.Filled.AccountCircle, contentDescription = null)
                             Column(Modifier.padding(start = 12.dp)) {
                                 Text(p.fullName, style = MaterialTheme.typography.titleMedium)
-                                Text(listOfNotNull(r, p.ageAtCapture?.toString(), if (p.isStudent) stringResource(R.string.w_student) else null).joinToString(" · "))
+                                Text(listOfNotNull(r, (p.age ?: p.ageAtCapture)?.toString(), if (p.isStudent) stringResource(R.string.w_student) else null).joinToString(" · "))
                             }
                         }
                     }
@@ -276,13 +291,17 @@ fun DetailsScreen(onBack: () -> Unit) {
     val load = rememberLoad(app) { app.core.api.worker(app.workerId ?: error("not signed in")).value }
     val worker = (load.state as? Load.Ready<WorkerDetail>)?.value
     var address by remember(worker) { mutableStateOf(worker?.presentAddress.orEmpty()) }
-    var account by remember(worker) { mutableStateOf(worker?.bankAccount.orEmpty()) }
+    // the server shows only the last digits, so a new number is typed whole and twice, never into the old one
+    var account by remember(worker) { mutableStateOf("") }
+    var accountAgain by remember(worker) { mutableStateOf("") }
+    var accountError by remember { mutableStateOf<String?>(null) }
     var bank by remember(worker) { mutableStateOf(worker?.bankName.orEmpty()) }
     var ifsc by remember(worker) { mutableStateOf(worker?.ifsc.orEmpty()) }
     var ifscError by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val ifscBad = stringResource(R.string.w_err_ifsc)
+    val accountBad = stringResource(R.string.w_err_account)
     val saved = stringResource(R.string.w_saved)
     val note = stringResource(R.string.w_details_note)
     WScreen(stringResource(R.string.w_details_title), note, onBack = onBack) {
@@ -292,7 +311,9 @@ fun DetailsScreen(onBack: () -> Unit) {
             is Load.Ready -> {
                 Text(note, style = MaterialTheme.typography.bodyMedium)
                 InputField(address, { address = it }, stringResource(R.string.w_present_address), singleLine = false)
-                InputField(account, { account = it.filter(Char::isDigit).take(20) }, stringResource(R.string.w_bank_account), keyboard = KeyboardType.Number)
+                InputField(account, { account = it.filter(Char::isDigit).take(20); accountError = null }, stringResource(R.string.w_bank_account), keyboard = KeyboardType.Number)
+                FormRules.lastDigits(s.value.bankAccount)?.let { Text(stringResource(R.string.w_account_now, it), style = MaterialTheme.typography.bodyLarge) }
+                if (account.isNotEmpty()) InputField(accountAgain, { accountAgain = it.filter(Char::isDigit).take(20); accountError = null }, stringResource(R.string.w_account_again), keyboard = KeyboardType.Number, error = accountError)
                 InputField(bank, { bank = it }, stringResource(R.string.w_bank_name))
                 InputField(ifsc, { ifsc = it.uppercase().take(11); ifscError = null }, stringResource(R.string.w_ifsc), error = ifscError)
                 BigButton(stringResource(R.string.w_save), icon = Icons.Filled.Check, enabled = !busy, onClick = {
@@ -301,9 +322,13 @@ fun DetailsScreen(onBack: () -> Unit) {
                         ifscError = ifscBad
                         return@BigButton
                     }
+                    if (!FormRules.accountTyped(account, accountAgain)) {
+                        accountError = accountBad
+                        return@BigButton
+                    }
                     val fields = WorkerFields(
                         presentAddress = address.takeIf { it != w.presentAddress.orEmpty() },
-                        bankAccount = account.takeIf { it != w.bankAccount.orEmpty() && !w.masked },
+                        bankAccount = account.ifEmpty { null },
                         bankName = bank.takeIf { it != w.bankName.orEmpty() },
                         ifsc = ifsc.takeIf { it != w.ifsc.orEmpty() },
                         preferredLanguage = app.core.settings.language?.takeIf { it != w.preferredLanguage },
@@ -315,6 +340,7 @@ fun DetailsScreen(onBack: () -> Unit) {
                             load.reload()
                             saved
                         } catch (e: Exception) {
+                            if ((e as? ApiException)?.isConflict == true) load.reload()      // what somebody else wrote is what they look at next
                             context.getString(ErrorText.of(e))
                         } finally {
                             busy = false
@@ -337,6 +363,7 @@ fun ConsentsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val load = rememberLoad(app) { app.core.api.consents(app.workerId ?: error("not signed in")) }
     var confirm by remember { mutableStateOf<ConsentView?>(null) }
+    var asking by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     val pending = confirm
     if (pending != null) {
@@ -355,6 +382,14 @@ fun ConsentsScreen(onBack: () -> Unit) {
         }, onBack = { confirm = null })
         return
     }
+    asking?.let { purpose ->
+        YesScreen(purposeTitle(purpose), onBack = { asking = null }) { notice, language ->
+            app.core.api.giveConsent(app.workerId ?: error("not signed in"), ConsentRequest(purpose, notice, language, "app_tap", Instant.now().toString()))
+            asking = null
+            load.reload()
+        }
+        return
+    }
     val consents = (load.state as? Load.Ready<List<ConsentView>>)?.value.orEmpty()
     val titles = PURPOSES.associateWith { purposeTitle(it) }
     WScreen(stringResource(R.string.w_consents_title), titles.values.joinToString(". "), onBack = onBack) {
@@ -369,24 +404,9 @@ fun ConsentsScreen(onBack: () -> Unit) {
                         if (active != null) StateChip(StateGlyph.FULL, stringResource(R.string.w_consent_given, Dates.day(active.givenAt)))
                         else StateChip(StateGlyph.EMPTY, stringResource(R.string.w_consent_off))
                         when {
-                            purpose == "enrollment" -> Text(stringResource(R.string.w_consent_required), style = MaterialTheme.typography.bodyMedium)
+                            purpose == "enrollment" -> Text(stringResource(if (active != null) R.string.w_consent_required else R.string.w_consent_ask), style = MaterialTheme.typography.bodyMedium)
                             active != null -> QuietButton(stringResource(R.string.w_consent_withdraw), { confirm = active })
-                            else -> QuietButton(stringResource(R.string.w_consent_give), {
-                                scope.launch {
-                                    message = try {
-                                        app.core.api.giveConsent(
-                                            app.workerId ?: return@launch,
-                                            ConsentRequest(purpose, NOTICE_VERSION, app.core.settings.language ?: "en", "app_tap", Instant.now().toString()),
-                                        )
-                                        null
-                                    } catch (e: ApiException) {
-                                        context.getString(ErrorText.of(e))
-                                    } catch (e: Exception) {
-                                        context.getString(ErrorText.of(e))
-                                    }
-                                    load.reload()
-                                }
-                            })
+                            else -> QuietButton(stringResource(R.string.w_consent_give), { message = null; asking = purpose })
                         }
                     }
                 }
@@ -396,8 +416,37 @@ fun ConsentsScreen(onBack: () -> Unit) {
     }
 }
 
-/** Version of the consent notice text the worker saw. PLACEHOLDER until the DPDP notice is final. */
-const val NOTICE_VERSION = "worker-app-v1"
+/** What the worker says yes to, shown and read out before the yes: the same notice that is played before a form, and its version goes with the yes. */
+@Composable
+private fun YesScreen(purpose: String, onBack: () -> Unit, onYes: suspend (notice: String, language: String) -> Unit) {
+    val app = LocalWorkerApp.current
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val notice = remember { consentNotice(context) }
+    val text = notice.languages.firstOrNull { it.code == app.core.settings.language } ?: notice.languages.first { it.code == "en" }
+    val rows = remember(text) { text.rowsFor(purpose) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    WScreen(stringResource(R.string.w_consents_title), (rows.map { it.first } + text.ask).joinToString(". "), onBack = onBack) {
+        CheckingNotice()
+        rows.forEach { (words, heading) -> Text(words, style = if (heading) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge) }
+        Text(text.ask, style = MaterialTheme.typography.headlineSmall)
+        error?.let { Text("⚠ $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge) }
+        BigButton(text.yes, icon = Icons.Filled.Check, enabled = !busy, onClick = {
+            busy = true
+            scope.launch {
+                try {
+                    onYes(notice.version, text.code)
+                } catch (e: Exception) {
+                    error = context.getString(ErrorText.of(e))
+                } finally {
+                    busy = false
+                }
+            }
+        })
+        QuietButton(text.no, onBack)
+    }
+}
 
 @Composable
 private fun purposeTitle(p: String): String = stringResource(

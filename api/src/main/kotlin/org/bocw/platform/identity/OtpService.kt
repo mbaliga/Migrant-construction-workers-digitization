@@ -32,13 +32,14 @@ class OtpService(
     private val sender: OtpSender,
     private val subjects: SubjectLookup,
     private val clock: Clock,
+    private val guard: SignInGuard,
     props: AppProperties,
 ) {
     private val cfg = props.identity
     private val random = SecureRandom()
 
     /** @return the validated E.164 phone. Throws 400 only for malformed numbers, 429 when limits are hit. */
-    fun request(rawPhone: String, ip: String?, purpose: OtpPurpose) {
+    fun request(rawPhone: String, ip: String?, purpose: OtpPurpose, acceptLanguage: String? = null) {
         val phone = Phone.normaliseE164(rawPhone) ?: throw BadRequestException("Invalid phone number", "invalid_phone")
         val bidx = blind.phone(phone)!!
         val since = ts(clock.instant().minus(Duration.ofHours(1)))
@@ -57,7 +58,7 @@ class OtpService(
             id, bidx, purpose.wire, codeHash(id, code), ts(now.plus(Duration.ofSeconds(cfg.otpTtlSeconds))), cfg.otpMaxAttempts, ip, ts(now),
         )
         if (subjects.workersByPhone(phone).isNotEmpty() || subjects.staffOnPhone(bidx) != null) {
-            sender.send(phone, "Your BOCW verification code is $code. It is valid for ${cfg.otpTtlSeconds / 60} minutes. Do not share it.")
+            sender.send(phone, SignInSms.text(code, cfg.otpTtlSeconds / 60, acceptLanguage))
         }
     }
 
@@ -67,15 +68,17 @@ class OtpService(
      * Every failure (no challenge, expired, wrong code, unknown phone, attempts exhausted) is the same 401 `invalid_otp`. Only a member of
      * staff who has just proved that the number is theirs is told that no worker's record goes with it (403 `no_worker_record`).
      */
-    fun verify(rawPhone: String, code: String, purpose: OtpPurpose): List<UUID> {
-        val phone = verifyCode(rawPhone, code, purpose)
+    fun verify(rawPhone: String, code: String, purpose: OtpPurpose, ip: String?): List<UUID> {
+        val phone = verifyCode(rawPhone, code, purpose, ip)
         return subjects.workersByPhone(phone).ifEmpty {
             throw if (subjects.staffOnPhone(blind.phone(phone)!!) != null) ForbiddenException("No worker's record goes with this number", "no_worker_record") else invalid()
         }
     }
 
-    /** The code alone, whoever the number belongs to. @return the number as E.164. */
-    fun verifyCode(rawPhone: String, code: String, purpose: OtpPurpose): String {
+    /** The code alone, whoever the number belongs to. Wrong codes also count for the address they come from. @return the number as E.164. */
+    fun verifyCode(rawPhone: String, code: String, purpose: OtpPurpose, ip: String?): String = guard.watch(SignInGuard.Kind.CODE, ip) { checkCode(rawPhone, code, purpose) }
+
+    private fun checkCode(rawPhone: String, code: String, purpose: OtpPurpose): String {
         val phone = Phone.normaliseE164(rawPhone) ?: throw invalid()
         val bidx = blind.phone(phone)!!
         val now = clock.instant()

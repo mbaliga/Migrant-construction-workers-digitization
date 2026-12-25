@@ -26,9 +26,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.coroutines.launch
 import support.ankita.api.http.ApiException
+import support.ankita.api.http.subjectOf
 import support.ankita.api.model.StaffTicket
 import support.ankita.api.validation.FormRules
-import support.ankita.core.Settings
+import support.ankita.core.security.BiometricUnavailableException
 import support.ankita.core.ui.BigButton
 import support.ankita.core.ui.ErrorText
 import support.ankita.core.ui.InputField
@@ -36,7 +37,6 @@ import support.ankita.core.ui.QuietButton
 import support.ankita.field.BuildConfig
 import support.ankita.field.FieldApp
 import support.ankita.field.R
-import support.ankita.field.TechIdentity
 import support.ankita.field.ui.FScreen
 import support.ankita.field.ui.LocalFieldApp
 
@@ -102,7 +102,7 @@ private fun Welcome(app: FieldApp, onPhone: () -> Unit, onJoin: () -> Unit, onSt
         error?.let { Text("⚠ $it", color = MaterialTheme.colorScheme.error) }
         HorizontalDivider()
         Text(stringResource(R.string.f_language), style = MaterialTheme.typography.titleMedium)
-        Settings.LANGUAGES.forEach { lang ->
+        LANG_NAMES.keys.forEach { lang ->
             TextButton(onClick = {
                 app.core.settings.language = lang
                 onLanguageChanged()
@@ -134,15 +134,15 @@ private fun JoinScreen(prefill: String?, onBack: () -> Unit, onJoined: () -> Uni
             error = null
             scope.launch {
                 try {
-                    // A fresh key per enrolment: an old key (other tech, revoked phone) is never reused.
-                    app.signer.delete()
-                    if (app.signer.ensureKey(app)) note = strongBoxNote
-                    val r = app.core.api.enrollDevice(employee, code, app.signer, Build.MODEL, Build.VERSION.RELEASE)
-                    app.identity = TechIdentity(employee, r.deviceId, r.techId)
-                    app.core.api.techLogin(employee, r.deviceId, app.signer)
+                    // A fresh key per enrolment: an old key (other tech, revoked phone) is never reused. A wrong code leaves the old one as it was.
+                    val (fresh, strongBox) = app.freshSigner()
+                    if (strongBox) note = strongBoxNote
+                    val r = app.core.api.enrollDevice(employee, code, fresh, Build.MODEL, Build.VERSION.RELEASE)
+                    app.belongsTo(fresh, employee, r.deviceId, r.techId)
+                    app.core.api.techLogin(employee, r.deviceId, fresh)
                     onJoined()
                 } catch (e: Exception) {
-                    error = context.getString(ErrorText.of(e))
+                    error = context.getString(noLock(e) ?: if ((e as? ApiException)?.code == "invalid_enrollment_code") R.string.f_join_wrong else ErrorText.of(e))
                 } finally {
                     busy = false
                 }
@@ -210,16 +210,13 @@ private fun PhoneSignIn(onBack: () -> Unit, onSignedIn: () -> Unit) {
                 BigButton(stringResource(R.string.f_pin_go), icon = Icons.Filled.Lock, enabled = !busy && pin.length == 6 && (!makes || again.length == 6), onClick = {
                     if (makes && pin != again) error = pinsDiffer
                     else go {
-                        if (t.needsKey) {
-                            // a fresh key for this person: a key of somebody who used the phone before is never taken over
-                            app.signer.delete()
-                            app.identity = null
-                            app.signer.ensureKey(app)
-                        }
-                        val s = app.core.api.staffLogin(t, pin, app.signer.takeIf { t.needsKey }, Build.MODEL, Build.VERSION.RELEASE)
+                        // a fresh key for this person: a key of somebody who used the phone before is never taken over, and a wrong PIN takes nothing away
+                        val fresh = if (t.needsKey) app.freshSigner().first else null
+                        val s = app.core.api.staffLogin(t, pin, fresh, Build.MODEL, Build.VERSION.RELEASE)
                         val device = s.deviceId
                         val employee = s.employeeCode
-                        if (device != null && employee != null) app.identity = TechIdentity(employee, device, app.core.api.me().sub)
+                        val tech = subjectOf(s.accessToken)
+                        if (fresh != null && device != null && employee != null && tech != null) app.belongsTo(fresh, employee, device, tech)
                         onSignedIn()
                     }
                 })
@@ -229,7 +226,10 @@ private fun PhoneSignIn(onBack: () -> Unit, onSignedIn: () -> Unit) {
     }
 }
 
-private fun signInError(e: Exception): Int = when ((e as? ApiException)?.code) {
+/** The key that signs forms needs the phone's own lock: what to do, in words that fit this phone. */
+private fun noLock(e: Exception): Int? = (e as? BiometricUnavailableException)?.let { if (it.needsFingerprint) R.string.f_no_finger else R.string.f_no_lock }
+
+private fun signInError(e: Exception): Int = noLock(e) ?: when ((e as? ApiException)?.code) {
     "invalid_otp" -> R.string.f_code_wrong
     "no_access" -> R.string.f_no_access
     "setup_closed" -> R.string.f_pin_closed

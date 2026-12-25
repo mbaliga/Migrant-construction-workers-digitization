@@ -53,6 +53,23 @@ class BocwApiTest {
     @AfterTest fun stop() { server.shutdown() }
 
     @Test
+    fun `what a request must say is sent, also when it is the usual thing`() = runTest {
+        tokens.save(Session("A", "R", "worker", Long.MAX_VALUE))
+        val claim = """{"id":"c1","worker_id":"w1","scheme_id":"s1","scheme_code":"MATERNITY","claimant_type":"worker","status":"draft","version":1}"""
+        server.enqueue(json(201, claim))
+        api().createClaim(support.ankita.api.model.ClaimCreateRequest(workerId = "w1", schemeCode = "MATERNITY", claimantType = "worker"))
+        assertEquals("worker", Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject["claimant_type"]!!.jsonPrimitive.content)
+        server.enqueue(json(200, claim))
+        api().claimStep("c1", support.ankita.api.model.ClaimStepBody(1, "filed"))
+        assertEquals(setOf("version", "status"), Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject.keys)
+        val channel = ApiJson.encodeToString(support.ankita.api.model.TechInviteRequest.serializer(), support.ankita.api.model.TechInviteRequest("sms"))
+        assertEquals("""{"channel":"sms"}""", channel)
+        server.enqueue(json(200, """{"items":[],"has_more":false}"""))
+        api().formsToSend()
+        assertEquals("/v1/records?card_status=filled&limit=100", server.takeRequest().path)
+    }
+
+    @Test
     fun `otp login stores the session and every call sends Accept-Language and the bearer token`() = runTest {
         server.enqueue(json(200, tokensJson))
         server.enqueue(json(200, """{"sub":"w1","role":"worker","region_ids":[],"perms":["view_social_category"]}"""))
@@ -120,6 +137,16 @@ class BocwApiTest {
     }
 
     @Test
+    fun `a server fault while refreshing signs nobody out`() = runTest {
+        tokens.save(Session("OLD", "R0", "worker", 0))
+        server.enqueue(json(401, """{"code":"invalid_token"}"""))
+        server.enqueue(json(503, """{"code":"unavailable"}"""))
+        assertFailsWith<OfflineException> { api().me() }
+        assertEquals("R0", tokens.current()?.refreshToken)
+        assertEquals(0, expired.get())
+    }
+
+    @Test
     fun `my schemes uses ETag, 304 and the offline cache`() = runTest {
         tokens.save(Session("A", "R", "worker", Long.MAX_VALUE))
         val body = """[{"scheme_code":"death","name":"Death benefit","amount_is_placeholder":true,"needs_verification":true,"state_chip":"active","state":"eligible","reason":"Active","claim_in_progress":false,"renewal_due":false,"future_field":1}]"""
@@ -138,6 +165,11 @@ class BocwApiTest {
         val offline = api().mySchemes()
         assertEquals(Fetched.Source.OFFLINE_CACHE, offline.source)
         assertTrue(offline.isStale)
+        // a server that restarts: the same; a refusal stays a refusal
+        server.enqueue(json(503, "{}"))
+        assertEquals(Fetched.Source.OFFLINE_CACHE, api().mySchemes().source)
+        server.enqueue(json(403, "{}"))
+        assertFailsWith<ApiException> { api().mySchemes() }
 
         lang = "hi" // a different language is a different cache entry: nothing cached, so the failure surfaces
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))

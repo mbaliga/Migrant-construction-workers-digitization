@@ -67,7 +67,7 @@ actor SampleServer: Transport {
     private func tokensNow() -> AuthTokens {
         tokens += 1
         goodToken = "sample-\(tokens)"
-        return AuthTokens(accessToken: goodToken, refreshToken: "refresh-\(tokens)", expiresIn: 900, role: "worker")
+        return AuthTokens(accessToken: goodToken, refreshToken: "refresh-\(tokens)", expiresIn: 900, role: "worker", subject: state.worker.id)
     }
 
     /// 6000000000 to 6000000019 are sample people, as on the beta server. The last digit picks who.
@@ -168,7 +168,8 @@ actor SampleServer: Transport {
             return ok(new, 201)
         case ("GET", "claims"): return ok(ClaimPage(items: state.claims))
         case ("POST", "claims"):
-            guard let c: ClaimInput = body(r), let s = schemesNow().first(where: { $0.schemeCode == c.schemeCode }), s.stateChip == "active" else { return no(422, "scheme_not_active") }
+            guard let c: ClaimInput = body(r), let s = schemesNow().first(where: { $0.schemeCode == c.schemeCode }), SchemeState.canAsk(s) || SchemeLook.isForFamily(s.schemeCode) else { return no(422, "scheme_not_active") }
+            guard !SchemeLook.isForFamily(c.schemeCode) else { return no(422, "death_benefit_requires_nominee_of_deceased") }
             let new = Claim(id: UUID().uuidString, schemeCode: c.schemeCode, status: "draft")
             state.claims.insert(new, at: 0)
             return ok(new, 201)
@@ -187,7 +188,9 @@ actor SampleServer: Transport {
 
     /// A claim that is open shows on its scheme, and stopping the reminders pauses them all, as on the server.
     private func schemesNow() -> [SchemeChip] {
-        guard state.consents.contains(where: { $0.purpose == "benefit_tracking" && $0.withdrawnAt == nil }) else { return [] }
+        guard state.consents.contains(where: { $0.purpose == "benefit_tracking" && $0.withdrawnAt == nil }) else {
+            return state.schemes.map { var s = $0; s.stateChip = "not_eligible"; s.reasonCode = "paused"; s.unlocksOn = nil; s.renewalDueOn = nil; return s }
+        }
         let open = Set(state.claims.filter { !["paid", "rejected"].contains($0.status) }.map(\.schemeCode))
         let names = state.nominees.map { NomineeShare(name: $0.fullName, relation: $0.relation, sharePercent: $0.sharePercent) }
         return state.schemes.map { s in
@@ -208,7 +211,7 @@ actor SampleServer: Transport {
         let due = n % 4 == 1, new = n % 4 == 3
         func scheme(_ code: String, _ type: String, _ chip: String, _ reason: String, opens: String? = nil) -> SchemeChip {
             SchemeChip(schemeCode: code, name: code.capitalized.replacingOccurrences(of: "_", with: " "), benefitType: type, amountInr: 11111, amountIsPlaceholder: true,
-                       needsVerification: true, stateChip: chip, unlocksOn: opens, reason: nil, reasonCode: reason,
+                       needsVerification: true, stateChip: chip, state: chip == "renewal_due" ? "active" : chip, unlocksOn: opens, reason: nil, reasonCode: reason,
                        renewalDueOn: due && chip == "renewal_due" ? day(-10) : nil, validUntil: new ? nil : day(due ? 20 : 310))
         }
         let wait = new ? "pending_approval" : "unlock_wait"
@@ -221,7 +224,10 @@ actor SampleServer: Transport {
                 scheme("DEATH_NATURAL", "cash", state("active"), new ? wait : "active"),
                 scheme("DEATH_ACCIDENTAL", "cash", state("active"), new ? wait : "active"),
                 scheme("FUNERAL_EXPENSES", "cash", state("active"), new ? wait : "active"),
-                scheme("EDU_SCHOLARSHIP", "cash", state("active"), new ? wait : "active_unlocked"),
+                scheme("HOSPITAL", "cash", state("active"), new ? wait : "active"),
+                scheme("DISABILITY", "cash", state("active"), new ? wait : "active"),
+                scheme("DISABILITY_AIDS", "in-kind", state("active"), new ? wait : "active"),
+                scheme("SKILL_TRAINING", "in-kind", state("active"), new ? wait : "active"),
                 scheme("MATERNITY", "cash", state(woman ? "claimed" : "unlocks_on"), new ? wait : woman ? "claimed" : wait, opens: day(120)),
                 scheme("MARRIAGE_ASSISTANCE", "cash", state("unlocks_on"), wait, opens: day(120)),
                 scheme("PENSION", "cash", "not_eligible", "unlock_age"),
@@ -236,8 +242,8 @@ actor SampleServer: Transport {
                                status: new ? "submitted" : "approved")],
             consents: [Consent(id: "c1", purpose: "enrollment", givenAt: day(-55)), Consent(id: "c2", purpose: "benefit_tracking", givenAt: day(-55))],
             claims: new ? [] : [
-                Claim(id: "k1", schemeCode: "EDU_SCHOLARSHIP", filedOn: day(-21), status: "under_review", boardRefNo: "SAMPLE-104"),
-                Claim(id: "k2", schemeCode: woman ? "MATERNITY" : "EDU_SCHOLARSHIP", filedOn: day(-210), status: "paid", boardRefNo: "SAMPLE-061"),
+                Claim(id: "k1", schemeCode: "DISABILITY", filedOn: day(-21), status: "under_review", boardRefNo: "SAMPLE-104"),
+                Claim(id: "k2", schemeCode: woman ? "MATERNITY" : "HOSPITAL", filedOn: day(-210), status: "paid", boardRefNo: "SAMPLE-061"),
             ],
             // Handed over, not handed over, and nobody wrote it down: the three things the NGO's list can say
             record: WorkerRecord(name: given + " Sample", registrationNo: number, receiptNo: new ? "SAMPLE-R-000\(n)" : nil, cardStatus: new ? "waiting" : "approved",

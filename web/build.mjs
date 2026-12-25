@@ -38,7 +38,7 @@ const cssPath = put('web', 'css', css), sitePath = put('site', 'js', read('site/
 const office = [put('d3', 'js', read('web/src/vendor/d3.min.js')), put('office', 'js', read('web/src/office.js'))];
 
 // The pictures the pages use, by name. With a coloured square in lists, and with no ground in page headers and notices, as on the site.
-const TILES = ['register', 'renew', 'card', 'form', 'board', 'late', 'complaint', 'death', 'accident', 'funeral', 'training', 'secret', 'desk', 'getapp', 'calendar', 'papers', 'place', 'receipt', 'worker', 'field', 'marriage', 'birth', 'pension', 'nominee', 'benefits', 'help'];
+const TILES = ['register', 'renew', 'card', 'form', 'board', 'late', 'complaint', 'death', 'accident', 'funeral', 'training', 'hospital', 'disability', 'aids', 'secret', 'desk', 'getapp', 'calendar', 'papers', 'place', 'receipt', 'worker', 'field', 'marriage', 'birth', 'pension', 'nominee', 'benefits', 'help'];
 const HEADERS = ['worker', 'card', 'code', 'secret', 'field', 'desk', 'getapp'];
 const pics = place(JSON.stringify(Object.fromEntries([...TILES, ...HEADERS.map((n) => `${n}clear`)].map((n) => [n, pic(n)]))));
 if (wrong.length) { console.error(wrong.join('\n')); process.exit(1); }

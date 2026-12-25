@@ -25,7 +25,10 @@ import kotlin.coroutines.resumeWithException
 data class PromptText(val title: String, val subtitle: String, val negative: String)
 
 class BiometricCancelledException : Exception("biometric prompt cancelled")
-class BiometricUnavailableException(val reason: Int) : Exception("biometric unavailable: $reason")
+class BiometricUnavailableException(val reason: Int) : Exception("biometric unavailable: $reason") {
+    /** Up to Android 10 only a fingerprint opens such a key, a PIN or a pattern does not. */
+    val needsFingerprint: Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.R
+}
 
 /**
  * The tech's device key: ECDSA P-256 in Android Keystore, non-exportable, StrongBox-backed when the phone has one,
@@ -33,7 +36,7 @@ class BiometricUnavailableException(val reason: Int) : Exception("biometric unav
  * the signature is created inside the secure hardware with the CryptoObject the prompt unlocked.
  */
 class KeystoreSigner(
-    private val alias: String,
+    val alias: String,
     private val activity: () -> FragmentActivity?,
     private val text: () -> PromptText,
 ) : Signer {
@@ -47,9 +50,10 @@ class KeystoreSigner(
         if (exists()) keyStore().deleteEntry(alias)
     }
 
-    /** Creates the key if absent. Returns true when it is StrongBox-backed. */
+    /** Creates the key if absent. Returns true when it is StrongBox-backed. Android makes no such key on a phone without a lock: that is said before. */
     fun ensureKey(context: android.content.Context): Boolean {
         if (exists()) return false
+        refusal(context)?.let { throw it }
         val strongBox = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
             context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
         if (strongBox) {
@@ -95,9 +99,8 @@ class KeystoreSigner(
 
     private suspend fun prompt(host: FragmentActivity, signature: Signature): Signature = suspendCancellableCoroutine { cont ->
         val authenticators = allowedAuthenticators()
-        val canAuth = BiometricManager.from(host).canAuthenticate(authenticators)
-        if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) {
-            cont.resumeWithException(BiometricUnavailableException(canAuth))
+        refusal(host)?.let {
+            cont.resumeWithException(it)
             return@suspendCancellableCoroutine
         }
         val t = text()
@@ -124,6 +127,12 @@ class KeystoreSigner(
         )
         prompt.authenticate(info, BiometricPrompt.CryptoObject(signature))
         cont.invokeOnCancellation { prompt.cancelAuthentication() }
+    }
+
+    /** Null when the phone can ask for a fingerprint or its lock, or cannot say beforehand (some phones before Android 11). */
+    private fun refusal(context: android.content.Context): BiometricUnavailableException? {
+        val can = BiometricManager.from(context).canAuthenticate(allowedAuthenticators())
+        return if (can == BiometricManager.BIOMETRIC_SUCCESS || can == BiometricManager.BIOMETRIC_STATUS_UNKNOWN) null else BiometricUnavailableException(can)
     }
 
     private fun allowedAuthenticators(): Int =

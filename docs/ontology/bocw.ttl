@@ -614,6 +614,12 @@ bocw:registrationNo a owl:DatatypeProperty ;
     rdfs:range xsd:string ;
     bocw:privacy "pii" ;
     bocw:column "enrollment.registration_no" .
+bocw:registrationKey a owl:DatatypeProperty ;
+    rdfs:label "board registration number as sign-in compares it"@en ;
+    rdfs:domain bocw:Enrollment ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "enrollment.registration_key" .
 bocw:acknowledgementNo a owl:DatatypeProperty ;
     rdfs:label "acknowledgement number"@en ;
     rdfs:domain bocw:Enrollment ;
@@ -1096,6 +1102,21 @@ bocw:ReasonCode_no_dependant a skos:Concept ;
     bocw:code "no_dependant" ;
     skos:prefLabel "No family member on record meets the conditions."@en, "నమోదులో ఉన్న కుటుంబ సభ్యులెవరూ షరతులను పాటించడం లేదు."@te, "दर्ज परिवार का कोई सदस्य शर्तें पूरी नहीं करता।"@hi ;
     bocw:ttsPhrase "reason.no_dependant" .
+bocw:ReasonCode_details_missing a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "details_missing" ;
+    skos:prefLabel "We do not know yet if this fits you or your family. Ask us."@en, "ఇది మీకు లేదా మీ కుటుంబానికి వర్తిస్తుందో లేదో మాకు ఇంకా తెలియదు. మమ్మల్ని అడగండి."@te, "यह आपके या आपके परिवार के लिए है या नहीं, हमें अभी पता नहीं। हमसे पूछिए।"@hi ;
+    bocw:ttsPhrase "reason.details_missing" .
+bocw:ReasonCode_card_date_missing a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "card_date_missing" ;
+    skos:prefLabel "Show us your card. We need the date on it."@en, "మీ కార్డు మాకు చూపించండి. దాని మీద ఉన్న తేదీ మాకు కావాలి."@te, "अपना कार्ड हमें दिखाइए। उस पर लिखी तारीख हमें चाहिए।"@hi ;
+    bocw:ttsPhrase "reason.card_date_missing" .
+bocw:ReasonCode_paused a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "paused" ;
+    skos:prefLabel "You have stopped this. Say yes again to see what you can get."@en, "మీరు దీన్ని ఆపారు. మీకు ఏమి దొరుకుతుందో చూడటానికి మళ్ళీ అవును అనండి."@te, "आपने इसे रोक दिया है। आपको क्या मिल सकता है, यह देखने के लिए फिर से हाँ कहिए।"@hi ;
+    bocw:ttsPhrase "reason.paused" .
 bocw:ReasonCode_condition_not_met a skos:Concept ;
     skos:inScheme bocw:ReasonCodeScheme ;
     bocw:code "condition_not_met" ;

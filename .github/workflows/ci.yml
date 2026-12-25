@@ -13,6 +13,8 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
+      # The consent notice and the worker app's texts are taken from the website, the sign-in pages and the iPhone app, so a change there counts too.
+      - run: python3 apps/tools/consent_notice.py --check && python3 apps/tools/worker_texts.py --check
       # Testcontainers needs Docker, which ubuntu-latest provides.
       - run: ./gradlew build test --console=plain
       - uses: actions/upload-artifact@v4

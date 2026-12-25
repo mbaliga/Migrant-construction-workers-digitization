@@ -14,7 +14,6 @@ services:
       APP_DOMAIN: ${APP_DOMAIN:-app.ankita.support}
       TLS_LINE: ${TLS_LINE:-}
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     networks: [edge]

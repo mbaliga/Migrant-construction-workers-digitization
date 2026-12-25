@@ -73,6 +73,12 @@ data class FamilyAsk(
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class RestoreResponse(
+    val workerId: UUID, val sharesPhone: Boolean,
+    @field:io.swagger.v3.oas.annotations.media.Schema(description = "True when the number on their card is somebody else's now: look at the card and write the number down again") val numberTaken: Boolean = false,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class ErasureAsk(val reason: String = "")
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -122,7 +128,7 @@ class ErasureRequests(
             "INSERT INTO erase_request (id, worker_id, asked_by, asked_by_role, reason, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
             id, worker, actor.subject, actor.role.wire, reason, Timestamp.from(clock.instant().plus(TTL)), now(),
         )
-        audit.record("worker.erase_asked", "worker", worker, reason)
+        audit.record("worker.erase_asked", "worker", worker)      // the reason is on the request, and goes with it
         return id
     }
 
@@ -392,7 +398,6 @@ class ErasureController(private val erasure: ErasureRequests, private val worker
     fun hidden(): List<HiddenWorker> = workers.hidden(200)
 
     @PostMapping("/v1/admin/workers/{id}/restore")
-    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
-    @Operation(summary = "Bring a hidden record back (office staff with `hide_worker`)", description = "The worker can sign in again. If somebody else has registered the mobile meanwhile, it becomes a shared number.")
-    fun restore(@PathVariable id: UUID) = workers.restore(id)
+    @Operation(summary = "Bring a hidden record back (office staff with `hide_worker`)", description = "The worker can sign in again. If somebody else has registered the mobile meanwhile, it becomes a shared number (`shares_phone`): the SMS code alone opens neither record then, and whoever has no PIN and no card number needs a code from staff.")
+    fun restore(@PathVariable id: UUID): RestoreResponse = workers.restore(id)
 }

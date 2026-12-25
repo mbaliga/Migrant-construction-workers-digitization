@@ -177,7 +177,8 @@ Use staged rollouts in Play Console for production (start at 10%).
 - [ ] DPDP review signed off: privacy policy, consent texts (`NOTICE_VERSION`), data-safety answers, retention
 - [ ] Telugu and Hindi strings reviewed by native speakers (`apps/*/src/main/res/values-te|hi`; currently machine
       placeholders)
-- [ ] Replace the PLACEHOLDER NGO and grievance contacts in `apps/worker/src/main/res/values/config.xml`
+- [ ] Fill in the NGO's help line, WhatsApp number and complaint officer in `apps/worker/src/main/res/values/config.xml`. They are empty, the app says "soon", and
+      the release workflow refuses every track but internal until they are there (`apps/tools/contacts.py --release`)
 - [ ] `https://ankita.support/.well-known/assetlinks.json` lists the field app's **Play app signing** certificate
       SHA-256 (from Play Console → App integrity), so invite links open the app directly
 - [ ] OIDC client for the field app registered at the NGO's identity provider (public client, PKCE, redirect

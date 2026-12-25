@@ -83,7 +83,10 @@ abstract class IdentityTestBase : PostgresTestBase() {
 
     fun json(r: MvcResult): JsonNode = mapper.readTree(r.response.contentAsString)
 
-    fun postJson(path: String, body: Any, token: String? = null, ip: String? = null) =
+    /** Each test calls from an address of its own, so that failed sign-ins of one test never count against another. */
+    val testIp: String = "10.${(20..250).random()}.${(1..250).random()}.${(1..250).random()}"
+
+    fun postJson(path: String, body: Any, token: String? = null, ip: String? = testIp) =
         post(path).contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(body)).apply {
             if (token != null) header("Authorization", "Bearer $token")
             if (ip != null) with { it.remoteAddr = ip; it }

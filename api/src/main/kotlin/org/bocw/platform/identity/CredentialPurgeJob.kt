@@ -24,6 +24,7 @@ data class PurgeResult(
     val oidcNonces: Int = 0,
     val oidcTokens: Int = 0,
     val signInCodes: Int = 0,
+    val signInTries: Int = 0,
     val skipped: Boolean = false,
 )
 
@@ -70,6 +71,7 @@ class CredentialPurgeJob(
                 ),
                 signInCodes = jdbc.update("DELETE FROM worker_signin_code WHERE expires_at < ?", cutoff) + jdbc.update("DELETE FROM worker_choice WHERE expires_at < ?", cutoff) +
                     jdbc.update("DELETE FROM staff_ticket WHERE expires_at < ?", cutoff),
+                signInTries = jdbc.update("DELETE FROM signin_try WHERE at < ?", Timestamp.from(now.minus(Duration.ofDays(1)).minus(grace))),
                 oidcNonces = jdbc.update("DELETE FROM oidc_login_nonce WHERE expires_at < ?", Timestamp.from(now)),
                 oidcTokens = jdbc.update("DELETE FROM oidc_token_seen WHERE expires_at < ?", Timestamp.from(now)),
                 emulationSessionsClosed = jdbc.update(

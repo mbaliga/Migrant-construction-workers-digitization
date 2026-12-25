@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import support.ankita.api.model.BundleCreated
 import support.ankita.api.model.DashboardResponse
 import support.ankita.api.model.EmulationStartResponse
 import support.ankita.api.model.ListenResponse
@@ -33,6 +34,16 @@ class ServerContractTest {
         assertEquals("EMP-0007", r.session.techEmployeeCode)
         assertEquals("eyJ.fake.token", r.accessToken)
         assertEquals(600, r.expiresIn)
+    }
+
+    @Test
+    fun `a sent form - the record it became is inside the bundle`() {
+        val r = decode<BundleCreated>("bundle_created.sample.json")
+        assertEquals("0190a1b2-0000-7000-8000-000000000001", r.bundle.id)
+        assertEquals("0190a1b2-0000-7000-8000-000000000002", r.bundle.workerId)
+        assertEquals(2, r.bundle.version)
+        assertNull(r.bundle.recordProblem)
+        assertTrue(r.uploads.isEmpty())
     }
 
     @Test
@@ -82,5 +93,19 @@ class ServerContractTest {
         assertEquals("create", create["op"]!!.jsonPrimitive.content)
         val patch = ApiJson.parseToJsonElement(ApiJson.encodeToString(PushOperation.serializer(), PushOperation("op-2", "worker", "w-1", 3, data))).jsonObject
         assertEquals(setOf("op_id", "entity", "entity_id", "base_version", "patch"), patch.keys)
+    }
+
+    @Test
+    fun `the PINs this app refuses are the ones the server refuses`() {
+        val shared = (kotlinx.serialization.json.Json.parseToJsonElement(File(dir, "weak_pins.json").readText()) as kotlinx.serialization.json.JsonArray)
+            .map { (it as kotlinx.serialization.json.JsonPrimitive).content }.toSet()
+        assertEquals(shared, support.ankita.api.validation.FormRules.WEAK_PINS)
+    }
+
+    @Test
+    fun `whose token it is can be read, and rubbish is nobody's`() {
+        val token = listOf("{}", "{\"sub\":\"t-1\",\"role\":\"field_tech\"}", "x").joinToString(".") { java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(it.toByteArray()) }
+        assertEquals("t-1", support.ankita.api.http.subjectOf(token))
+        for (bad in listOf("", "a.b.c", "one")) assertEquals(null, support.ankita.api.http.subjectOf(bad))
     }
 }

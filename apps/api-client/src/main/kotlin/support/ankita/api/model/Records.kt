@@ -7,10 +7,12 @@ import kotlinx.serialization.Serializable
 data class WorkerRecord(
     val workerId: String, val masked: Boolean = false, val name: String, val phone: String? = null, val district: String? = null, val village: String? = null,
     val registrationNo: String? = null, val receiptNo: String? = null,
-    /** not_applied, waiting, renewal, approved, not_approved, rejected */
+    /** not_applied, filled, lapsed, waiting, renewal, approved, not_approved, rejected */
     val cardStatus: String = "not_applied",
     /** yes, no, or unknown: nobody wrote it down. Never show unknown as no. */
     val cardReceived: String = "unknown",
+    /** Too many wrong tries: the PIN rests, and a code from staff lets them make a new one. */
+    val pinPaused: Boolean = false,
     val isRenewal: Boolean = false, val validUntil: String? = null, val renewalDueOn: String? = null, val camps: List<CampVisit> = emptyList(),
 )
 

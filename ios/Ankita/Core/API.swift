@@ -31,6 +31,17 @@ enum APIError: Error, Equatable {
     /// The code was right, and more than one worker uses this number. The ticket goes back with the last digits of the worker's own card.
     case whichWorker(ticket: String)
 
+    /// No signal, or a server that is restarting: what was saved is still right.
+    var isPassing: Bool {
+        switch self {
+        case .offline: true
+        case let .refused(status, _): (500...599).contains(status) && status != 501
+        default: false
+        }
+    }
+
+    var isConflict: Bool { if case .refused(409, _) = self { true } else { false } }
+
     /// The line in Text/*.json that tells the worker. Nothing they typed is ever repeated.
     static func line(_ error: Error) -> String {
         switch error as? APIError {
@@ -45,6 +56,7 @@ enum APIError: Error, Equatable {
             case (_, "more_digits_needed"): "e_whole"
             case (_, "invalid_code"): "e_staff"
             case (_, "no_worker_record"): "e_no_record"
+            case (_, "too_many_tries"): "e_tries"
             case (401, _): "e_code"
             case (403, _): "e_forbidden"
             case (404, _): "e_missing"
@@ -72,6 +84,8 @@ actor AnkitaAPI {
     private let cache: AnswerCache
     private var language = Language.en
     private var refreshing: Task<Session?, Error>?
+    /// A code from staff works once. When the answer gets lost on the way, the server takes the same code again from this phone, because it knows this word.
+    private var attempt = UUID().uuidString
     private var onSignedOut: (@Sendable () -> Void)?
 
     init(base: URL, transport: Transport, store: SessionStore, cache: AnswerCache) {
@@ -90,9 +104,9 @@ actor AnkitaAPI {
     private struct PhoneCode: Codable { var phone: String; var code: String }
     private struct PhonePin: Codable { var phone: String; var pin: String }
     private struct CardPin: Codable { var registrationNo: String; var pin: String }
-    private struct Choice: Codable { var choiceTicket: String; var lastDigits: String }
-    private struct StaffCode: Codable { var code: String }
-    private struct Pin: Codable { var pin: String }
+    private struct Choice: Codable { var choiceTicket: String; var lastDigits: String?; var pin: String? }
+    private struct StaffCode: Codable { var code: String; var attempt: String }
+    private struct Pin: Codable { var pin: String; var refreshToken: String? }
     private struct PinReset: Codable { var phone: String; var code: String; var newPin: String }
     private struct Refresh: Codable { var refreshToken: String }
 
@@ -117,17 +131,20 @@ actor AnkitaAPI {
     }
 
     /// After `whichWorker`: the last four or more digits of the card or receipt say which of them this is.
-    func signIn(ticket: String, lastDigits: String) async throws -> Bool {
-        try await finish(call("POST", "auth/worker/otp/choose", json(Choice(choiceTicket: ticket, lastDigits: lastDigits)), signedIn: false))
+    func signIn(ticket: String, lastDigits: String, pin: String = "") async throws -> Bool {
+        let choice = lastDigits.isEmpty && !pin.isEmpty ? Choice(choiceTicket: ticket, pin: pin) : Choice(choiceTicket: ticket, lastDigits: lastDigits)
+        return try await finish(call("POST", "auth/worker/otp/choose", json(choice), signedIn: false))
     }
 
     /// A one-time code that Ankita's staff gave to a worker without a phone.
     func signIn(staffCode: String) async throws -> Bool {
-        try await finish(call("POST", "auth/worker/code/login", json(StaffCode(code: staffCode)), signedIn: false))
+        let done = try await finish(call("POST", "auth/worker/code/login", json(StaffCode(code: staffCode, attempt: attempt)), signedIn: false))
+        attempt = UUID().uuidString
+        return done
     }
 
     func setPin(_ pin: String) async throws {
-        let _: Nothing = try await call("POST", "auth/worker/pin/set", json(Pin(pin: pin)))
+        let _: Nothing = try await call("POST", "auth/worker/pin/set", json(Pin(pin: pin, refreshToken: store.session?.refreshToken)))
     }
 
     func resetPin(phone: String, code: String, pin: String) async throws {
@@ -137,6 +154,11 @@ actor AnkitaAPI {
     private func finish(_ tokens: AuthTokens) async throws -> Bool {
         cache.clear()
         store.session = Session(accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, role: tokens.role)
+        // the sign-in says whose it is: a second call could get lost, and a code from staff is spent by then
+        if tokens.role == "worker", let subject = tokens.subject {
+            store.workerId = subject
+            return true
+        }
         do {
             let me: Me = try await call("GET", "auth/me")
             guard me.role == "worker" else {
@@ -178,10 +200,17 @@ actor AnkitaAPI {
     func nominees() async throws -> Fetched<Nominees> { try await saved("nominees", "workers/\(me())/nominees") }
     func family() async throws -> Fetched<[Dependant]> { try await saved("family", "workers/\(me())/dependants") }
 
-    /// The newest registration: the one whose date runs longest.
+    /// The card that counts: the approved one whose date runs longest, or else the last one there was.
     func card() async throws -> Fetched<Enrollment?> {
         let all: Fetched<[Enrollment]> = try await saved("enrollments", "workers/\(me())/enrollments")
-        return Fetched(value: all.value.max { ($0.validUntil ?? "") < ($1.validUntil ?? "") }, isSaved: all.isSaved)
+        return Fetched(value: all.value.max { ($0.status == "approved" ? 1 : 0, $0.validUntil ?? "") < ($1.status == "approved" ? 1 : 0, $1.validUntil ?? "") }, isSaved: all.isSaved)
+    }
+
+    /// The card, and whether a new form is on its way to the board already.
+    func renewal() async throws -> Fetched<Renewal.Papers> {
+        let card = try await card()
+        let all: Fetched<[Enrollment]> = try await saved("enrollments", "workers/\(me())/enrollments")
+        return Fetched(value: Renewal.Papers(card: card.value, waiting: ["submitted", "captured"].first { status in all.value.contains { $0.status == status } }), isSaved: card.isSaved || all.isSaved)
     }
 
     func change(_ fields: WorkerChange, version: Int) async throws {
@@ -194,8 +223,9 @@ actor AnkitaAPI {
 
     func consents() async throws -> [Consent] { try await call("GET", "workers/\(me())/consents") }
 
-    func sayYes(_ purpose: String) async throws {
-        let body = ConsentInput(purpose: purpose, noticeVersion: "worker-app-v1", language: language.rawValue, method: "app_tap",
+    /// `notice` is the version of the words the worker has just read or heard.
+    func sayYes(_ purpose: String, notice: String) async throws {
+        let body = ConsentInput(purpose: purpose, noticeVersion: notice, language: language.rawValue, method: "app_tap",
                                 givenAt: ISO8601DateFormatter().string(from: Date()))
         let _: Consent = try await call("POST", "workers/\(me())/consents", json(body))
     }
@@ -222,7 +252,14 @@ actor AnkitaAPI {
     }
 
     func startClaim(_ schemeCode: String) async throws -> Claim {
-        try await call("POST", "claims", json(ClaimInput(workerId: me(), schemeCode: schemeCode)))
+        do {
+            return try await call("POST", "claims", json(ClaimInput(workerId: me(), schemeCode: schemeCode)))
+        } catch let refusal as APIError {
+            // asked for already, perhaps a moment ago with the answer lost on the way: show it
+            guard case .refused(_, "claim_exists") = refusal,
+                  let there = try? await claims().value.first(where: { $0.schemeCode == schemeCode && $0.status != "paid" && $0.status != "rejected" }) else { throw refusal }
+            return there
+        }
     }
 
     // MARK: how a request goes out
@@ -274,8 +311,8 @@ actor AnkitaAPI {
             let value = try Wire.decoder.decode(Answer.self, from: data)
             cache.put(key, .init(etag: http.value(forHTTPHeaderField: "ETag"), body: data))
             return Fetched(value: value)
-        } catch APIError.offline {
-            guard let old, let value = try? Wire.decoder.decode(Answer.self, from: old.body) else { throw APIError.offline }
+        } catch let trouble as APIError where trouble.isPassing {
+            guard let old, let value = try? Wire.decoder.decode(Answer.self, from: old.body) else { throw trouble }
             return Fetched(value: value, isSaved: true)
         }
     }

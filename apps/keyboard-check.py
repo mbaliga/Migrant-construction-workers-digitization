@@ -6,9 +6,9 @@ running emulator, in every language the app has, puts the keyboard up and looks 
   - when a phone number, code or PIN is complete, the keyboard goes away and the button is in sight, without scrolling.
 
 The answers come from a small stand-in for the server in this file, so no server is needed and nothing real is typed in.
-Usage: keyboard-check.py DIR_WITH_DEBUG_APKS WIDTHxHEIGHT DENSITY FONT_SCALE field|en|te|hi   (the field app, or the worker app in that language)
+Usage: keyboard-check.py DIR_WITH_DEBUG_APKS WIDTHxHEIGHT DENSITY FONT_SCALE field|en|te|hi|ur|or|bho|kn|ta   (the field app, or the worker app in that language)
 """
-import functools, json, os, re, subprocess, sys, threading, time
+import functools, glob, json, os, re, subprocess, sys, threading, time
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -66,9 +66,8 @@ def shell(*a):
 def texts(app, lang):
     """The app's own words, read from its files, so that this check follows them when they change."""
     out = {}
-    for folder in ('values', f'values-{lang}'):
-        path = f'{HERE}/{app}/src/main/res/{folder}/strings.xml'
-        if os.path.exists(path):
+    for folder in ('values', 'values-b+bho' if lang == 'bho' else f'values-{lang}'):
+        for path in glob.glob(f'{HERE}/{app}/src/main/res/{folder}/*s.xml'):
             for s in ET.parse(path).getroot().iter('string'):
                 out[s.get('name')] = ''.join(s.itertext()).replace("\\'", "'").replace('\\"', '"').strip('"')
     return out
@@ -161,6 +160,7 @@ def press(n):
 
 def swipe(bottom, up=True):
     """One finger's move in the part of the screen that the keyboard leaves free."""
+    bottom = min(bottom, HEIGHT - own_bar())       # a move that starts on the phone's own bar goes to the home screen instead
     low, high = bottom - 12 * DENSITY // 160, bottom - 12 * DENSITY // 160 - max(60 * DENSITY // 160, bottom // 4)
     a, b = (low, high) if up else (high, low)
     shell('input', 'swipe', str(WIDTH - 8 * DENSITY // 160), str(a), str(WIDTH - 8 * DENSITY // 160), str(b), '300')
@@ -197,12 +197,12 @@ def place(text):
 
 def reach(text, limit):
     """'at once', 'after scrolling' or None."""
-    for i in range(7):
+    for i in range(13):
         n = find(text)
         if n is not None and whole(n, limit):
             return 'at once' if i == 0 else 'after scrolling'
-        if i < 6:
-            swipe(limit)
+        if i < 12:
+            swipe(limit, up=i < 6)      # down the page, and back up again
     return None
 
 
@@ -234,6 +234,7 @@ def look(where, button, *entries):
             up = reach(button, top)
             said.append(f'keyboard from {100 * top // HEIGHT}% down, button {up or "HIDDEN, " + place(button)}')
             if up is None:
+                print('     ' + '; '.join(f'{(n.get("class") or "").split(".")[-1]} {n.get("text") or n.get("content-desc") or "-"} {box(n)[1]}..{box(n)[3]}{"" if n.get("enabled") == "true" else " off"}' for n in tree().iter('node') if n.get('text') or n.get('content-desc') or n.get('scrollable') == 'true'), flush=True)
                 wrong.append('the keyboard hides the button and one cannot scroll to it')
         shell('input', 'text', value)
         if closes:
@@ -269,12 +270,17 @@ def fresh(app):
     in_front('[Ll]auncher', 30)
     shell('pm', 'clear', package)
     time.sleep(3)
-    for _ in range(2):
-        shell('am', 'start', '-n', f'{package}/support.ankita.{app}.MainActivity')
+    for _ in range(4):
+        said = shell('am', 'start', '-n', f'{package}/support.ankita.{app}.MainActivity')
         if in_front(re.escape(package), 30):
             time.sleep(3)
             return
-        print(f'     {app}: not in front after 30 s, but', shell('dumpsys window | grep mCurrentFocus').strip(), flush=True)
+        # an app that ends itself is a fault, and is said as one; a phone that has just been switched on and drops the start is asked again
+        crash = shell('logcat', '-d', '-b', 'crash')
+        if package in crash:
+            raise SystemExit(f'FAIL: {app} ends itself when it is opened\n{crash[-3000:]}')
+        print(f'     {app}: not in front after 30 s, but', shell('dumpsys window | grep mCurrentFocus').strip(), said.strip(), flush=True)
+        print(shell('logcat', '-d', 'ActivityManager:I', 'ActivityTaskManager:I', '*:S')[-1500:], flush=True)
     raise SystemExit(f'FAIL: {app} does not open')
 
 
@@ -340,16 +346,25 @@ def main():
     print(f'{WIDTH * 160 // DENSITY} x {HEIGHT * 160 // DENSITY} dp, text at {FONT}, own bar {own_bar()} px, Android {shell("getprop ro.build.version.release").strip()}')
     adb('logcat', '-c')
     print(adb('install', '-r', f'{APKS}/{"field" if PART == "field" else "worker"}-debug.apk').decode().strip())
-    if PART == 'field':
-        field()
-    else:
-        worker(PART, {'en': 'English', 'te': 'తెలుగు', 'hi': 'हिंदी'}[PART])
+    try:
+        walk()
+    except SystemExit:      # what the phone was doing: did the app end itself, or did the phone put something else in front of it?
+        print('     in front:', shell('dumpsys window | grep mCurrentFocus').strip(), '\n     crashes:', shell('logcat', '-d', '-b', 'crash')[-3000:].strip() or 'none', flush=True)
+        print(shell('logcat', '-d', '-t', '400', 'ActivityManager:I', 'ActivityTaskManager:I', 'WindowManager:I', 'AndroidRuntime:E', '*:S')[-5000:], flush=True)
+        raise
     crash = adb('logcat', '-d', '-b', 'crash').decode(errors='replace')
     if 'support.ankita' in crash:
         raise SystemExit(crash[:3000] + '\nFAIL: an app crashed')
     if bad:
         raise SystemExit('FAIL:\n  ' + '\n  '.join(bad))
     print('KEYBOARD OK')
+
+
+def walk():
+    if PART == 'field':
+        field()
+    else:
+        worker(PART, {'en': 'English', 'te': 'తెలుగు', 'hi': 'हिन्दी', 'ur': 'اردو', 'or': 'ଓଡ଼ିଆ', 'bho': 'भोजपुरी', 'kn': 'ಕನ್ನಡ', 'ta': 'தமிழ்'}[PART])
 
 
 main()

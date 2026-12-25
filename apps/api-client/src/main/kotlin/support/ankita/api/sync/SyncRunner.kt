@@ -6,7 +6,8 @@ import support.ankita.api.BocwApi
 class SyncRunner(private val api: BocwApi, private val queue: OpQueue, private val mirror: LocalMirror) {
     data class Result(val push: PushOutcome, val pagesPulled: Int, val changesPulled: Int)
 
-    suspend fun runOnce(maxPages: Int = 500): Result {
+    /** [onPushed] hears about every batch at once, so that a refusal is known even when the pull after it fails. */
+    suspend fun runOnce(maxPages: Int = 500, onPushed: (PushOutcome) -> Unit = {}): Result {
         var outcome = PushOutcome(stillQueued = queue.size())
         while (true) {
             val batch = queue.nextBatch()
@@ -18,6 +19,7 @@ class SyncRunner(private val api: BocwApi, private val queue: OpQueue, private v
                 throw e
             }
             val o = queue.onPushed(batch, results)
+            onPushed(o)
             outcome = PushOutcome(outcome.applied + o.applied, outcome.conflicts + o.conflicts, outcome.rejected + o.rejected, o.stillQueued)
             if (o.applied.isEmpty() && o.conflicts.isEmpty() && o.rejected.isEmpty()) break // all backed off
         }

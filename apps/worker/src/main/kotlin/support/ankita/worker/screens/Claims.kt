@@ -22,12 +22,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import support.ankita.api.http.ApiException
 import support.ankita.api.http.Fetched
 import support.ankita.api.model.ClaimCreateRequest
 import support.ankita.api.model.ClaimPage
 import support.ankita.api.model.ClaimView
 import support.ankita.api.model.SchemeChip
-import support.ankita.api.schemes.ChipKind
 import support.ankita.api.schemes.SchemeChips
 import support.ankita.core.ui.BigButton
 import support.ankita.core.ui.Dates
@@ -72,7 +72,8 @@ fun ClaimsScreen(onClaim: (String) -> Unit, onStart: () -> Unit) {
     val page = (load.state as? Load.Ready<Fetched<ClaimPage>>)?.value
     val claims = page?.value?.items.orEmpty()
     val words = claims.map { claimStatusWord(it.status) }
-    val listen = if (claims.isEmpty()) stringResource(R.string.w_claims_none) else claims.zip(words).joinToString(". ") { (c, w) -> "${c.schemeCode}: $w" }
+    val names = claims.map { benefitName(it.schemeCode) }
+    val listen = if (claims.isEmpty()) stringResource(R.string.w_claims_none) else names.zip(words).joinToString(". ") { (name, w) -> "$name: $w" }
     WScreen(stringResource(R.string.w_claims_title), listen, onBack = null) {
         when (val s = load.state) {
             is Load.Loading -> Loading(Modifier.heightIn(min = 200.dp))
@@ -80,11 +81,11 @@ fun ClaimsScreen(onClaim: (String) -> Unit, onStart: () -> Unit) {
             is Load.Ready -> {
                 SyncLine(stale = s.value.isStale, queued = 0)
                 if (claims.isEmpty()) Text(stringResource(R.string.w_claims_none), style = MaterialTheme.typography.bodyLarge)
-                claims.zip(words).forEach { (c, w) ->
+                claims.forEachIndexed { i, c ->
                     Card(Modifier.fillMaxWidth().clickable { onClaim(c.id) }) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(c.schemeCode, style = MaterialTheme.typography.titleMedium)
-                            StateChip(claimGlyph(c.status), w)
+                            Text(names[i], style = MaterialTheme.typography.titleMedium)
+                            StateChip(claimGlyph(c.status), words[i])
                         }
                     }
                 }
@@ -105,10 +106,11 @@ fun ClaimDetailScreen(id: String, onBack: () -> Unit) {
         listOfNotNull(
             word,
             it.filedOn?.let { d -> stringResource(R.string.w_claim_filed_on, Dates.day(d)) },
+            it.statusReason?.takeIf { _ -> it.status == "rejected" }?.let { r -> stringResource(R.string.w_claim_why) + " " + r },
             it.boardRefNo?.let { r -> stringResource(R.string.w_claim_ref, r) },
         )
     }.orEmpty()
-    WScreen(c?.schemeCode ?: stringResource(R.string.w_claim_title), lines.joinToString(". "), onBack = onBack) {
+    WScreen(c?.let { benefitName(it.schemeCode) } ?: stringResource(R.string.w_claim_title), lines.joinToString(". "), onBack = onBack) {
         when (val s = load.state) {
             is Load.Loading -> Loading(Modifier.heightIn(min = 200.dp))
             is Load.Failed -> ErrorPanel(stringResource(ErrorText.of(s.error)), load.reload)
@@ -126,18 +128,23 @@ fun ClaimStartScreen(code: String?, onBack: () -> Unit, onStarted: (String) -> U
     val app = LocalWorkerApp.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val load = rememberLoad(app) { SchemeChips.forHome(app.core.api.mySchemes().value).filter { it.kind == ChipKind.ACTIVE }.map { it.chip } }
+    val load = rememberLoad(app) { SchemeChips.forHome(app.core.api.mySchemes().value).map { it.chip }.filter(SchemeChips::canAsk) }
     var picked by remember { mutableStateOf<SchemeChip?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     val active = (load.state as? Load.Ready<List<SchemeChip>>)?.value.orEmpty()
     val chosen = picked ?: active.firstOrNull { it.schemeCode == code }.takeIf { code != null && picked == null && message == null }
     if (chosen != null) {
-        FullSheetConfirm(stringResource(R.string.w_claim_start_confirm, chosen.name), stringResource(R.string.w_start_claim), onConfirm = {
+        FullSheetConfirm(listOfNotNull(stringResource(R.string.w_claim_start_confirm, benefitName(chosen.schemeCode, chosen.name)), benefitCondition(chosen.schemeCode)).joinToString("\n\n"), stringResource(R.string.w_start_claim), onConfirm = {
             scope.launch {
                 try {
-                    val claim = app.core.api.createClaim(ClaimCreateRequest(workerId = app.workerId ?: return@launch, schemeCode = chosen.schemeCode))
+                    val claim = app.core.api.createClaim(ClaimCreateRequest(workerId = app.workerId ?: return@launch, schemeCode = chosen.schemeCode, claimantType = "worker"))
                     onStarted(claim.id)
                 } catch (e: Exception) {
+                    // asked for already, perhaps a moment ago with the answer lost on the way: show it
+                    if ((e as? ApiException)?.code == "claim_exists") {
+                        val there = runCatching { app.core.api.claims(app.workerId).value.items }.getOrNull()?.firstOrNull { it.schemeCode == chosen.schemeCode && it.status != "paid" && it.status != "rejected" }
+                        if (there != null) return@launch onStarted(there.id)
+                    }
                     message = context.getString(ErrorText.of(e))
                     picked = null
                 }
@@ -148,15 +155,15 @@ fun ClaimStartScreen(code: String?, onBack: () -> Unit, onStarted: (String) -> U
         })
         return
     }
-    val names = active.joinToString(", ") { it.name }
-    WScreen(stringResource(R.string.w_claim_start_title), stringResource(R.string.w_claim_start_pick) + " " + names, onBack = onBack) {
+    val names = active.map { benefitName(it.schemeCode, it.name) }
+    WScreen(stringResource(R.string.w_claim_start_title), stringResource(R.string.w_claim_start_pick) + " " + names.joinToString(", "), onBack = onBack) {
         when (val s = load.state) {
             is Load.Loading -> Loading(Modifier.heightIn(min = 200.dp))
             is Load.Failed -> ErrorPanel(stringResource(ErrorText.of(s.error)), load.reload)
             is Load.Ready -> {
                 if (active.isEmpty()) Text(stringResource(R.string.w_claim_start_none), style = MaterialTheme.typography.bodyLarge)
                 else Text(stringResource(R.string.w_claim_start_pick), style = MaterialTheme.typography.titleMedium)
-                active.forEach { chip -> QuietButton(chip.name, { picked = chip }) }
+                active.forEachIndexed { i, chip -> QuietButton(names[i], { picked = chip }) }
             }
         }
         message?.let { Text("⚠ $it", style = MaterialTheme.typography.bodyLarge) }

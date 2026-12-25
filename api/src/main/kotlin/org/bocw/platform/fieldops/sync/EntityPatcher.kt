@@ -55,6 +55,27 @@ class EntityPatcher(
         }
     }
 
+    /** What the record says now in the fields of [patch], for the person who decides. Null when it is not there any more. */
+    fun now(entity: String, entityId: UUID, patch: ObjectNode, reason: String?): ObjectNode? {
+        val row: Any = try {
+            when {
+                isNomineeSet(entity, patch) -> mapOf("nominees" to family.listNominees(entityId, reason).nominees)
+                entity == "worker" -> workers.get(entityId, reason)
+                entity == "enrollment" -> enrollments.getById(entityId)
+                entity == "claim" -> claims.get(entityId)
+                entity == "dependant" -> family.listDependants(workerOf(entity, entityId), reason).firstOrNull { it.id == entityId } ?: return null
+                else -> family.listNominees(workerOf(entity, entityId), reason).nominees.firstOrNull { it.id == entityId } ?: return null
+            }
+        } catch (e: NotFoundException) { return null }
+        val all = mapper.valueToTree<ObjectNode>(row)
+        val out = mapper.createObjectNode()
+        if (isNomineeSet(entity, patch)) {
+            // only what a person reads: who, how related, how much
+            out.putArray("nominees").also { a -> all.get("nominees")?.forEach { n -> a.addObject().also { o -> for (k in NOMINEE_FIELDS) n.get(k)?.takeUnless { it.isNull }?.let { o.set<JsonNode>(k, it) } } } }
+        } else patch.fieldNames().asSequence().filter { it != "version" }.forEach { k -> out.set<JsonNode>(k, all.get(k) ?: mapper.nullNode()) }
+        return out
+    }
+
     /** Version currently stored (nominee sets: the set version of the worker). Null when the caller cannot see it. */
     fun currentVersion(entity: String, entityId: UUID, patch: JsonNode): Int? =
         if (isNomineeSet(entity, patch)) conflicts.locate("worker", entityId)?.let { family.nomineeSetVersionFor(entityId) }
@@ -64,6 +85,10 @@ class EntityPatcher(
     fun locate(entity: String, entityId: UUID, patch: JsonNode): Located? =
         if (isNomineeSet(entity, patch)) conflicts.locate("worker", entityId)?.let { Located(entityId, it.regionId, family.nomineeSetVersionFor(entityId)) }
         else conflicts.locate(entity, entityId)
+
+    private companion object {
+        val NOMINEE_FIELDS = listOf("full_name", "relation", "age", "share_percent", "guardian_name", "bank_account", "ifsc")
+    }
 
     private fun workerOf(entity: String, id: UUID): UUID = conflicts.locate(entity, id)?.workerId ?: throw NotFoundException("$entity not found", "${entity}_not_found")
 }

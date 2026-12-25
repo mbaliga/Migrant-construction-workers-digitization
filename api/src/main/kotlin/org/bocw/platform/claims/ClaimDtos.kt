@@ -13,7 +13,7 @@ data class ClaimCreateRequest(
     @field:Schema(description = "Defaults to the caller for a worker") val workerId: UUID? = null,
     @field:Schema(description = "Scheme id or code (one of the two)") val schemeId: UUID? = null,
     val schemeCode: String? = null,
-    @field:Schema(allowableValues = ["worker", "nominee", "dependant"]) val claimantType: String? = null,
+    @field:Schema(description = "Required for staff; a signed-in worker claims for themselves without it", allowableValues = ["worker", "nominee", "dependant"]) val claimantType: String? = null,
     @field:Schema(description = "A nominee or dependant id of THIS worker; omitted (or the worker id) for `worker`") val claimantId: UUID? = null,
     val amountInr: Int? = null,
     val boardRefNo: String? = null,
@@ -36,6 +36,9 @@ data class ClaimView(
     val id: UUID, val workerId: UUID, val schemeId: UUID, val schemeCode: String, val claimantType: String, val claimantId: UUID?,
     val filedOn: LocalDate?, val status: String, val amountInr: Int?, val boardRefNo: String?, val lastFollowupAt: Instant?,
     val statusChangedAt: Instant?, val statusReason: String?, val overridden: Boolean, val version: Int, val createdAt: Instant, val updatedAt: Instant,
+    @field:Schema(description = "The benefit's English name, for staff") val schemeName: String,
+    @field:Schema(description = "Whose claim it is, initials only. Staff lists (`GET /v1/claims`) only") val workerName: String? = null,
+    @field:Schema(description = "Staff lists only") val workerDistrict: String? = null,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)

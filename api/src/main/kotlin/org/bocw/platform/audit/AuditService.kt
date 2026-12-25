@@ -94,6 +94,21 @@ class AuditService(
         val done = CompletableFuture<Unit>()
     }
 
+    private val held = ThreadLocal<MutableList<Pending>?>()
+
+    /**
+     * For a piece of work that is done completely or not at all ([block] is one transaction): its rows are written when it is done, and not at
+     * all when it is undone. Otherwise the log would name records that never came to be. Reads are never held back; they are written before anything is shown.
+     */
+    fun <T> whenItHolds(block: () -> T): T {
+        if (held.get() != null) return block()
+        val rows = ArrayList<Pending>()
+        held.set(rows)
+        val result = try { block() } finally { held.remove() }
+        rows.forEach(::write)
+        return result
+    }
+
     private val queue = ConcurrentLinkedQueue<Pending>()
     private val flushLock = ReentrantLock()
 
@@ -112,6 +127,11 @@ class AuditService(
         // the actor's own detail (emulation ids) and an active write delegation cannot be overridden by the caller's detail
         val merged = detail + (WriteDelegation.current()?.let { mapOf("via" to it) } ?: emptyMap()) + actor.detail
         val p = Pending(Instant.now(clock).truncatedTo(ChronoUnit.MICROS), actor, action, entity, entityId, reason, ip, requestId, canonicalDetail(merged))
+        held.get()?.let { it.add(p); return }
+        write(p)
+    }
+
+    private fun write(p: Pending) {
         queue.add(p)
         while (!p.done.isDone) {
             if (flushLock.tryLock()) {

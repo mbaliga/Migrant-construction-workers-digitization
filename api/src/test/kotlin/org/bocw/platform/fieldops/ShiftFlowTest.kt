@@ -121,11 +121,19 @@ class ShiftFlowTest : FieldopsTestBase() {
         // unknown device
         val r3 = checkIn(fx, payload(fx, at(fx), device = UUID.randomUUID()))
         assertEquals("device_not_owned", code(r3))
-        // second valid device of the same tech, but the session token is bound to the first one
+        // one device of this tech cannot sign in the name of another
         val (second, kp2) = newDevice(fx.techId)
-        val r4 = checkIn(fx, payload(fx, at(fx), device = second), kp = kp2)
-        assertEquals("device_mismatch", code(r4))
+        assertEquals("invalid_signature", code(checkIn(fx, payload(fx, at(fx), device = second), kp = fx.kp)))
         assertEquals(0, shiftCount(fx.techId))
+    }
+
+    @Test
+    fun `a check-in signed before the phone got a new key still counts, until that key is revoked`() {
+        val fx = fixture()
+        val (earlier, kpE) = newDevice(fx.techId)
+        val r = checkIn(fx, payload(fx, at(fx), device = earlier), kp = kpE)      // the session is the new device's
+        assertEquals(201, r.response.status, r.response.contentAsString)
+        assertEquals(1, shiftCount(fx.techId))
     }
 
     @Test
@@ -307,6 +315,14 @@ class ShiftFlowTest : FieldopsTestBase() {
     }
 
     @Test
+    fun `a check-in with a clock that was a day ahead can be ended once the clock is right`() {
+        val fx = fixture()
+        assertEquals(201, checkIn(fx, payload(fx, at(fx, 86_400))).response.status)
+        assertEquals("timestamp_before_check_in", code(checkOut(fx, payload(fx, at(fx, -600)))))
+        assertEquals(200, checkOut(fx, payload(fx, at(fx, 60))).response.status)
+    }
+
+    @Test
     fun `malformed bodies and validation`() {
         val fx = fixture()
         val tok = techToken(fx.techId, fx.deviceId, fx.region)
@@ -389,6 +405,33 @@ class ShiftFlowTest : FieldopsTestBase() {
         assertEquals(403, list(techToken(a.techId, a.deviceId, a.region)).response.status)
         assertEquals(401, mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/v1/admin/shifts")).andReturn().response.status)
         assertEquals(400, list(sup, "?tech_id=nope").response.status)
+    }
+
+    @Test
+    fun `the office writes down a work site, the techs of that district get it, and check in there`() {
+        val hyd = adminToken("hyd@demo.bocw.example", "dev-hyd-1234"); val wgl = adminToken("wgl@demo.bocw.example", "dev-wgl-1234")
+        fun call(method: org.springframework.http.HttpMethod, path: String, token: String, body: Any? = null): MvcResult = mvc.perform(
+            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request(method, path).header("Authorization", "Bearer $token").contentType(MediaType.APPLICATION_JSON)
+                .content(body?.let(mapper::writeValueAsString) ?: ""),
+        ).andReturn()
+        val get = org.springframework.http.HttpMethod.GET; val post = org.springframework.http.HttpMethod.POST; val put = org.springframework.http.HttpMethod.PUT
+        val region = json(call(get, "/v1/me/regions", hyd)).first { !it["district"].isNull }["id"].asText()
+        val fx = fixture(UUID.fromString(region)); val tech = techToken(fx.techId, fx.deviceId, fx.region)
+        fun wanted(name: String, type: String = "labour camp") = mapOf("name" to name, "site_type" to type, "region_id" to region)
+        assertEquals(403, call(post, "/v1/sites", wgl, wanted("Not mine")).response.status); assertEquals(403, call(post, "/v1/sites", tech, wanted("Not mine")).response.status)
+        assertEquals(422, call(post, "/v1/sites", hyd, wanted("x")).response.status); assertEquals(422, call(post, "/v1/sites", hyd, wanted("Camp", "palace")).response.status)
+        val made = json(call(post, "/v1/sites", hyd, wanted("  Sample   Camp ")).also { assertEquals(201, it.response.status, it.response.contentAsString) })
+        assertEquals("Sample Camp", made["name"].asText()); val id = made["id"].asText()
+        fun names(token: String) = json(call(get, "/v1/sites", token)).associate { it["id"].asText() to it["name"].asText() }
+        assertEquals("Sample Camp", names(hyd)[id]); assertFalse(id in names(wgl))
+        assertEquals(404, call(put, "/v1/sites/$id", wgl, wanted("Theirs")).response.status)
+        assertEquals("Sample Camp 2", json(call(put, "/v1/sites/$id", hyd, wanted("Sample Camp 2", "naka")))["name"].asText())
+        // the sample district is shared by all tests, so its first sync can have several pages
+        var page = json(call(get, "/v1/sync?limit=200", tech)); val synced = StringBuilder(page.toString())
+        while (page["has_more"].asBoolean()) { page = json(call(get, "/v1/sync?limit=200&since=" + page["next_cursor"].asText(), tech)); synced.append(page) }
+        assertTrue(synced.contains("Sample Camp 2"), "it comes to the phone with the next sync")
+        val r = checkIn(fx, payload(fx, at(fx), site = UUID.fromString(id)))
+        assertEquals(201, r.response.status, r.response.contentAsString); assertTrue(flags(r).isEmpty())
     }
 
     @Test

@@ -62,7 +62,10 @@ class ShiftService(
 
     private class ReplayHit(val kind: String, val shiftId: UUID, val sha: ByteArray, val receivedAt: Instant, val inGeofence: Boolean?, val flags: List<String>)
 
-    private class OpenShift(val id: UUID, val siteId: UUID?, val checkInDeviceAt: Instant?)
+    private class OpenShift(val id: UUID, val siteId: UUID?, val checkInDeviceAt: Instant?, val checkInAt: Instant) {
+        /** A clock that was ahead at the check-in would keep it open until that time has come: then the server's own time counts. */
+        val since: Instant? get() = checkInDeviceAt?.let { minOf(it, checkInAt) }
+    }
 
     // ------------------------------------------------------------------ entry points
 
@@ -86,7 +89,8 @@ class ShiftService(
         }
         if (device == null || device.techId != actor.subject) throw reject(kind, p, HttpStatus.FORBIDDEN, "device_not_owned", "Device does not belong to this technician")
         if (device.revoked) throw reject(kind, p, HttpStatus.FORBIDDEN, "device_revoked", "Device has been revoked")
-        if (actor.deviceId != null && actor.deviceId != p.deviceId) throw reject(kind, p, HttpStatus.FORBIDDEN, "device_mismatch", "Payload device_id is not the device of this session")
+        // It need not be the device of this session: the phone gets a new key when its tech signs in again, and what was signed without signal before
+        // that has to get through. The signature below shows which of the tech's own keys made it.
         if (!verifier.verify(device.publicKey, p.canonicalBytes, p.signature)) {
             throw reject(kind, p, HttpStatus.UNAUTHORIZED, "invalid_signature", "Signature does not verify against the device key")
         }
@@ -129,7 +133,7 @@ class ShiftService(
             ShiftEventKind.CHECK_OUT -> {
                 if (open == null) throw reject(kind, p, HttpStatus.CONFLICT, "no_open_shift", "There is no open shift to close")
                 if (open.siteId != p.siteId) throw reject(kind, p, HttpStatus.UNPROCESSABLE_ENTITY, "site_mismatch", "Check-out site differs from the shift's site")
-                if (open.checkInDeviceAt != null && p.deviceAt.isBefore(open.checkInDeviceAt)) {
+                if (open.since?.let { p.deviceAt.isBefore(it) } == true) {
                     throw reject(kind, p, HttpStatus.UNPROCESSABLE_ENTITY, "timestamp_before_check_in", "device_timestamp precedes the check-in")
                 }
             }
@@ -181,8 +185,8 @@ class ShiftService(
     ).firstOrNull()
 
     private fun openShift(techId: UUID): OpenShift? = jdbc.query(
-        "SELECT id, site_id, check_in_device_at FROM shift WHERE tech_id = ? AND check_out_at IS NULL AND deleted_at IS NULL FOR UPDATE",
-        { rs, _ -> OpenShift(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getTimestamp(3)?.toInstant()) }, techId,
+        "SELECT id, site_id, check_in_device_at, check_in_at FROM shift WHERE tech_id = ? AND check_out_at IS NULL AND deleted_at IS NULL FOR UPDATE",
+        { rs, _ -> OpenShift(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getTimestamp(3)?.toInstant(), rs.getTimestamp(4).toInstant()) }, techId,
     ).firstOrNull()
 
     /**

@@ -27,7 +27,7 @@ class PhraseCatalog(private val named: NamedParameterJdbcTemplate, private val m
         val STATE_CHIPS = setOf("active", "unlocks_on", "claim_in_progress", "renewal_due", "not_eligible", "claimed")
         val REASON_CODES = setOf(
             "active", "active_unlocked", "unlock_wait", "unlock_member", "unlock_age", "pending_approval", "no_registration", "lapsed", "deceased",
-            "age_exceeded", "age_unknown", "no_nominee", "no_dependant", "condition_not_met", "no_rule", "claimed",
+            "age_exceeded", "age_unknown", "no_nominee", "details_missing", "card_date_missing", "no_dependant", "paused", "condition_not_met", "no_rule", "claimed",
         )
         val PHRASE_ID = Regex("^[a-z][a-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
         val LANG = Regex("^[a-z]{2,3}$")

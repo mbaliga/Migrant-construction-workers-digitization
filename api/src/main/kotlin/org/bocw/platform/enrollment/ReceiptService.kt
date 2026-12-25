@@ -21,17 +21,22 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.stereotype.Service
 
 /**
- * Receipt SMS texts. Minimal templates in English, Telugu and Hindi; the text carries only the reference number and the date, never a
+ * Receipt SMS texts in the eight languages of the apps, from Ankita and not from the welfare board. The text carries only the reference number and the date, never a
  * name, address or other personal data. PLACEHOLDER: wording and DLT template ids need NGO / board sign-off (docs/TODO-PRODUCTION.md).
  */
 object ReceiptTemplates {
-    val LANGUAGES = setOf("en", "te", "hi")
+    val LANGUAGES = setOf("en", "te", "hi", "bho", "kn", "ta", "or", "ur")
     private val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd-MM-yyyy")
 
     private val TEMPLATES = mapOf(
-        "en" to "BOCW Welfare Board: your enrolment application has been received. Ref no: {ref}. Date: {date}. Please keep this number for follow-up.",
-        "te" to "BOCW సంక్షేమ బోర్డు: మీ నమోదు దరఖాస్తు అందింది. సూచన సంఖ్య: {ref}. తేదీ: {date}. దయచేసి ఈ సంఖ్యను భద్రంగా ఉంచుకోండి.",
-        "hi" to "BOCW कल्याण बोर्ड: आपका पंजीकरण आवेदन प्राप्त हुआ। संदर्भ संख्या: {ref}। दिनांक: {date}। कृपया इस संख्या को सुरक्षित रखें।",
+        "en" to "Ankita: your form for the labour card has arrived. Number: {ref}. Date: {date}. Keep this number.",
+        "te" to "Ankita: మీ లేబర్ కార్డు ఫారం అందింది. సంఖ్య: {ref}. తేదీ: {date}. ఈ సంఖ్యను దాచుకోండి.",
+        "hi" to "Ankita: आपके लेबर कार्ड का फ़ॉर्म मिल गया है। नंबर: {ref}। तारीख: {date}। यह नंबर संभालकर रखिए।",
+        "bho" to "Ankita: रउआ लेबर कार्ड के फारम मिल गइल। नंबर: {ref}। तारीख: {date}। ई नंबर सँभाल के राखीं।",
+        "kn" to "Ankita: ನಿಮ್ಮ ಲೇಬರ್ ಕಾರ್ಡ್ ಫಾರ್ಮ್ ತಲುಪಿದೆ. ಸಂಖ್ಯೆ: {ref}. ದಿನಾಂಕ: {date}. ಈ ಸಂಖ್ಯೆಯನ್ನು ಇಟ್ಟುಕೊಳ್ಳಿ.",
+        "ta" to "Ankita: உங்கள் தொழிலாளர் அட்டை படிவம் வந்து சேர்ந்தது. எண்: {ref}. தேதி: {date}. இந்த எண்ணை வைத்துக்கொள்ளுங்கள்.",
+        "or" to "Ankita: ଆପଣଙ୍କ ଲେବର କାର୍ଡର ଫର୍ମ ମିଳିଲା। ନମ୍ବର: {ref}। ତାରିଖ: {date}। ଏହି ନମ୍ବର ରଖନ୍ତୁ।",
+        "ur" to "Ankita: آپ کے لیبر کارڈ کا فارم مل گیا ہے۔ نمبر: {ref}۔ تاریخ: {date}۔ یہ نمبر سنبھال کر رکھیے۔",
     )
 
     /** The language used for a worker's preferred language: itself when a template exists, else English. */

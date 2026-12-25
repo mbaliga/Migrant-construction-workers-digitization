@@ -180,7 +180,7 @@ fun WorkerRoot(app: WorkerApp, onLanguageChanged: () -> Unit) {
                 }
                 composable(Routes.SCHEME) { entry ->
                     val code = entry.arguments?.getString("code").orEmpty()
-                    SchemeDetailScreen(code, onBack = { nav.popBackStack() }, onStartClaim = { nav.navigate(Routes.claimStart(code)) }, onRenewal = { nav.navigate(Routes.RENEWAL) })
+                    SchemeDetailScreen(code, onBack = { nav.popBackStack() }, onStartClaim = { nav.navigate(Routes.claimStart(code)) }, onRenewal = { nav.navigate(Routes.RENEWAL) }, onNominee = { nav.navigate(Routes.NOMINEE) })
                 }
                 composable(Routes.RECORD) {
                     RecordScreen(
@@ -215,9 +215,9 @@ private fun NavHostController.goHome() = navigate(Routes.HOME) { popUpTo(graph.i
 
 private fun NavHostController.goToLogin() = navigate(Routes.PHONE) { popUpTo(graph.id) { inclusive = true } }
 
-/** After OTP/PIN login: learn the worker id and check this is a worker account. */
+/** After a sign-in: remember whose it is, and check that this is a worker. Nothing here needs the network, so a right code is never spent for nothing. */
 suspend fun finishLogin(app: WorkerApp): Boolean = withContext(Dispatchers.IO) {
-    val me = app.core.api.me()
+    val me = app.core.api.signedInAs() ?: app.core.api.me()
     if (me.role != "worker") {
         runCatching { app.core.api.logout() }
         app.signOutLocal()

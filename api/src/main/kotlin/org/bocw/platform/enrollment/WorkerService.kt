@@ -32,6 +32,8 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.dao.DuplicateKeyException
 import org.springframework.http.HttpStatus
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Service
 
 /**
@@ -55,14 +57,17 @@ class WorkerService(
     private val deletions: org.bocw.platform.capture.storage.ObjectDeletions,
     private val erasureHooks: org.springframework.beans.factory.ObjectProvider<WorkerErasureHook>,
     private val erasure: ErasureRequests,
+    private val numbers: org.bocw.platform.identity.WorkerRecordSignIn,
 ) {
+    private val log = org.slf4j.LoggerFactory.getLogger(javaClass)
     // ================================================================== create
 
     /**
      * [clientId]: the id chosen by the client (offline create through sync push, UUIDv7); a server UUIDv7 otherwise.
      * [captured]: the record comes with capture-bundle evidence (record_source tech_capture for a tech).
+     * [sharesPhone]: somebody else uses the same mobile, and staff have said so: both are marked as sharing it, instead of the 409.
      */
-    fun create(body: ObjectNode, clientId: UUID? = null, captured: Boolean = false): WorkerWriteResponse {
+    fun create(body: ObjectNode, clientId: UUID? = null, captured: Boolean = false, sharesPhone: Boolean = false): WorkerWriteResponse {
         val actor = WorkerWrites.require()
         val today = Biz.today(clock)
         val parsed = WorkerFields.parse(body, creating = true, today = today, ignore = setOf("region_id"))
@@ -76,7 +81,7 @@ class WorkerService(
         val id = clientId ?: UUID.fromString(Uuid7.generate())
         val source = RecordSource.of(actor, creating = true, captured = captured)
         val dupWarnings = try {
-            tx.runAsCurrent { insertWorker(actor, id, regionId, values, source) }
+            tx.runAsCurrent { insertWorker(actor, id, regionId, values, source, sharesPhone) }
         } catch (e: DuplicateKeyException) {
             if (isPrimaryKeyViolation(e)) throw entityExists() else throw duplicatePhone(null)
         }
@@ -86,11 +91,16 @@ class WorkerService(
     }
 
     /** Insert + dedupe + outbox event in the caller's transaction. Returns duplicate warnings; throws 409 on an exact phone match. */
-    private fun insertWorker(actor: AuthenticatedPrincipal, id: UUID, regionId: UUID, values: Map<String, Any?>, source: String): List<IssueDto> {
-        val warnings = dedupe(null, values)
+    private fun insertWorker(actor: AuthenticatedPrincipal, id: UUID, regionId: UUID, values: Map<String, Any?>, source: String, sharesPhone: Boolean = false): List<IssueDto> {
+        val warnings = dedupe(null, if (sharesPhone) values - "phone" else values)
         val site = values["current_site_id"] as String?
         if (site != null && !repo.siteVisibleInRegion(UUID.fromString(site), regionId)) throw PiiAccess.validation("worker.current_site_id", "site.not_found")
-        repo.insert(id, regionId, actor.subject, repo.columnsFor(id, values).also { it["record_source"] = source })
+        val columnsOf = repo.columnsFor(id, values).also { it["record_source"] = source }
+        if (sharesPhone) (columnsOf["phone_bidx"] as ByteArray?)?.let { b ->
+            // before the insert: the unique index refuses a second one on a number that is not marked
+            columnsOf["phone_shared"] = named.queryForObject("SELECT worker_phone_share(:b)", mapOf("b" to b), Int::class.java)!! > 0
+        }
+        repo.insert(id, regionId, actor.subject, columnsOf)
         events.eligibilityRecompute(id, "worker.created")
         return warnings
     }
@@ -319,6 +329,7 @@ class WorkerService(
         if (newStatus != null && newStatus !in STATUSES) issues += ValidationIssue.error("worker.status", "status.invalid", "Not a valid status.")
         if (issues.hasErrors()) throw validationFailed(issues)
         val values = LinkedHashMap(parsed.values)
+        var otherPhone = false
 
         val outcome = try {
             tx.runAsCurrent {
@@ -326,6 +337,7 @@ class WorkerService(
                 if (raw.version != version) throw staleVersion(raw.version)
                 val rc = columns.forRow("worker", id, id)
                 val extra = mutableListOf<ValidationIssue>()
+                otherPhone = "phone" in values && rc.dec("phone_enc", raw.phoneEnc) != values["phone"]
                 if ("dob" in values || "age_declared" in values) {
                     val dob = if ("dob" in values) values["dob"] as LocalDate? else rc.dec("dob_enc", raw.dobEnc)?.let { LocalDate.parseIsoOrNull(it) }
                     val age = if ("age_declared" in values) values["age_declared"] as Int? else raw.ageDeclared
@@ -360,10 +372,102 @@ class WorkerService(
         } catch (e: DataIntegrityViolationException) {
             if (e.message?.contains("consent_required") == true) throw consentRequired(emptyList()) else throw e
         }
+        if (outcome.third && otherPhone) tokens.revokeForSubject("worker", id, "phone_changed")      // by whichever way: whoever holds the old phone is signed out
         if (outcome.third) audit.record("worker.update", "worker", id, detail = mapOf("fields" to (fieldNames.sorted() + listOfNotNull(newStatus?.let { "status" })).joinToString(",")))
         val detail = readBack(actor, id)
         val warnings = (issues + outcome.first).filter { it.severity == org.bocw.shared.validation.Severity.WARNING }.map { IssueDto.of(it) } + outcome.second
         return WorkerWriteResponse(detail, warnings)
+    }
+
+    /**
+     * What the NGO's list and a short form leave open: whether the worker is a woman, how old they are, their language. An age that is over the
+     * board's limit is still their age. [onlyEmpty]: a form that is tied to a record fills its gaps and changes nothing that is there.
+     */
+    fun describe(id: UUID, gender: String?, age: Int?, language: String? = null, onlyEmpty: Boolean = false) {
+        val actor = WorkerWrites.require()
+        val sex = gender?.let { org.bocw.shared.enums.Gender.normalise(it)?.code ?: throw PiiAccess.validation("worker.gender", "gender.invalid") }
+        if (age != null && age !in AgeRules.MIN_WORKER_AGE..AgeRules.MAX_PLAUSIBLE_AGE) throw PiiAccess.validation("worker.age_declared", if (age < AgeRules.MIN_WORKER_AGE) "age.too_young" else "age.implausible")
+        val changed = tx.runAsCurrent {
+            class Now(val gender: String?, val born: Int?, val exact: Boolean, val language: String?)
+            val now = named.query("SELECT gender, birth_year, dob_enc IS NOT NULL, preferred_language FROM worker WHERE id = :id AND deleted_at IS NULL FOR UPDATE", mapOf("id" to id)) { rs, _ ->
+                Now(rs.getString(1), (rs.getObject(2) as Number?)?.toInt(), rs.getBoolean(3), rs.getString(4))
+            }.firstOrNull() ?: throw NotFoundException("Worker not found", "worker_not_found")
+            if (age != null && now.exact && !onlyEmpty) throw ConflictException("The date of birth is on record", "birth_date_known")
+            val sets = linkedMapOf<String, Any?>()
+            if (sex != null && (now.gender == null || !onlyEmpty)) sets["gender"] = sex
+            if (age != null && (now.born == null || !onlyEmpty)) { sets["age_declared"] = age; sets["birth_year"] = Biz.todayJava(clock).year - age }
+            if (language != null && now.language == null) sets["preferred_language"] = language
+            if (sets.isEmpty()) return@runAsCurrent emptySet<String>()
+            named.update(
+                "UPDATE worker SET ${sets.keys.joinToString { "$it = :$it" }}, record_source = :src, version = version + 1 WHERE id = :id",
+                sets + mapOf("id" to id, "src" to RecordSource.of(actor, creating = false)),
+            )
+            events.eligibilityRecompute(id, "worker.updated")
+            sets.keys
+        }
+        if (changed.isNotEmpty()) audit.record("worker.update", "worker", id, detail = mapOf("fields" to changed.sorted().joinToString(",")))
+    }
+
+    /** The name was written wrongly: the whole name, as it should be. */
+    fun rename(id: UUID, name: String) {
+        WorkerWrites.require()
+        val version = tx.runAsCurrent { repo.find(id)?.version } ?: throw NotFoundException("Worker not found", "worker_not_found")
+        patch(id, com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("version", version).put("full_name", name.trim()))
+    }
+
+    /** The worker's mobile: a new one, one they share ([shared], after the 409), or none. Whoever holds the old phone is signed out. */
+    fun setPhone(id: UUID, phone: String?, shared: Boolean = false) {
+        val actor = WorkerWrites.require()
+        val number = phone?.let { org.bocw.shared.validation.Phone.normaliseE164(it) ?: throw PiiAccess.validation("worker.phone", "phone.format") }
+        val changed = try {
+            tx.runAsCurrent {
+                val raw = repo.find(id) ?: throw NotFoundException("Worker not found", "worker_not_found")
+                if (columns.forRow("worker", id, id).dec("phone_enc", raw.phoneEnc) == number) return@runAsCurrent false
+                if (number != null && !shared) dedupe(id, mapOf("phone" to number))
+                val cols = repo.columnsFor(id, mapOf("phone" to number))
+                if (shared) (cols["phone_bidx"] as ByteArray?)?.let { b -> cols["phone_shared"] = named.queryForObject("SELECT worker_phone_share(:b)", mapOf("b" to b), Int::class.java)!! > 0 }
+                cols["record_source"] = RecordSource.of(actor, creating = false)
+                if (!repo.update(id, raw.version, cols)) throw staleVersion(repo.currentVersion(id))
+                true
+            }
+        } catch (e: DuplicateKeyException) {
+            throw duplicatePhone(null)
+        }
+        if (!changed) return
+        tokens.revokeForSubject("worker", id, "phone_changed")
+        audit.record("worker.update", "worker", id, detail = mapOf("fields" to "phone"))
+    }
+
+    /**
+     * A worker who lives and works in another district now: the record goes there, and the staff of that district see it from now on instead of those
+     * of the one before. Only for somebody who may see both. Returns the district's name, or null when the record is there already.
+     */
+    fun move(id: UUID, region: UUID): String? {
+        val actor = WorkerWrites.require()
+        var from: UUID? = null
+        val district = tx.runAsCurrent {
+            val raw = repo.findForUpdate(id) ?: throw NotFoundException("Worker not found", "worker_not_found")
+            if (raw.regionId == region) return@runAsCurrent null
+            if (actor.role != Role.SUPER_ADMIN && region !in actor.regionIds) throw ForbiddenException("Region not permitted", "region_not_permitted")
+            val name = named.query("SELECT district FROM region WHERE id = :r AND district IS NOT NULL AND deleted_at IS NULL", mapOf("r" to region)) { rs, _ -> rs.getString(1) }
+                .firstOrNull() ?: throw PiiAccess.validation("region_id", "region.not_found")
+            from = raw.regionId
+            // the work site belongs to the district they left
+            val cols = mapOf("region_id" to region, "present_district" to name, "current_site_id" to null, "record_source" to RecordSource.of(actor, creating = false))
+            if (!repo.update(id, raw.version, cols)) throw staleVersion(repo.currentVersion(id))
+            val p = mapOf("w" to id, "old" to raw.regionId, "new" to region)
+            // phones in the old district take their copy away, and those in the new one get all of the record, not only what changes from now on
+            named.update("INSERT INTO change_log (entity, entity_id, region_id, op, version) SELECT 'worker', id, CAST(:old AS uuid), 'update', version FROM worker WHERE id = :w", p)
+            for (t in listOf("dependant", "nominee", "enrollment", "consent", "claim")) for (r in listOf("old", "new"))
+                named.update("INSERT INTO change_log (entity, entity_id, region_id, op, version) SELECT '$t', id, CAST(:$r AS uuid), 'update', version FROM $t WHERE worker_id = :w", p)
+            // their forms are part of the record: read there from now on, and no longer here
+            named.update("UPDATE capture_bundle SET region_id = :new WHERE worker_id = :w", p)
+            named.update("UPDATE conflict_review SET region_id = :new, version = version + 1 WHERE worker_id = :w AND status = 'open'", p)
+            events.eligibilityRecompute(id, "worker.moved")
+            name
+        } ?: return null
+        audit.record("worker.move", "worker", id, detail = mapOf("from_region" to from.toString(), "to_region" to region.toString()))
+        return district
     }
 
     private fun checkTransition(from: String, to: String) {
@@ -393,7 +497,7 @@ class WorkerService(
             events.eligibilityRecompute(id, "worker.deleted")
         }
         tokens.revokeForSubject("worker", id, "hidden")
-        audit.record("worker.delete", "worker", id, why)
+        audit.record("worker.delete", "worker", id)     // the reason stays with the record, where deleting for good can clear it; this log is for ever
     }
 
     private fun office(): AuthenticatedPrincipal = CurrentActor.requireStaffPerm(Perms.HIDE_WORKER, Role.SUPER_ADMIN, Role.STATE_ADMIN, Role.DISTRICT_COORDINATOR)
@@ -424,24 +528,50 @@ class WorkerService(
         return rows
     }
 
-    /** Undoes [softDelete]. When somebody else has taken the mobile meanwhile, both keep it as a shared number. */
-    fun restore(id: UUID) {
+    /** Undoes [softDelete]. When somebody else has taken the mobile meanwhile, both keep it as a shared number, and staff are told how many share it. */
+    fun restore(id: UUID): RestoreResponse {
         office(); CurrentActor.requireNotEmulated()
-        tx.runAsCurrent {
+        val others = tx.runAsCurrent {
             val phone = named.query(
                 """SELECT w.phone_enc FROM worker w WHERE w.id = :id AND w.deleted_at IS NOT NULL
                       AND NOT EXISTS (SELECT 1 FROM erase_request e WHERE e.worker_id = w.id AND e.status = 'done') FOR UPDATE""", mapOf("id" to id),
             ) { rs, _ -> java.util.Optional.ofNullable(rs.getBytes(1)) }.firstOrNull() ?: throw NotFoundException("Worker not found", "worker_not_found")
             erasure.dropFamily(id)
             val bidx = phone.map { columns.forRow("worker", id, id).dec("phone_enc", it) }.map { columns.blind.phone(it) }.orElse(null)
+            // the one who had the number until now shares it from now on, in whichever district
+            val sharing = if (bidx == null) 0 else named.queryForObject("SELECT worker_phone_share(:b)", mapOf("b" to bidx), Int::class.java)!!
             named.update(
-                """UPDATE worker SET deleted_at = NULL, deleted_reason = NULL, hidden_by = NULL, hidden_by_role = NULL, phone_bidx = :b,
-                          phone_shared = phone_shared OR (CAST(:b AS bytea) IS NOT NULL AND EXISTS (SELECT 1 FROM worker o WHERE o.phone_bidx = :b AND o.id <> :id)), version = version + 1
-                    WHERE id = :id""", org.springframework.jdbc.core.namedparam.MapSqlParameterSource("id", id).addValue("b", bidx, java.sql.Types.BINARY),
+                """UPDATE worker SET deleted_at = NULL, deleted_reason = NULL, hidden_by = NULL, hidden_by_role = NULL, phone_bidx = :b, phone_shared = phone_shared OR :shared, version = version + 1
+                    WHERE id = :id""", org.springframework.jdbc.core.namedparam.MapSqlParameterSource("id", id).addValue("b", bidx, java.sql.Types.BINARY).addValue("shared", sharing > 0),
             )
             events.eligibilityRecompute(id, "worker.restored")
+            sharing
         }
         audit.record("worker.restore", "worker", id)
+        return RestoreResponse(id, sharesPhone = others > 0, numberTaken = giveUpTakenNumber(id))
+    }
+
+    /** The number on the card may have been written down for somebody else while this record was hidden. With one number on two people neither could sign in, so the one that comes back gives it up. */
+    private fun giveUpTakenNumber(id: UUID): Boolean {
+        val mine = tx.runAsCurrent {
+            named.query("SELECT DISTINCT registration_key FROM enrollment WHERE worker_id = :id AND deleted_at IS NULL AND status <> 'rejected' AND registration_key IS NOT NULL", mapOf("id" to id)) { rs, _ -> rs.getString(1) }
+        }
+        val listed = tx.runAsCurrent {
+            named.query("SELECT id, registration_no_enc FROM camp_record WHERE worker_id = :id AND deleted_at IS NULL AND registration_bidx IS NOT NULL", mapOf("id" to id)) { rs, _ ->
+                rs.getObject(1, UUID::class.java) to rs.getBytes(2)
+            }.firstOrNull()?.let { (line, enc) -> columns.forRow("camp_record", line, id).dec("registration_no_enc", enc)?.let(org.bocw.platform.records.Registration::signInKey) }
+        }
+        val taken = (mine + listOfNotNull(listed)).distinct().filter { key -> numbers.workersByRegistration(key).any { it != id } }
+        return tx.runAsCurrent {
+            if (listed in taken) named.update(
+                "UPDATE camp_record SET registration_bidx = NULL, needs_check = array_append(array_remove(needs_check, 'registration_clash'), 'registration_clash'), version = version + 1 WHERE worker_id = :id AND deleted_at IS NULL",
+                mapOf("id" to id),
+            )
+            if (taken.isNotEmpty()) named.update("UPDATE enrollment SET registration_key = NULL, registration_no = NULL, version = version + 1 WHERE worker_id = :id AND registration_key IN (:k)", mapOf("id" to id, "k" to taken))
+            taken.isNotEmpty() || named.queryForObject(
+                "SELECT count(*) FROM camp_record WHERE worker_id = :id AND deleted_at IS NULL AND registration_bidx IS NULL AND 'registration_clash' = ANY (needs_check)", mapOf("id" to id), Int::class.java,
+            )!! > 0
+        }
     }
 
     /**
@@ -458,9 +588,41 @@ class WorkerService(
         val admin = CurrentActor.requireStaffPerm(Perms.MANAGE_USERS, Role.SUPER_ADMIN)
         val why = PiiAccess.requireReason(reason)
         erasure.finish(id, admin)       // the worker's and a field tech's checks have to be there (409 `checks_missing`); this call is the third. On the family's way: a hidden record, their yes with the papers, one admin; this call is the second admin
+        return shred(id, why)
+    }
+
+    /**
+     * After a restore: records that had been deleted for good since that backup are deleted once more, by themselves. All the checks were there the
+     * first time; the database takes the names only from the person who runs the server (V89, `erase_again`).
+     */
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelayString = "PT1M", initialDelayString = "PT20S")
+    fun eraseAgain() {
+        val ids = named.query("SELECT worker_id FROM erase_again WHERE done_at IS NULL ORDER BY worker_id LIMIT 50") { rs, _ -> rs.getObject(1, UUID::class.java) }
+        if (ids.isEmpty()) return
+        val system = AuthenticatedPrincipal(UUID(0, 0), Role.SYSTEM)
+        SecurityContextHolder.getContext().authentication = UsernamePasswordAuthenticationToken(system, null, emptyList())
+        try {
+            for (id in ids) {
+                try {
+                    shred(id, "deleted before a restore")
+                } catch (e: NotFoundException) {
+                    // it did not come back with the backup
+                } catch (e: Exception) {
+                    log.warn("erase again failed worker={} type={}", id, e.javaClass.simpleName)       // tried again in a minute
+                    continue
+                }
+                named.update("UPDATE erase_again SET done_at = now() WHERE worker_id = :id", mapOf("id" to id))
+            }
+        } finally {
+            SecurityContextHolder.clearContext()
+        }
+    }
+
+    private fun shred(id: UUID, why: String): EraseResponse {
         audit.record("worker.erase", "worker", id, why)
         val bundleIds = tx.runAsCurrent {
             if (named.queryForObject("SELECT count(*) FROM worker WHERE id = :id", mapOf("id" to id), Int::class.java) == 0) throw NotFoundException("Worker not found", "worker_not_found")
+            erasureHooks.orderedStream().forEach { it.beforeErase(id) }
             named.query("SELECT id FROM capture_bundle WHERE worker_id = :id", mapOf("id" to id)) { rs, _ -> rs.getObject(1, UUID::class.java) }
         }
         val destroyed = keys.destroyKeys(id) + bundleIds.sumOf { keys.destroyKeys(it) }
@@ -484,14 +646,17 @@ class WorkerService(
                 "UPDATE voice_note SET content_dek_enc = NULL WHERE bundle_id IN (SELECT id FROM capture_bundle WHERE worker_id = :id)", mapOf("id" to id),
             )
             named.update(
-                """UPDATE worker SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, :r), version = version + 1,
+                """UPDATE worker SET deleted_at = coalesce(deleted_at, now()), deleted_reason = 'erasure', version = version + 1,
                           phone_bidx = NULL, name_bidx = NULL, ration_card_bidx = NULL, aadhaar_last4 = NULL, photo_object_key = NULL, current_site_id = NULL,
                           present_district = NULL, employer_name = NULL, employer_address = NULL, bank_name = NULL, bank_branch = NULL, bank_village_town = NULL,
-                          ifsc = NULL, origin_village_town = NULL, origin_district = NULL, origin_state = NULL, migration_notes_en = NULL
-                   WHERE id = :id""", mapOf("r" to "erasure: $why", "id" to id),
+                          ifsc = NULL, origin_village_town = NULL, origin_district = NULL, origin_state = NULL, migration_notes_en = NULL,
+                          age_declared = NULL, birth_year = NULL, gender = NULL, trade = NULL, work_duration_value = NULL, work_duration_unit = NULL, preferred_language = NULL,
+                          has_janashree_bima = NULL, has_aam_aadmi_bima = NULL, has_aarogyasri = NULL, is_migrant = false, deceased_on = NULL
+                   WHERE id = :id""", mapOf("id" to id),
             )
-            named.update("UPDATE dependant SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), version = version + 1 WHERE worker_id = :id", mapOf("id" to id))
-            named.update("UPDATE nominee SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), version = version + 1, ifsc = NULL WHERE worker_id = :id", mapOf("id" to id))
+            named.update("UPDATE dependant SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), version = version + 1, relation = '', age_at_capture = NULL, gender = NULL, is_student = NULL, school_class = NULL, disability = NULL WHERE worker_id = :id", mapOf("id" to id))
+            named.update("UPDATE nominee SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), version = version + 1, ifsc = NULL, relation = '', age = NULL WHERE worker_id = :id", mapOf("id" to id))
+            clearNumbers(id)
             // admin override reasons are free text typed in the office: redacted (the rows keep ids and field names only)
             named.queryForObject("SELECT record_override_erase(:id)", mapOf("id" to id), Int::class.java)
             // other modules' worker data (e.g. voice clips and spoken questions): rows cleared here, their objects deleted by the queued job
@@ -504,6 +669,22 @@ class WorkerService(
         tokens.revokeForSubject("worker", id, "erased")
         audit.record("worker.erase.objects_queued", "worker", id, detail = mapOf("objects" to objectKeys.size.toString(), "keys_destroyed" to destroyed.toString()))
         return EraseResponse(id, destroyed, objectsQueued = objectKeys.size)
+    }
+
+    /** The numbers of the card, the application and the claims, and what was typed next to them: these columns are not under the worker's key, so shredding it does not reach them. */
+    private fun clearNumbers(id: UUID) {
+        val w = mapOf("id" to id)
+        named.update(
+            """UPDATE enrollment SET registration_no = NULL, registration_key = NULL, application_no = NULL, acknowledgement_no = NULL, declared_place = NULL, signature_type = NULL,
+                      documents_attached = NULL, deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), version = version + 1 WHERE worker_id = :id""", w,
+        )
+        named.update("UPDATE enrollment_receipt SET reference_no = '', deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure') WHERE worker_id = :id", w)
+        named.update(
+            """UPDATE claim SET board_ref_no = NULL, status_reason = NULL, override_reason = NULL,
+                      deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), version = version + 1 WHERE worker_id = :id""", w,
+        )
+        // where the forms were filled in
+        named.update("UPDATE capture_bundle SET lat = NULL, lng = NULL, gps_accuracy_m = NULL WHERE worker_id = :id", w)
     }
 
     companion object {
@@ -523,5 +704,8 @@ class WorkerService(
  * context), clears or deletes its rows and returns the storage object keys to delete after the worker's keys are destroyed.
  */
 fun interface WorkerErasureHook {
+    /** Before the worker's keys are destroyed: the last moment at which a module can work out what it needs to know the person by. */
+    fun beforeErase(workerId: UUID) = Unit
+
     fun eraseWorker(workerId: UUID): List<String>
 }

@@ -100,7 +100,7 @@ fun WorkersScreen(onOpen: (String) -> Unit) {
     }
 }
 
-private fun may(app: FieldApp, capability: String) = capability in app.lastProfile?.capabilities.orEmpty()
+internal fun may(app: FieldApp, capability: String) = capability in app.lastProfile?.capabilities.orEmpty()
 
 private fun stepError(e: Exception): Int = when ((e as? ApiException)?.code) {
     "same_person" -> R.string.f_erase_same
@@ -275,7 +275,7 @@ private fun FamilyForm(id: String, onDone: () -> Unit) {
 }
 
 @Composable
-private fun Choice(on: Boolean, text: String, onPick: () -> Unit) {
+internal fun Choice(on: Boolean, text: String, onPick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = on, role = Role.RadioButton, onClick = onPick), verticalAlignment = Alignment.CenterVertically) {
         RadioButton(selected = on, onClick = null)
         Text(text, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
@@ -283,7 +283,7 @@ private fun Choice(on: Boolean, text: String, onPick: () -> Unit) {
 }
 
 @Composable
-private fun Tick(on: Boolean, text: String, onChange: (Boolean) -> Unit) {
+internal fun Tick(on: Boolean, text: String, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = on, role = Role.Checkbox, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = on, onCheckedChange = null)
         Text(text, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
@@ -291,7 +291,7 @@ private fun Tick(on: Boolean, text: String, onChange: (Boolean) -> Unit) {
 }
 
 /**
- * Workers from the NGO's own list are not copied to phones. The tech looks one person up by the exact card or phone number, needs signal for it,
+ * Workers from the NGO's own list are not copied to phones. The tech looks one person up by the exact card number, phone number or name, needs signal for it,
  * and the server logs the look. A worker without a phone gets a one-time code here.
  */
 @Composable
@@ -300,7 +300,6 @@ private fun FindOnServer(onHidden: () -> Unit) {
     val scope = rememberCoroutineScope()
     var number by remember { mutableStateOf("") }
     var found by remember { mutableStateOf<List<WorkerRecord>?>(null) }
-    var codes by remember { mutableStateOf(mapOf<String, String>()) }
     var hidden by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -318,11 +317,16 @@ private fun FindOnServer(onHidden: () -> Unit) {
         }
     }
     Text(stringResource(R.string.f_find_title), style = MaterialTheme.typography.titleMedium)
-    InputField(number, { number = it.uppercase().take(40); found = null }, stringResource(R.string.f_find_label))
-    BigButton(stringResource(R.string.f_find), enabled = !busy && number.length >= 4, onClick = {
+    InputField(number, { number = it.take(80); found = null }, stringResource(R.string.f_find_label))
+    BigButton(stringResource(R.string.f_find), enabled = !busy && number.trim().length >= 3, onClick = {
         ask {
             val phone = FormRules.phoneE164(number)
-            val page = if (phone != null) app.core.api.findRecords(phone = phone) else app.core.api.findRecords(registrationNo = number.trim())
+            val typed = number.trim()
+            val page = when {
+                phone != null -> app.core.api.findRecords(phone = phone)
+                typed.any(Char::isDigit) -> app.core.api.findRecords(registrationNo = typed)
+                else -> app.core.api.findRecords(name = typed)
+            }
             hidden = false
             found = page.items.map { app.core.api.workerRecord(it.workerId) }
         }
@@ -335,14 +339,11 @@ private fun FindOnServer(onHidden: () -> Unit) {
             Text(listOfNotNull(w.registrationNo, w.phone, w.village, w.district).joinToString(" · "), style = MaterialTheme.typography.bodyLarge)
             Text(stringResource(cardWords(w)), style = MaterialTheme.typography.bodyLarge)
         }
-        val code = codes[w.workerId]
-        if (code == null) {
-            Text(stringResource(R.string.f_signin_code_note), style = MaterialTheme.typography.bodyMedium)
-            QuietButton(stringResource(R.string.f_signin_code), onClick = { ask { codes = codes + (w.workerId to app.core.api.signInCode(w.workerId).code) } })
-        } else {
-            Text(code, style = MaterialTheme.typography.headlineMedium)
-            Text(stringResource(R.string.f_signin_code_shown), style = MaterialTheme.typography.bodyMedium)
-        }
+        if (w.pinPaused) Text(stringResource(R.string.f_pin_paused), style = MaterialTheme.typography.bodyLarge)
+        Text(stringResource(R.string.f_signin_code_note), style = MaterialTheme.typography.bodyMedium)
+        SignInCodeStep(w.workerId)
+        CardStep(w.workerId)
+        CaseStep(w.workerId)
         RecordSteps(w.workerId, onHidden = { found = found?.filter { it.workerId != w.workerId }; hidden = true; onHidden() })
         HorizontalDivider()
     }
@@ -350,8 +351,10 @@ private fun FindOnServer(onHidden: () -> Unit) {
 
 private fun cardWords(w: WorkerRecord): Int = when (w.cardStatus) {
     "approved" -> when (w.cardReceived) { "yes" -> R.string.f_card_approved_got; "no" -> R.string.f_card_approved_not_got; else -> R.string.f_card_approved }
+    "filled" -> R.string.f_card_filled
     "waiting" -> R.string.f_card_waiting
     "renewal" -> R.string.f_card_renewing
+    "lapsed" -> R.string.f_card_lapsed
     "not_approved", "rejected" -> R.string.f_card_refused
     else -> R.string.f_card_none
 }
@@ -364,7 +367,6 @@ fun WorkerDetailScreen(id: String, onBack: () -> Unit) {
     val context = LocalContext.current
     val row = remember(id) { app.mirror.get("worker", id) }
     var trade by remember { mutableStateOf(row?.str("trade").orEmpty()) }
-    var district by remember { mutableStateOf(row?.str("present_district").orEmpty()) }
     var saved by remember { mutableStateOf(false) }
     val remoteName = rememberLoad(id, row == null) { if (row == null) app.core.api.worker(id).value.fullName else null }
     val schemes = rememberLoad(id) { app.core.api.workerSchemes(id) }
@@ -374,14 +376,14 @@ fun WorkerDetailScreen(id: String, onBack: () -> Unit) {
         ProvenanceTag(onPhone = row != null)
         if (row != null && !readOnly) {
             InputField(trade, { trade = it.take(60); saved = false }, stringResource(R.string.f_trade))
-            InputField(district, { district = it.take(60); saved = false }, stringResource(R.string.f_district))
+            row.str("present_district")?.let { Text(stringResource(R.string.f_district) + ": " + it, style = MaterialTheme.typography.bodyLarge) }
+            Text(stringResource(R.string.f_moved_district))
             if (saved) {
                 StateChip(StateGlyph.HALF, stringResource(R.string.f_queued))
             } else {
                 BigButton(stringResource(R.string.f_save_offline), icon = Icons.Filled.Check, onClick = {
                     val patch = buildMap {
                         if (trade != row.str("trade").orEmpty()) put("trade", JsonPrimitive(trade.trim()))
-                        if (district != row.str("present_district").orEmpty()) put("present_district", JsonPrimitive(district.trim()))
                     }
                     if (patch.isNotEmpty()) {
                         val p = JsonObject(patch)
@@ -407,13 +409,18 @@ fun WorkerDetailScreen(id: String, onBack: () -> Unit) {
         }
         if (!readOnly) {
             HorizontalDivider()
+            Text(stringResource(R.string.f_signin_code_note), style = MaterialTheme.typography.bodyMedium)
+            SignInCodeStep(id)
+            CardStep(id)
+            CaseStep(id)
+            HorizontalDivider()
             RecordSteps(id, onHidden = onBack)
         }
     }
 }
 
 private fun glyphOf(k: ChipKind): StateGlyph = when (k) {
-    ChipKind.ACTIVE, ChipKind.CLAIMED -> StateGlyph.FULL
+    ChipKind.ACTIVE, ChipKind.FAMILY, ChipKind.CLAIMED -> StateGlyph.FULL
     ChipKind.CLAIM_IN_PROGRESS, ChipKind.UNLOCKS_ON -> StateGlyph.HALF
     ChipKind.RENEWAL_DUE -> StateGlyph.ALERT
     ChipKind.NOT_ELIGIBLE, ChipKind.UNKNOWN -> StateGlyph.EMPTY

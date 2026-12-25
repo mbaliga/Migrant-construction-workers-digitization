@@ -31,7 +31,7 @@ class ShiftController(private val shifts: ShiftService) {
         summary = "Check in to a site (field tech, device-signed)",
         description = SIGNING_DOC + " 201 on a new shift; 200 when the identical signed event was already accepted (idempotent retry). " +
             "Errors (problem+json): 400 `malformed_json`; 422 `validation_failed`; 401 `invalid_signature`; 403 `tech_mismatch`, `device_not_owned`, " +
-            "`device_revoked`, `device_mismatch`, `site_not_assigned`; 409 `shift_already_open`, `replay_detected`.",
+            "`device_revoked`, `site_not_assigned`; 409 `shift_already_open`, `replay_detected`.",
         requestBody = io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, content = [Content(schema = Schema(implementation = ShiftEventRequest::class))]),
         responses = [ApiResponse(responseCode = "201", description = "Shift opened"), ApiResponse(responseCode = "200", description = "Idempotent retry of an accepted event")],
     )

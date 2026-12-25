@@ -57,6 +57,10 @@ class WorkerListTest : EnrollmentTestBase() {
         assertEquals(setOf(a, b, none).map { it.toString() }.toSet(), ids(get("/v1/workers", tech.token, "enrolled_by" to tech.fx.techId.toString()).expect(200).body()).toSet())
         owner.update("UPDATE worker SET current_site_id = ? WHERE id = ?", tech.fx.siteA, a)
         val bySite = get("/v1/workers", tech.token, "site" to tech.fx.siteA.toString()).expect(200).body()
+        // whoever has a form on its way, and whoever has died, is not on the list to call on
+        owner.update("INSERT INTO enrollment (id, worker_id, board, form_code, membership_term, status) VALUES (gen_random_uuid(), ?, 'TS-BOCWWB', 'TS-FORM-XXVII', '1y', 'submitted')", b)
+        owner.update("UPDATE worker SET status = 'deceased' WHERE id = ?", c)
+        assertEquals(listOf(a.toString()), ids(get("/v1/workers", tech.token, "sort" to "renewal_due_on").expect(200).body()))
         assertEquals(listOf(a.toString()), ids(bySite)); assertEquals(tech.fx.siteA.toString(), bySite["items"][0]["current_site_id"].asText())
     }
 }

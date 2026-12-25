@@ -111,6 +111,7 @@ struct StateTag: View {
         case .renewalDue: "exclamationmark.triangle.fill"
         case .claimInProgress: "hourglass"
         case .active: "checkmark"
+        case .family: "person.2.fill"
         case .unlocksOn: "calendar"
         case .claimed: "checkmark.circle"
         case .notEligible: "minus"

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by apps/tools/worker_texts.py from the words of the iPhone app and the website. Change them there, then run it. -->
+<resources>
+    <string name="core_beta_notice">ई ट्रायल ऐप ह। केहू के असली जानकारी मत लिखीं।</string>
+    <string name="core_listen">सुनीं</string>
+    <string name="core_stop">रोकीं</string>
+    <string name="core_back">पीछे</string>
+    <string name="core_retry">फेर से कोशिश करीं</string>
+    <string name="core_take_me_back">ना, वापस जाईं</string>
+    <string name="core_offline_saved">नेटवर्क नइखे। ई फोन में पहिले से सेव जानकारी ह।</string>
+    <string name="core_err_offline">नेटवर्क नइखे। तनी देर बाद कोशिश करीं।</string>
+    <string name="core_err_session">फेर से लॉगिन करीं।</string>
+    <string name="core_err_forbidden">रउआ ई ना कर सकेनी।</string>
+    <string name="core_err_not_found">ई इहाँ नइखे।</string>
+    <string name="core_err_conflict">केहू अउर एकरा के बदल देले बा। एक बेर फेर देखीं, फेर सेव करीं।</string>
+    <string name="core_err_validation">रउआ जे लिखले बानी, ओह में कुछ गलत बा। फेर से देखीं।</string>
+    <string name="core_err_rate_limited">बहुत बेर कोशिश हो गइल। तनी रुकीं।</string>
+    <string name="core_err_generic">कुछ गड़बड़ हो गइल। फेर से कोशिश करीं।</string>
+    <string name="core_name">अंकिता</string>
+    <string name="core_on_this_phone">एह फोन में</string>
+    <string name="core_cloud">हमनी के कंप्यूटर में</string>
+    <string name="core_up_to_date">सब ताजा बा</string>
+    <string name="core_offline_queued">नेटवर्क नइखे। %1$d गो बदलाव बाद में जाई।</string>
+    <string name="core_queued">%1$d गो बदलाव भेजल बाकी बा</string>
+    <string name="core_emulation_banner">%1$s के रूप में देखत बानी · खाली देख सकीले · %2$s बाकी</string>
+    <string name="core_emulation_end">बंद करीं</string>
+    <string name="core_biometric_title">देखाईं कि ई रउए बानी</string>
+    <string name="core_biometric_subtitle">दस्तखत खातिर अंगुरी रखीं</string>
+    <string name="core_cancel">रहे दीं</string>
+    <string name="core_err_biometric_cancelled">अंगुरी के जाँच बंद हो गइल।</string>
+    <string name="core_err_biometric_unavailable">पहिले एह फोन में अंगुरी भा लॉक सेट करीं।</string>
+    <string name="core_err_read_only">इहाँ खाली देख सकीले।</string>
+    <string name="core_err_device_revoked">ऑफिस ई फोन बंद कर देले बा। नया कोड माँगीं।</string>
+    <string name="core_err_not_configured">ई अभी चालू नइखे।</string>
+</resources>

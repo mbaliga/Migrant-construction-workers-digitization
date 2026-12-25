@@ -45,8 +45,10 @@ object MergeRows {
         byKey { i -> rows[i].receiptNo?.takeIf { it.length >= 5 }?.let { "$it|${names[i]}" } }
 
         // a number that sits on people with different names proves nothing about either: neither keeps it as a way in
-        val inDoubt = clash.flatMap { heads -> heads.map { regs[it]!! } }.toSet()
         val groups = rows.indices.groupBy(::root).values
+        // a number that does not fit the pattern joins nobody, so two people with it are only seen here
+        val odd = groups.flatMap { g -> g.mapNotNull { rows[it].registrationNo?.let(Registration::signInKey) }.distinct() }.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+        val inDoubt = clash.flatMap { heads -> heads.map { regs[it]!! } }.toSet() + odd
         val workers = groups.map { g -> person(g.map { rows[it] }, inDoubt) }
 
         // same mobile, similar names, not joined: possibly one person spelled two ways, possibly a brother
@@ -64,7 +66,7 @@ object MergeRows {
         // the line with the most settled card speaks for the person; among equals the latest camp
         val byRank = lines.sortedWith(compareBy<CampRow> { it.status.ordinal }.thenByDescending { it.camp.date })
         val best = byRank.first()
-        val registration = byRank.mapNotNull { it.registrationNo }.filter { Registration.key(it) !in inDoubt }
+        val registration = byRank.mapNotNull { it.registrationNo }.filter { Registration.signInKey(it) !in inDoubt }
             .let { all -> all.firstOrNull { Registration.isOne(it) } ?: all.firstOrNull() }
         fun yes(pick: (CampRow) -> Boolean?) = lines.mapNotNull(pick).let { v -> if (v.isEmpty()) null else v.any { it } }
         return CampWorker(
@@ -76,7 +78,7 @@ object MergeRows {
             received = when { lines.any { it.received == CardReceived.YES } -> CardReceived.YES; lines.any { it.received == CardReceived.NO } -> CardReceived.NO; else -> CardReceived.UNKNOWN },
             renewal = lines.any { it.renewal }, eshram = yes { it.eshram }, pmsby = yes { it.pmsby }, healthScreening = yes { it.healthScreening },
             checks = buildSet {
-                if (lines.any { l -> l.registrationNo?.let(Registration::key)?.let { it in inDoubt } == true }) add("registration_clash")
+                if (lines.any { l -> l.registrationNo?.let(Registration::signInKey)?.let { it in inDoubt } == true }) add("registration_clash")
                 if (registration != null && !Registration.isOne(registration)) add("registration_odd")
             },
         )

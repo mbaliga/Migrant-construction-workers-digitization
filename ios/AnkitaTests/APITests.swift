@@ -36,7 +36,7 @@ final class APITests: XCTestCase {
             let api = client(SampleServer(delay: .zero))
             _ = try await api.signIn(phone: "+91600000000\(n)", code: SampleServer.code)
             let schemes = try await api.schemes().value
-            XCTAssertEqual(schemes.count, 7)
+            XCTAssertEqual(schemes.count, 10) // the same as on the website
             XCTAssertTrue(schemes.allSatisfy { $0.checkedAmount == nil }, "no sample may show an amount")
             let worker = try await api.worker().value
             XCTAssertTrue(worker.fullName.hasSuffix("Sample"))
@@ -132,11 +132,12 @@ final class APITests: XCTestCase {
 
     func testClaimNomineeConsentAndDetails() async throws {
         let (api, _, _) = try await signedIn()
-        let claim = try await api.startClaim("FUNERAL_EXPENSES")
+        await refused(422) { _ = try await api.startClaim("FUNERAL_EXPENSES") } // the family's, after the worker's death
+        let claim = try await api.startClaim("HOSPITAL")
         XCTAssertEqual(claim.status, "draft")
-        let chip = try await api.schemes().value.first { $0.schemeCode == "FUNERAL_EXPENSES" }
+        let chip = try await api.schemes().value.first { $0.schemeCode == "HOSPITAL" }
         XCTAssertEqual(chip?.stateChip, "claim_in_progress")
-        await refused(422) { _ = try await api.startClaim("FUNERAL_EXPENSES") }
+        await refused(422) { _ = try await api.startClaim("HOSPITAL") }
 
         let old = try await api.nominees().value
         let new = [NomineeDraft(name: "Asha", relation: .daughter, share: "33.33", age: "12", guardian: "Raju"), NomineeDraft(name: "Kiran", relation: .son, share: "66.67", age: "20")].compactMap(\.input)
@@ -148,10 +149,10 @@ final class APITests: XCTestCase {
         let track = try await api.consents().first { $0.purpose == "benefit_tracking" }!
         try await api.stop(track)
         let none = try await api.schemes().value
-        XCTAssertTrue(none.isEmpty)
-        try await api.sayYes("benefit_tracking")
+        XCTAssertTrue(!none.isEmpty && none.allSatisfy { $0.reasonCode == "paused" && SchemeState($0) == .unknown })
+        try await api.sayYes("benefit_tracking", notice: ConsentNotice.shared.version)
         let back = try await api.schemes().value
-        XCTAssertFalse(back.isEmpty)
+        XCTAssertTrue(back.contains { $0.stateChip == "active" || $0.stateChip == "renewal_due" })
 
         let worker = try await api.worker().value
         try await api.change(WorkerChange(presentAddress: "New camp"), version: worker.version)

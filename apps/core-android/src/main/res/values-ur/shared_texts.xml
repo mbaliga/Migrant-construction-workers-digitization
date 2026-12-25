@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by apps/tools/worker_texts.py from the words of the iPhone app and the website. Change them there, then run it. -->
+<resources>
+    <string name="core_beta_notice">یہ ٹرائل ایپ ہے۔ کسی کی اصلی جانکاری نہ لکھیں۔</string>
+    <string name="core_listen">سنیں</string>
+    <string name="core_stop">روکیں</string>
+    <string name="core_back">پیچھے</string>
+    <string name="core_retry">پھر سے کوشش کریں</string>
+    <string name="core_take_me_back">نہیں، واپس جائیں</string>
+    <string name="core_offline_saved">نیٹ ورک نہیں ہے۔ یہ فون میں پہلے سے سیو جانکاری ہے۔</string>
+    <string name="core_err_offline">نیٹ ورک نہیں ہے۔ تھوڑی دیر بعد کوشش کریں۔</string>
+    <string name="core_err_session">دوبارہ لاگ اِن کریں۔</string>
+    <string name="core_err_forbidden">آپ یہ نہیں کر سکتے۔</string>
+    <string name="core_err_not_found">یہ یہاں نہیں ہے۔</string>
+    <string name="core_err_conflict">کسی اور نے اسے بدل دیا ہے۔ ایک بار پھر دیکھیں، پھر سیو کریں۔</string>
+    <string name="core_err_validation">آپ نے جو لکھا ہے، اس میں کچھ غلط ہے۔ پھر سے دیکھیں۔</string>
+    <string name="core_err_rate_limited">بہت بار کوشش ہو گئی۔ تھوڑا رکیں۔</string>
+    <string name="core_err_generic">کچھ گڑبڑ ہو گئی۔ پھر سے کوشش کریں۔</string>
+    <string name="core_name">انکیتا</string>
+    <string name="core_on_this_phone">اس فون میں</string>
+    <string name="core_cloud">ہمارے کمپیوٹر میں</string>
+    <string name="core_up_to_date">سب کچھ تازہ ہے</string>
+    <string name="core_offline_queued">نیٹ ورک نہیں ہے۔ %1$d تبدیلیاں بعد میں جائیں گی۔</string>
+    <string name="core_queued">%1$d تبدیلیاں بھیجنا باقی ہیں</string>
+    <string name="core_emulation_banner">%1$s کے طور پر دیکھ رہے ہیں · صرف دیکھ سکتے ہیں · %2$s باقی</string>
+    <string name="core_emulation_end">بند کریں</string>
+    <string name="core_biometric_title">دکھائیں کہ یہ آپ ہیں</string>
+    <string name="core_biometric_subtitle">دستخط کے لیے انگلی رکھیں</string>
+    <string name="core_cancel">رہنے دیں</string>
+    <string name="core_err_biometric_cancelled">انگلی کی جانچ بند ہو گئی۔</string>
+    <string name="core_err_biometric_unavailable">پہلے اس فون میں انگلی یا لاک سیٹ کریں۔</string>
+    <string name="core_err_read_only">یہاں صرف دیکھ سکتے ہیں۔</string>
+    <string name="core_err_device_revoked">دفتر نے یہ فون بند کر دیا ہے۔ نیا کوڈ مانگیں۔</string>
+    <string name="core_err_not_configured">یہ ابھی چالو نہیں ہے۔</string>
+</resources>

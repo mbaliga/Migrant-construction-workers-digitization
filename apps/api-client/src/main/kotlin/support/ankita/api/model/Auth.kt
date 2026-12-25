@@ -9,16 +9,19 @@ data class AuthTokens(
     val expiresIn: Long = 900,
     val tokenType: String = "Bearer",
     val role: String,
+    /** Whose sign-in this is: the id of the worker or of the member of staff. */
+    val subject: String? = null,
 )
 
 @Serializable data class OtpRequestBody(val phone: String, val purpose: String? = null)
 @Serializable data class OtpAccepted(val status: String, val expiresInSeconds: Long)
 @Serializable data class OtpVerifyBody(val phone: String, val code: String)
-@Serializable data class PinSetBody(val pin: String)
+/** With [refreshToken], this phone's own, every other phone is signed out. */
+@Serializable data class PinSetBody(val pin: String, val refreshToken: String? = null)
 /** [phone], or [registrationNo] for a worker who shares a phone or has none. */
 @Serializable data class PinLoginBody(val phone: String? = null, val registrationNo: String? = null, val pin: String)
-@Serializable data class WorkerChoiceBody(val choiceTicket: String, val lastDigits: String)
-@Serializable data class WorkerCodeLoginBody(val code: String)
+@Serializable data class WorkerChoiceBody(val choiceTicket: String, val lastDigits: String = "", val pin: String? = null)
+@Serializable data class WorkerCodeLoginBody(val code: String, val attempt: String)
 @Serializable data class PinResetBody(val phone: String, val code: String, val newPin: String)
 /** Staff: the number and code everybody uses, then a six-digit PIN. [app] `field` is this app. */
 @Serializable data class StaffVerifyBody(val phone: String, val code: String, val app: String = "field")

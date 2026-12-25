@@ -33,6 +33,10 @@ tags:
 - name: Capture
   description: "Signed capture bundles: scans and voice notes uploaded to presigned\
     \ URLs, OCR/ASR results as reviewable field values."
+- name: Cases
+  description: "What staff write down about one worker so that the right benefits\
+    \ open: the person, the family, the nominee, and a death. Region scoped; needs\
+    \ `work_cases`."
 - name: Claims
   description: "Claims against schemes: create, status machine, follow-ups, stale\
     \ list. Region scoped by row-level security."
@@ -209,14 +213,308 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/workers/{id}/case/phone:
+    put:
+      tags:
+      - Cases
+      summary: "The worker's new mobile number, or none any more"
+      description: "Ends every sign-in of the worker, so a lost phone is out. 409\
+        \ `duplicate_phone` when somebody else has this number: send `shared: true`\
+        \ when both use it. Without `phone` the worker signs in with a code from staff."
+      operationId: phone
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CasePhoneRequest"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/case/person:
+    put:
+      tags:
+      - Cases
+      summary: "Write down whether the worker is a woman or a man, and their age"
+      description: Only the fields that are sent change. 409 `birth_date_known` for
+        an age when the date of birth is on record.
+      operationId: person
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CasePersonRequest"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/case/nominee:
+    put:
+      tags:
+      - Cases
+      summary: Write down the nominee
+      description: "Replaces the nominee, who gets the whole amount. After the worker's\
+        \ death only the first one can be written down (409 `nominee_chosen`)."
+      operationId: nominee
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CaseNomineeRequest"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/case/district:
+    put:
+      tags:
+      - Cases
+      summary: The worker is in another district now (office)
+      description: "The record moves: from now on the staff of that district see it,\
+        \ and those of the one before no longer do. Only for an office role that sees\
+        \ both (403 `region_not_permitted`). Audit `worker.move`."
+      operationId: district
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CaseDistrictRequest"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/case/death:
+    put:
+      tags:
+      - Cases
+      summary: "Write down that the worker has died, or put the date right"
+      description: "Needs the death certificate (`certificate_seen`). The worker's\
+        \ sign-ins end, reminders stop, and the nominee's benefits open."
+      operationId: died
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CaseDeathRequest"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+    delete:
+      tags:
+      - Cases
+      summary: The death was written down for the wrong worker
+      description: Claims for the family that were only started go away; 409 `claim_filed`
+        when one is at the board.
+      operationId: lives
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/card:
+    put:
+      tags:
+      - Enrollment
+      summary: "Write down what the card says: number, date, 1 or 5 years (staff)"
+      description: "Answers the form that is with the board, puts a wrong number or\
+        \ date right, or, with `renewed: true`, for a lapsed card or for somebody\
+        \ only on the NGO's list, starts a new membership. 409 `registration_no_in_use`;\
+        \ 422 `enrolled_on.not_newer` when a renewal is not after the card before,\
+        \ `term.required` when nothing says for how long."
+      operationId: card
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CardRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EnrollmentResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/card-number:
+    put:
+      tags:
+      - Records
+      summary: "Write down or put right the number on a worker's card (staff, audit\
+        \ logged)"
+      description: With it and a PIN the worker signs in without a mobile. 409 `registration_no_in_use`;
+        409 `no_form_yet` for a worker without a form or a line in the NGO's list.
+      operationId: cardNumber
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CardNumberRequest"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/sites/{id}:
+    put:
+      tags:
+      - Field operations
+      summary: "Put the name or the kind of a work site right (office staff, audit\
+        \ logged)"
+      operationId: change
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SiteRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/SiteView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/bundles/{id}/worker:
     put:
       tags:
       - Capture
       summary: Attach the worker to a bundle captured without one
-      description: Re-encrypts the bundle's stored values under the worker's keys
-        and destroys the bundle key. Idempotent for the same worker; 409 `worker_already_attached`
-        otherwise.
+      description: "Re-encrypts the bundle's stored values under the worker's keys\
+        \ and destroys the bundle key. Idempotent for the same worker; 409 `worker_already_attached`\
+        \ otherwise, and 409 `person_differs` as for /record."
       operationId: attachWorker
       parameters:
       - name: id
@@ -1008,6 +1306,63 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/workers/{id}/case/stop:
+    post:
+      tags:
+      - Cases
+      summary: The worker wants no reminders and no list of benefits any more
+      description: "Withdraws their yes to `benefit_tracking`, as the worker app does.\
+        \ Nothing happens when they have said so already. The yes comes back from\
+        \ the worker: in the app, or with a new form."
+      operationId: stop
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/case/family:
+    post:
+      tags:
+      - Cases
+      summary: Add somebody to the family
+      operationId: add
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CaseRelativeRequest"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/workers/from-form:
     post:
       tags:
@@ -1199,6 +1554,59 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/sites:
+    get:
+      tags:
+      - Field operations
+      summary: The work sites of the caller's districts (office staff)
+      description: Field techs get theirs with `GET /v1/sync`.
+      operationId: list_3
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SiteView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Field operations
+      summary: "Write down a work site, so that field techs can check in there (office\
+        \ staff, audit logged)"
+      description: "422 with `errors` for a wrong name, kind or district; 403 `region_not_permitted`.\
+        \ A site without a map outline is not checked against the phone's place."
+      operationId: add_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SiteRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/SiteView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/shifts/check-out:
     post:
       tags:
@@ -1244,8 +1652,8 @@ paths:
         \ accepted and flagged, not rejected. 201 on a new shift; 200 when the identical\
         \ signed event was already accepted (idempotent retry). Errors (problem+json):\
         \ 400 `malformed_json`; 422 `validation_failed`; 401 `invalid_signature`;\
-        \ 403 `tech_mismatch`, `device_not_owned`, `device_revoked`, `device_mismatch`,\
-        \ `site_not_assigned`; 409 `shift_already_open`, `replay_detected`."
+        \ 403 `tech_mismatch`, `device_not_owned`, `device_revoked`, `site_not_assigned`;\
+        \ 409 `shift_already_open`, `replay_detected`."
       operationId: checkIn
       requestBody:
         content:
@@ -1404,9 +1812,11 @@ paths:
       tags:
       - Claims
       summary: "List claims (region scoped, paginated)"
-      description: "Filters `status`, `worker_id`. `limit` 1-200 (default 50), `offset`;\
+      description: "Filters `status`, `worker_id`; `open=true` gives only what still\
+        \ waits (draft, filed, under review), longest waiting first. For staff each\
+        \ claim says whose it is, by initials. `limit` 1-200 (default 50), `offset`;\
         \ `has_more` tells whether another page exists. Newest first."
-      operationId: list_3
+      operationId: list_4
       parameters:
       - name: status
         in: query
@@ -1433,6 +1843,12 @@ paths:
           type: integer
           format: int32
           default: 0
+      - name: open
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
       responses:
         "200":
           description: OK
@@ -1567,13 +1983,20 @@ paths:
       - Capture
       summary: "List bundles (a tech's own; admins: their regions). Never contains\
         \ field values."
-      operationId: list_4
+      operationId: list_5
       parameters:
       - name: status
         in: query
         required: false
         schema:
           type: string
+      - name: open
+        in: query
+        description: Only forms that are nobody's record yet
+        required: false
+        schema:
+          type: boolean
+          default: false
       - name: limit
         in: query
         required: false
@@ -1678,11 +2101,69 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/bundles/{id}/record:
+    post:
+      tags:
+      - Capture
+      summary: Make the form a worker's record
+      description: "A form that was typed in full becomes a record by itself when\
+        \ it arrives (`bundle.worker_id` in the answer of POST /v1/bundles). This\
+        \ call is for the others, after somebody put them right with PATCH /fields:\
+        \ it creates the worker, the family, the consents and the enrolment from the\
+        \ form in one go, and the worker can sign in. With `worker_id` the form is\
+        \ added to that person's record instead, with `shared_phone` it is somebody\
+        \ else on the same mobile. Needs `work_cases`; a field tech finishes their\
+        \ own forms, the office those of its districts. Idempotent. 409 `duplicate_phone`\
+        \ with `existing_worker_id`, `existing_initials` and `existing_age` where\
+        \ the caller may see that person, `maybe_listed` with `listed` (people with\
+        \ a record and the same name: `worker_id`, `village`, `district`, `age`, `card_ends`,\
+        \ `phone_ends`; `more` when there are others: narrow it with `card_ends`;\
+        \ `elsewhere` when another district has one too; answer with that `worker_id`,\
+        \ or with `not_listed`), `other_district` with `by` (`mobile` or `name`: a\
+        \ person whom the caller may not see; ask the worker. If they had a record\
+        \ there, leave the form for somebody who sees both districts, who adds it\
+        \ with `worker_id`, and the record moves here), `said_before` (the form says\
+        \ that the worker was registered before, and nobody fits: look again with\
+        \ `look_for`, or answer with `not_listed`), `person_differs` with the same\
+        \ and `differs`, `old_mobile` with `phone_ends` (the form has no mobile and\
+        \ the record has one: answer with `old_mobile`), `consent_withdrawn`, `consent_missing`,\
+        \ `not_ready_for_acceptance`, `worker_already_attached`; 422 `validation_failed`\
+        \ naming the fields."
+      operationId: record
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FormRecordRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/FormRecordResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/auth/worker/pin/set:
     post:
       tags:
       - "Auth: worker"
       summary: Set or change the 4-digit PIN (authenticated worker)
+      description: "With `refresh_token`, the one of this phone, every other phone\
+        \ of the worker is signed out."
       operationId: setPin
       requestBody:
         content:
@@ -1729,7 +2210,9 @@ paths:
       description: "With `phone`, or with `registration_no` for a worker who shares\
         \ a mobile or has none (a shared number is answered like an unknown one).\
         \ 5 consecutive failures lock the PIN with doubling backoff (1, 2, 4 ... 60\
-        \ min). Bad PIN, locked, no PIN set and unknown phone are all 401 `invalid_credentials`."
+        \ min). Bad PIN, locked, no PIN set and unknown phone are all 401 `invalid_credentials`.\
+        \ Failures also count for the address: 429 `sign_in_paused` then, and the\
+        \ way in by SMS code stays open."
       operationId: pinLogin
       requestBody:
         content:
@@ -1777,9 +2260,10 @@ paths:
       - "Auth: worker"
       summary: Request a login OTP by SMS
       description: "Always answers 202 for a well-formed phone, whether or not a worker\
-        \ is registered (no enumeration). Limits: 5 requests per phone and 30 per\
-        \ IP per hour (429). Code: 6 digits, valid 5 minutes, 5 verification attempts.\
-        \ `purpose=pin_reset` issues a code usable only at /pin/reset."
+        \ is registered (no enumeration). Limits: 5 requests per phone and hour, and\
+        \ a much higher one for each address, because a whole camp can share one (429).\
+        \ Code: 6 digits, valid 5 minutes, 5 verification attempts. `purpose=pin_reset`\
+        \ issues a code usable only at /pin/reset."
       operationId: requestOtp
       requestBody:
         content:
@@ -1802,10 +2286,11 @@ paths:
       - "Auth: worker"
       summary: Say which worker on a shared number is signing in
       description: "`last_digits`: the last four or more digits of the worker's registration\
-        \ or receipt number. 401 `wrong_digits` (five tries for each ticket), 401\
-        \ `invalid_choice_ticket` when it ran out, 409 `more_digits_needed` when two\
-        \ numbers end alike. The answer never says who else uses the number. After\
-        \ a `pin_reset` code this signs the worker in too: set the new PIN with /pin/set."
+        \ or receipt number, or `pin` instead, the worker's PIN; a wrong PIN counts\
+        \ as on /pin/login. 401 `wrong_digits` (five tries for each ticket), 401 `invalid_choice_ticket`\
+        \ when it ran out, 409 `more_digits_needed` when two numbers end alike. The\
+        \ answer never says who else uses the number. After a `pin_reset` code this\
+        \ signs the worker in too: set the new PIN with /pin/set."
       operationId: choose
       requestBody:
         content:
@@ -1828,8 +2313,10 @@ paths:
       - "Auth: worker"
       summary: Sign in with a one-time code from Ankita's staff
       description: "For a worker without a usable mobile. The code (POST /v1/workers/{id}/sign-in-code)\
-        \ works once, for 24 hours; 401 `invalid_code` otherwise. Offer to set a PIN\
-        \ straight away: from then on the worker signs in with registration number\
+        \ works once, for 24 hours; 401 `invalid_code` otherwise. `attempt` lets the\
+        \ same screen ask again when the answer got lost. Staff give it after a phone\
+        \ is lost too, so every earlier sign-in of the worker ends. Offer to set a\
+        \ PIN straight away: from then on the worker signs in with registration number\
         \ and PIN."
       operationId: codeLogin
       requestBody:
@@ -2118,7 +2605,9 @@ paths:
       - Deleting a record
       summary: Bring a hidden record back (office staff with `hide_worker`)
       description: "The worker can sign in again. If somebody else has registered\
-        \ the mobile meanwhile, it becomes a shared number."
+        \ the mobile meanwhile, it becomes a shared number (`shares_phone`): the SMS\
+        \ code alone opens neither record then, and whoever has no PIN and no card\
+        \ number needs a code from staff."
       operationId: restore
       parameters:
       - name: id
@@ -2128,8 +2617,12 @@ paths:
           type: string
           format: uuid
       responses:
-        "204":
-          description: No Content
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/RestoreResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -2303,7 +2796,7 @@ paths:
       description: "Filters `status` (invited | active | on_leave | exited), `region_id`.\
         \ `limit` 1-200, `offset`, `has_more`. Region scoped. Audit `tech.list` (count\
         \ only)."
-      operationId: list_5
+      operationId: list_6
       parameters:
       - name: status
         in: query
@@ -2492,7 +2985,7 @@ paths:
       - Eligibility
       summary: List the scheme rules (admins)
       description: "Optional `scheme_code` filter. Conditions schema: see docs/eligibility.md."
-      operationId: list_6
+      operationId: list_7
       parameters:
       - name: scheme_code
         in: query
@@ -2554,7 +3047,7 @@ paths:
       description: "The caller's sessions plus sessions about techs in their regions\
         \ (super admin: all). Filters `tech_id`, `open` (true | false). `limit` 1-200,\
         \ `offset`, `has_more`. Audit `emulation.list`."
-      operationId: list_7
+      operationId: list_8
       parameters:
       - name: tech_id
         in: query
@@ -2605,11 +3098,12 @@ paths:
         \ otherwise; 409 `tech_not_active`). `reason` 10-500 characters (422 `reason.too_short`).\
         \ Returns an access token of at most 10 minutes and NO refresh token: `sub`\
         \ = tech, `role` = field_tech, `act` = {sub, role} of the admin, `emu_sid`,\
-        \ `scope` = read, no `device_id`, `region_ids` = tech regions â© admin regions.\
-        \ With it only GET/HEAD on the tech app's read endpoints work; anything else\
-        \ is 403 `emulation_read_only`. Responses carry `X-Emulation-Session`. Starting\
-        \ a new session ends the admin's previous one. Audit `emulation.start`; every\
-        \ audited read during the session names the admin with `as_tech` and `emulation_session`."
+        \ `scope` = read, no `device_id`, `region_ids` = those of the tech that the\
+        \ admin has too. With it only GET/HEAD on the tech app's read endpoints work;\
+        \ anything else is 403 `emulation_read_only`. Responses carry `X-Emulation-Session`.\
+        \ Starting a new session ends the admin's previous one. Audit `emulation.start`;\
+        \ every audited read during the session names the admin with `as_tech` and\
+        \ `emulation_session`."
       operationId: start
       requestBody:
         content:
@@ -2727,10 +3221,11 @@ paths:
       - Sync
       summary: Resolve a conflict
       description: "`keep_server`: the server state stays. `apply_client`: the original\
-        \ patch is applied on top of the CURRENT version. `merge`: `merged_patch`\
-        \ is applied instead. Applying uses the normal write rules (422 on invalid\
-        \ data, 409 if the record changed again meanwhile; the item then stays open).\
-        \ 409 `already_resolved`. Audit logged."
+        \ patch is applied, unless the record was changed again after the item was\
+        \ made (409 `changed_since`). `merge`: `merged_patch` is applied instead.\
+        \ Applying uses the normal write rules (422 on invalid data, 409 if the record\
+        \ changed again meanwhile; the item then stays open). 409 `already_resolved`.\
+        \ Audit logged."
       operationId: resolve
       parameters:
       - name: id
@@ -2949,6 +3444,42 @@ paths:
       - People and roles
       summary: "Lost PIN: let this person make a new one within seven days"
       operationId: openSetup
+      parameters:
+      - name: kind
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PersonView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/admin/access/people/{kind}/{id}/lost-phone:
+    post:
+      tags:
+      - People and roles
+      summary: "Lost or stolen phone: sign it out and close the app on it"
+      description: Ends every session and takes the phone's signing key away. The
+        number and the PIN stay. Forms that this phone had not sent are lost with
+        it.
+      operationId: lostPhone
       parameters:
       - name: kind
         in: path
@@ -3289,6 +3820,37 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+    delete:
+      tags:
+      - Enrollment
+      summary: This form is not going to the board
+      description: "Takes away a form that was filled in and not sent yet, with a\
+        \ `reason` (3-200 characters). 409 `form_sent_already` once it has gone. Audit\
+        \ logged."
+      operationId: takeBack
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: reason
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "204":
+          description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
     patch:
       tags:
       - Enrollment
@@ -3356,6 +3918,36 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/ClaimView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+    delete:
+      tags:
+      - Claims
+      summary: Take away a claim that was only started (staff)
+      description: "Draft claims only (422 `claim_not_draft`), with a `reason`. The\
+        \ benefit can be asked for again."
+      operationId: drop
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: reason
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: No Content
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -3463,7 +4055,10 @@ paths:
       description: "A `value` stores a `corrected` field value (confirmed by the caller);\
         \ `confirm: true` confirms the current value. `version` must be the bundle\
         \ version last read (409 `version_conflict`). `accept: true` marks the bundle\
-        \ accepted when nothing is pending or unconfirmed (409 `not_ready_for_acceptance`)."
+        \ accepted when it belongs to a worker (409 `no_record_yet` otherwise: use\
+        \ POST /record) and nothing is pending or unconfirmed (409 `not_ready_for_acceptance`).\
+        \ Needs `work_cases`; `consent.*` can only be changed by the field tech (403\
+        \ `consent_from_worker_only`)."
       operationId: patch_3
       parameters:
       - name: id
@@ -4048,6 +4643,42 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/workers/{id}/case:
+    get:
+      tags:
+      - Cases
+      summary: One worker's case (staff)
+      description: Names in full for a field tech; masked for the office unless `reason`
+        is given and the caller holds `view_pii`. `claim_for` says for whom a claim
+        can be started now (`POST /v1/claims`). Audit logged.
+      operationId: get_4
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: reason
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WorkerCase"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/voice/tts/{id}:
     get:
       tags:
@@ -4267,10 +4898,11 @@ paths:
       - Records
       summary: "List records, for staff (initials only, audit logged)"
       description: "Only the caller's districts. Exact lookups: `phone`, `registration_no`,\
-        \ `name` (a field tech must use one: 422 `search.required`). Filters: `district`,\
-        \ `card_status`, `card_received`, `needs_check=true`. Follow `next_after`\
-        \ (send it as `after`) while `has_more`."
-      operationId: list_8
+        \ `name` (a field tech must use one: 422 `search.required`, except with `card_status=filled`).\
+        \ Filters: `district`, `card_status` (`filled` and `waiting` also find a renewal\
+        \ form on its way beside a card that is still good), `card_received`, `needs_check=true`.\
+        \ Follow `next_after` (send it as `after`) while `has_more`."
+      operationId: list_9
       parameters:
       - name: district
         in: query
@@ -4606,7 +5238,7 @@ paths:
       - Deleting a record
       summary: "Open requests in the caller's districts (field techs with `confirm_erase`,\
         \ and admins)"
-      operationId: list_9
+      operationId: list_10
       responses:
         "200":
           description: OK
@@ -4704,8 +5336,9 @@ paths:
       description: "Personal data: every call is audit logged. `worker.social_category`\
         \ is returned as `value: null, restricted: true` unless the caller has `view_social_category`.\
         \ `needs_confirmation` marks values below the confidence threshold that nobody\
-        \ confirmed yet."
-      operationId: get_4
+        \ confirmed yet. The office needs `work_cases` for a form that is nobody's\
+        \ record yet, and a `reason` with `view_pii` for one that is."
+      operationId: get_5
       parameters:
       - name: id
         in: path
@@ -4713,6 +5346,13 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: reason
+        in: query
+        description: "Why the office reads a form that belongs to a worker (3 to 200\
+          \ characters, logged). Without it the values are left out"
+        required: false
+        schema:
+          type: string
       responses:
         "200":
           description: OK
@@ -4854,7 +5494,7 @@ paths:
         \ only shifts whose region is in their token. `from`/`to` filter on server\
         \ check-in time (from inclusive, to exclusive). `flagged=true` = at least\
         \ one integrity flag. Every call is audit logged."
-      operationId: list_10
+      operationId: list_11
       parameters:
       - name: tech_id
         in: query
@@ -5067,7 +5707,7 @@ paths:
         \ states, the funnel and stuck claims for the caller's whole area. Admin roles\
         \ only. 404 `dashboard_not_found`. One `dashboard.read` audit row per call\
         \ (optional `reason`)."
-      operationId: get_5
+      operationId: get_6
       parameters:
       - name: name
         in: path
@@ -5123,7 +5763,7 @@ paths:
         \ a stale `version`. Filters `status` (open | resolved), `entity`. The list\
         \ holds field NAMES of the rejected patch, never values. `limit` 1-200, `offset`,\
         \ `has_more`."
-      operationId: list_11
+      operationId: list_12
       parameters:
       - name: status
         in: query
@@ -5171,7 +5811,7 @@ paths:
       summary: Get one conflict with the rejected patch (audit logged)
       description: The proposed patch is shown only with a `reason` (3-200 characters)
         and the `view_pii` permission.
-      operationId: get_6
+      operationId: get_7
       parameters:
       - name: id
         in: path
@@ -5247,6 +5887,36 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/CatalogResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/case/family/{relativeId}:
+    delete:
+      tags:
+      - Cases
+      summary: Take somebody off the family list
+      operationId: remove
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: relativeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -5408,13 +6078,244 @@ components:
       - nominees
       - version
       - warnings
+    CasePhoneRequest:
+      type: object
+      properties:
+        phone:
+          type:
+          - string
+          - "null"
+          description: Leave it out when the worker has no mobile any more
+        shared:
+          type: boolean
+          description: "Somebody else uses this mobile too. Both then sign in with\
+            \ the last digits of their card, or their PIN, after the code by SMS"
+      required:
+      - shared
+    CasePersonRequest:
+      type: object
+      properties:
+        gender:
+          type:
+          - string
+          - "null"
+          enum:
+          - female
+          - male
+          - other
+        age:
+          type:
+          - integer
+          - "null"
+          format: int32
+        name:
+          type:
+          - string
+          - "null"
+          description: "When it is written wrongly: the whole name, as it should be"
+    CaseNomineeRequest:
+      type: object
+      properties:
+        name:
+          type:
+          - string
+          - "null"
+        relation:
+          type:
+          - string
+          - "null"
+        age:
+          type:
+          - integer
+          - "null"
+          format: int32
+        guardian_name:
+          type: string
+          description: Needed when the nominee is under 18
+    CaseDistrictRequest:
+      type: object
+      properties:
+        region_id:
+          type: string
+          format: uuid
+    CaseDeathRequest:
+      type: object
+      properties:
+        died_on:
+          type: string
+          format: date
+        certificate_seen:
+          type: boolean
+          description: Staff have the death certificate in front of them
+      required:
+      - certificate_seen
+    CardRequest:
+      type: object
+      properties:
+        registration_no:
+          type: string
+        approved_on:
+          type: string
+          format: date
+          description: "The day of the approval or of the renewal, as on the card"
+        membership_term:
+          type: string
+          description: Needed for somebody without a form; otherwise as on the form
+            before
+          enum:
+          - 1y
+          - 5y
+        renewed:
+          type: boolean
+          description: "The card was renewed: a new membership starts. Without it\
+            \ the number, the date and the term of the current card are put right"
+        right:
+          type: boolean
+          description: "Only put the current or last card right, also while a form\
+            \ is on its way to the board: that form stays as it is. 409 `no_card_yet`"
+      required:
+      - renewed
+      - right
+    EnrollmentResponse:
+      type: object
+      properties:
+        enrollment:
+          $ref: "#/components/schemas/EnrollmentView"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/IssueDto"
+      required:
+      - enrollment
+      - warnings
+    EnrollmentView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        worker_id:
+          type: string
+          format: uuid
+        board:
+          type: string
+        form_code:
+          type: string
+        application_no:
+          type: string
+        registration_no:
+          type: string
+        acknowledgement_no:
+          type: string
+        membership_term:
+          type: string
+        registration_fee_inr:
+          type: integer
+          format: int32
+        membership_fee_inr:
+          type: integer
+          format: int32
+        fee_paid_on:
+          type: string
+          format: date
+        declared_on:
+          type: string
+          format: date
+        declared_place:
+          type: string
+        signature_type:
+          type: string
+        documents_attached:
+          type: array
+          items:
+            type: string
+        enrolled_on:
+          type: string
+          format: date
+        valid_until:
+          type: string
+          format: date
+        renewal_due_on:
+          type: string
+          format: date
+        capture_bundle_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+        version:
+          type: integer
+          format: int32
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - board
+      - created_at
+      - documents_attached
+      - form_code
+      - id
+      - membership_term
+      - status
+      - version
+      - worker_id
+    CardNumberRequest:
+      type: object
+      properties:
+        registration_no:
+          type: string
+      required:
+      - registration_no
+    SiteRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        site_type:
+          type: string
+        region_id:
+          type: string
+          format: uuid
+          description: The district. Only when the site is new; a site stays in its
+            district
+      required:
+      - name
+      - site_type
+    SiteView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        site_type:
+          type: string
+          enum:
+          - construction site
+          - labour camp
+          - naka
+        region_id:
+          type: string
+          format: uuid
+        district:
+          type:
+          - string
+          - "null"
+      required:
+      - id
+      - name
+      - region_id
     AttachWorkerRequest:
       type: object
       properties:
         worker_id:
           type: string
           format: uuid
+        same_person:
+          type: boolean
       required:
+      - same_person
       - worker_id
     BundleSummary:
       type: object
@@ -5451,6 +6352,18 @@ components:
         voice_note_count:
           type: integer
           format: int32
+        record_problem:
+          type: string
+          description: "Why the form is not a worker's record yet, after somebody\
+            \ or the server tried: `duplicate_phone`, `consent_missing`, `validation_failed`,\
+            \ ... Never a value from the form"
+        tech_code:
+          type: string
+          description: Employee code of the field tech who filled it in
+        district:
+          type:
+          - string
+          - "null"
       required:
       - captured_at
       - id
@@ -5708,83 +6621,19 @@ components:
           format: int32
         masked:
           type: boolean
+        age:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: "Years today: from the date of birth, or the age at capture\
+            \ rolled forward"
       required:
       - captured_on
       - full_name
       - id
       - masked
       - relation
-      - version
-      - worker_id
-    EnrollmentView:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        worker_id:
-          type: string
-          format: uuid
-        board:
-          type: string
-        form_code:
-          type: string
-        application_no:
-          type: string
-        registration_no:
-          type: string
-        acknowledgement_no:
-          type: string
-        membership_term:
-          type: string
-        registration_fee_inr:
-          type: integer
-          format: int32
-        membership_fee_inr:
-          type: integer
-          format: int32
-        fee_paid_on:
-          type: string
-          format: date
-        declared_on:
-          type: string
-          format: date
-        declared_place:
-          type: string
-        signature_type:
-          type: string
-        documents_attached:
-          type: array
-          items:
-            type: string
-        enrolled_on:
-          type: string
-          format: date
-        valid_until:
-          type: string
-          format: date
-        renewal_due_on:
-          type: string
-          format: date
-        capture_bundle_id:
-          type: string
-          format: uuid
-        status:
-          type: string
-        version:
-          type: integer
-          format: int32
-        created_at:
-          type: string
-          format: date-time
-      required:
-      - board
-      - created_at
-      - documents_attached
-      - form_code
-      - id
-      - membership_term
-      - status
       - version
       - worker_id
     WorkerDetail:
@@ -6171,18 +7020,6 @@ components:
           type: string
         acknowledgement_no:
           type: string
-    EnrollmentResponse:
-      type: object
-      properties:
-        enrollment:
-          $ref: "#/components/schemas/EnrollmentView"
-        warnings:
-          type: array
-          items:
-            $ref: "#/components/schemas/IssueDto"
-      required:
-      - enrollment
-      - warnings
     DependantRequest:
       type: object
       properties:
@@ -6329,6 +7166,30 @@ components:
       required:
       - consent
       - worker_status
+    CaseRelativeRequest:
+      type: object
+      properties:
+        name:
+          type:
+          - string
+          - "null"
+        relation:
+          type:
+          - string
+          - "null"
+        age:
+          type:
+          - integer
+          - "null"
+          format: int32
+        gender:
+          type:
+          - string
+          - "null"
+        is_student:
+          type: boolean
+        school_class:
+          type: string
     JsonNode: {}
     TtsRequest:
       type: object
@@ -6936,6 +7797,8 @@ components:
           type: string
         claimant_type:
           type: string
+          description: Required for staff; a signed-in worker claims for themselves
+            without it
           enum:
           - worker
           - nominee
@@ -7002,6 +7865,16 @@ components:
         updated_at:
           type: string
           format: date-time
+        scheme_name:
+          type: string
+          description: "The benefit's English name, for staff"
+        worker_name:
+          type: string
+          description: "Whose claim it is, initials only. Staff lists (`GET /v1/claims`)\
+            \ only"
+        worker_district:
+          type: string
+          description: Staff lists only
       required:
       - claimant_type
       - created_at
@@ -7009,6 +7882,7 @@ components:
       - overridden
       - scheme_code
       - scheme_id
+      - scheme_name
       - status
       - updated_at
       - version
@@ -7310,6 +8184,98 @@ components:
       - files
       - jobs_enqueued
       - status
+    FormRecordRequest:
+      type: object
+      properties:
+        worker_id:
+          type: string
+          format: uuid
+          description: "Somebody who has a record already: the form is added to it,\
+            \ and nothing in the record is changed. Leave it out to make a new record"
+        same_person:
+          type: boolean
+          description: "With `worker_id`: somebody has looked at both and says it\
+            \ is the same person, although the name or the age is another one (409\
+            \ `person_differs` otherwise)"
+        shared_phone:
+          type: boolean
+          description: "Without `worker_id`: somebody else uses this mobile too. Both\
+            \ sign in with a code by SMS and then the last digits of their card, or\
+            \ their PIN"
+        not_listed:
+          type: boolean
+          description: "Without `worker_id`, after 409 `maybe_listed`: they are none\
+            \ of the people with a record and the same name (`listed`), nor the one\
+            \ in another district (`other_district`)"
+        card_ends:
+          type: string
+          description: "After 409 `maybe_listed` with `more`: the last digits of their\
+            \ card number, to list only the people it fits"
+        look_for:
+          type: string
+          description: "After 409 `said_before`: look for the earlier record by another\
+            \ spelling of the name, the mobile they had, or the card number. Answers\
+            \ 409 `maybe_listed`, `other_district` or `said_before` with `looked`"
+        old_mobile:
+          type: string
+          description: "With `worker_id`, after 409 `old_mobile`: they still have\
+            \ the mobile in the record (`keep`), or not any more (`gone`: it is taken\
+            \ out, whoever has it is signed out, and the answer says `staff_code`)"
+          enum:
+          - keep
+          - gone
+        version:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: "The version of the form that was looked at: 409 `version_conflict`\
+            \ when it has changed since"
+      required:
+      - not_listed
+      - same_person
+      - shared_phone
+    FormRecordResponse:
+      type: object
+      properties:
+        bundle:
+          $ref: "#/components/schemas/BundleSummary"
+        worker_id:
+          type: string
+          format: uuid
+        created:
+          type: boolean
+          description: "false when the form was added to a record that was there already,\
+            \ or had been finished before"
+        sign_in:
+          type: string
+          description: "`phone`: the worker signs in with a code to their mobile.\
+            \ `staff_code`: no mobile of their own, staff give them a sign-in code,\
+            \ and they make a PIN"
+          enum:
+          - phone
+          - staff_code
+        shares_with:
+          type: array
+          description: "With `shared_phone`: the others on this mobile whom the caller\
+            \ may see. They too need their card's last digits or their PIN after the\
+            \ SMS code now, so somebody without both needs a code from staff"
+          items:
+            type: string
+            format: uuid
+        new_form:
+          type: boolean
+          description: "False when nothing new goes to the board: they have a form\
+            \ on its way, or a card that need not be renewed yet"
+        moved_to:
+          type: string
+          description: "The record belonged to another district and has moved to the\
+            \ one of this form: its name"
+      required:
+      - bundle
+      - created
+      - sign_in
+      - worker_id
     PinSetBody:
       type: object
       properties:
@@ -7318,6 +8284,12 @@ components:
           example: "4821"
           maxLength: 4
           minLength: 4
+        refresh_token:
+          type: string
+          description: "The refresh token of this phone: every other phone is signed\
+            \ out then"
+          maxLength: 200
+          minLength: 0
       required:
       - pin
     PinResetBody:
@@ -7366,7 +8338,9 @@ components:
     AuthTokens:
       type: object
       description: "Token pair. Send `access_token` as `Authorization: Bearer ...`;\
-        \ exchange `refresh_token` at /v1/auth/refresh (single use, rotated)."
+        \ exchange `refresh_token` at /v1/auth/refresh (rotated; the one before works\
+        \ again only while the new one was never used, so that a lost answer signs\
+        \ nobody out)."
       properties:
         access_token:
           type: string
@@ -7379,11 +8353,17 @@ components:
           type: string
         role:
           type: string
+        subject:
+          type: string
+          format: uuid
+          description: "Whose sign-in this is: the id of the worker, or of the member\
+            \ of staff"
       required:
       - access_token
       - expires_in
       - refresh_token
       - role
+      - subject
       - token_type
     OtpVerifyBody:
       type: object
@@ -7444,7 +8424,14 @@ components:
             receipt number
           example: "1234"
           maxLength: 40
-          minLength: 4
+          minLength: 0
+        pin:
+          type:
+          - string
+          - "null"
+          description: "Instead of `last_digits`: the worker's PIN"
+          maxLength: 12
+          minLength: 0
       required:
       - choice_ticket
       - last_digits
@@ -7456,6 +8443,15 @@ components:
           example: K7M2Q-9XH4P
           maxLength: 32
           minLength: 0
+        attempt:
+          type:
+          - string
+          - "null"
+          description: "Made up by the app, the same for every try from one screen.\
+            \ When the answer to a right code gets lost, the same code with the same\
+            \ `attempt` works once more within ten minutes"
+          maxLength: 64
+          minLength: 16
       required:
       - code
     TechLoginBody:
@@ -7731,6 +8727,22 @@ components:
           - deceased
       required:
       - reason
+    RestoreResponse:
+      type: object
+      properties:
+        worker_id:
+          type: string
+          format: uuid
+        shares_phone:
+          type: boolean
+        number_taken:
+          type: boolean
+          description: "True when the number on their card is somebody else's now:\
+            \ look at the card and write the number down again"
+      required:
+      - number_taken
+      - shares_phone
+      - worker_id
     AdminNomineeRequest:
       type: object
       properties:
@@ -8288,6 +9300,17 @@ components:
         created_at:
           type: string
           format: date-time
+        worker_id:
+          type: string
+          format: uuid
+        worker_name:
+          type: string
+          description: Initials of the worker whose record it is
+        worker_district:
+          type: string
+        tech_code:
+          type: string
+          description: Employee code of the field tech who sent it
       required:
       - created_at
       - entity
@@ -9114,8 +10137,12 @@ components:
           type: string
         card_status:
           type: string
+          description: "`filled`: the form is there, but nobody has sent it to the\
+            \ board yet. `lapsed`: the date on the card is over"
           enum:
           - not_applied
+          - filled
+          - lapsed
           - waiting
           - renewal
           - approved
@@ -9153,6 +10180,10 @@ components:
             \ `registration_odd`, `maybe_twice`"
           items:
             type: string
+        pin_paused:
+          type: boolean
+          description: "Staff only: too many wrong tries, so the worker's PIN does\
+            \ not work for now. With a sign-in code they can make a new one"
         updated_at:
           type: string
           format: date-time
@@ -9164,6 +10195,158 @@ components:
       - masked
       - name
       - updated_at
+      - worker_id
+    CaseBenefit:
+      type: object
+      properties:
+        scheme_code:
+          type: string
+        name:
+          type: string
+        state_chip:
+          type: string
+          description: active | unlocks_on | claim_in_progress | renewal_due | not_eligible
+            | claimed
+        reason:
+          type: string
+          description: Plain English explanation
+        reason_code:
+          type: string
+        unlocks_on:
+          type: string
+          format: date
+        claim_for:
+          type: string
+          description: "Who a claim can be started for right now: `worker` or `nominee`;\
+            \ null when none can"
+          enum:
+          - worker
+          - nominee
+        claim_nominees:
+          type: array
+          description: "With `claim_for` nominee: those who have no claim for it yet"
+          items:
+            type: string
+            format: uuid
+      required:
+      - name
+      - reason
+      - scheme_code
+      - state_chip
+    CaseNominee:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        relation:
+          type: string
+        age:
+          type:
+          - integer
+          - "null"
+          format: int32
+        guardian_name:
+          type: string
+        share_percent:
+          type: number
+      required:
+      - id
+      - name
+      - relation
+      - share_percent
+    CaseRelative:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        relation:
+          type: string
+        age:
+          type:
+          - integer
+          - "null"
+          format: int32
+        gender:
+          type:
+          - string
+          - "null"
+        is_student:
+          type: boolean
+        school_class:
+          type: string
+      required:
+      - id
+      - name
+      - relation
+    WorkerCase:
+      type: object
+      properties:
+        worker_id:
+          type: string
+          format: uuid
+        masked:
+          type: boolean
+          description: false when names are shown in full
+        name:
+          type: string
+        status:
+          type: string
+          description: draft | active | lapsed | deceased
+        gender:
+          type:
+          - string
+          - "null"
+        age:
+          type:
+          - integer
+          - "null"
+          format: int32
+        birth_date_known:
+          type: boolean
+          description: "The date of birth is written down, so the age follows from\
+            \ it"
+        died_on:
+          type: string
+          format: date
+        stopped:
+          type: boolean
+          description: The worker took back the yes to being told what they can get
+        tracked:
+          type: boolean
+          description: The worker said yes to it and the yes stands
+        family:
+          type: array
+          items:
+            $ref: "#/components/schemas/CaseRelative"
+        nominees:
+          type: array
+          items:
+            $ref: "#/components/schemas/CaseNominee"
+        benefits:
+          type: array
+          items:
+            $ref: "#/components/schemas/CaseBenefit"
+        claims:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClaimView"
+      required:
+      - benefits
+      - birth_date_known
+      - claims
+      - family
+      - masked
+      - name
+      - nominees
+      - status
+      - stopped
+      - tracked
       - worker_id
     PhraseEntry:
       type: object
@@ -9329,6 +10512,13 @@ components:
           type: array
           items:
             type: string
+        form_on_its_way:
+          type: string
+          description: "A form that is on its way, whatever the card says: `filled`\
+            \ when nobody has sent it to the board yet, `waiting` when it is there"
+          enum:
+          - filled
+          - waiting
       required:
       - card_received
       - card_status
@@ -9360,10 +10550,16 @@ components:
         without_phone:
           type: integer
           format: int32
+        to_send:
+          type: integer
+          format: int32
+          description: "Forms that are filled in and not sent to the board yet, renewals\
+            \ too"
       required:
       - approved
       - card_received
       - needs_check
+      - to_send
       - waiting
       - without_phone
       - workers
@@ -10270,7 +11466,17 @@ components:
             and holds `view_pii` (it can hold personal data)
         masked:
           type: boolean
+        current_values:
+          $ref: "#/components/schemas/JsonNode"
+          description: "What the record says now in the same fields; null under the\
+            \ same conditions as the patch. A bank account shows its last digits only,\
+            \ here and in the patch"
+        changed_since:
+          type: boolean
+          description: "true: the record was changed again after this item was made,\
+            \ and `apply_client` is refused (409 `changed_since`)"
       required:
+      - changed_since
       - conflict
       - masked
     AuditVerifyResponse:

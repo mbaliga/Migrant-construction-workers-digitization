@@ -22,6 +22,8 @@ the deciding rule, the registration's `valid_until` / `renewal_due_on` and `rech
   Worker with only a birth year: 31 Dec of that year (never promises early).
 * Several rules or people per scheme: the best outcome wins (active > claimed > unlocks_on, earliest first > not_eligible, most informative reason first).
 * Deceased worker (`worker.deceased_on`, stamped by a trigger): worker-level benefits are `not_eligible`; nominee benefits are `active` if the registration was valid on the date of death.
+* `not_eligible` is not always a no: `details_missing` (gender, family or a relative's age, school or gender is not written down, and with it somebody might fit), `age_unknown`, `card_date_missing` (the NGO's list says that the card is approved, but nobody wrote its date down),
+  and `paused` (the worker took back the yes to `benefit_tracking`; every scheme gets it, nothing else is worked out and no SMS is sent). Apps show these as "we do not know yet".
 * Reasons never contain names. The API adds `nominee_display` separately for nominee benefits (audit logged).
 
 ## `scheme_rule.conditions` schema (all keys optional)
@@ -35,10 +37,11 @@ the deciding rule, the registration's `valid_until` / `renewal_due_on` and `rech
 | `school_class` | `{"min": n, "max": n}` | numeric class (digits are read from free text such as "Class 7") within the range |
 | `disability` | boolean | dependant flag must equal it |
 | `max_claims_per_worker` | int 1..100 | once that many claims are `paid` the state is `claimed` (maternity: 2) |
+| `unmarried` | `true` | worker rules: nobody is written down as their husband or wife, in the family or as nominee (marriage) |
 | `min_membership_years` | int 1..60 | whole years of membership needed (pension) |
 
 Unknown keys or wrong types are rejected with 422 by the admin API (`conditions.<key>` / `unknown_condition|invalid`) and never grant a benefit if they exist in the database.
-"Worker or spouse" (maternity) is two rules for the same scheme (`applies_to` worker + gender female, `applies_to` dependant + relation spouse + gender female).
+Several people for one benefit are several rules: birth is for a woman worker, a wife and a daughter, marriage for a woman worker who is not married and a daughter. The sentence that the website and the apps show has to say the same.
 
 ## Moving parts
 
@@ -49,4 +52,4 @@ Unknown keys or wrong types are rejected with 422 by the admin API (`conditions.
 * Nightly job (`bocw.eligibility.nightly-cron`, default 01:30 India time, guarded by a session advisory lock): lapse expired registrations (enrollment and worker status
   transitions, audited), recompute workers with `recheck_on <= today`, enqueue `notification` jobs (`scheme_unlocked`, `renewal_due`) once each (`eligibility_notice`), sent through `SmsSender`
   in the worker's language (en, te, hi).
-* `GET /v1/me/schemes`: chip `state_chip` = `claim_in_progress` > `renewal_due` (active and registration ends within 30 days) > stored state. ETag + `Cache-Control: private, no-cache`.
+* `GET /v1/me/schemes`: chip `state_chip` = `claim_in_progress` > `renewal_due` (active, registration ends within 30 days, and no new form is on its way; the scheme can still be claimed: `state` stays `active`) > stored state. ETag + `Cache-Control: private, no-cache`.

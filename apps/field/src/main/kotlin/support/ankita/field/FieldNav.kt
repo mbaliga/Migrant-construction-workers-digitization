@@ -13,6 +13,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import support.ankita.api.http.ApiException
 import support.ankita.api.http.OfflineException
 import support.ankita.api.http.Session
 import support.ankita.api.routing.AppKind
@@ -53,10 +54,14 @@ fun FieldRoot(app: FieldApp, invite: MutableState<String?>, onLanguageChanged: (
             screen = try {
                 val profile = app.core.api.profile()
                 app.lastProfile = profile
+                if (profile.role == "field_tech") (profile.subject ?: profile.sub)?.let { app.mirror.keepFor(it, profile.regionIds) }
                 Screen.Rooms(RoleRouter.route(AppKind.FIELD, profile))
             } catch (e: OfflineException) {
                 // No signal: techs keep working from the local copy with the last known profile.
                 app.lastProfile?.let { Screen.Rooms(RoleRouter.route(AppKind.FIELD, it)) } ?: Screen.Login
+            } catch (e: ApiException) {
+                // a server that restarts has signed nobody out
+                app.lastProfile?.takeIf { e.isServerTrouble }?.let { Screen.Rooms(RoleRouter.route(AppKind.FIELD, it)) } ?: Screen.Login
             } catch (e: Exception) {
                 Screen.Login
             }

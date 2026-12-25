@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController
 @RestController
 @Tag(name = "Capture", description = "Signed capture bundles: scans and voice notes uploaded to presigned URLs, OCR/ASR results as reviewable field values.")
 @SecurityRequirement(name = "bearerAuth")
-class BundleController(private val bundles: BundleService) {
+class BundleController(private val bundles: BundleService, private val intake: FormIntake) {
 
     @PostMapping("/v1/bundles", consumes = [MediaType.APPLICATION_JSON_VALUE])
     @Operation(
@@ -35,7 +35,16 @@ class BundleController(private val bundles: BundleService) {
         responses = [ApiResponse(responseCode = "201", description = "Created"), ApiResponse(responseCode = "200", description = "Already existed (idempotent retry)")],
     )
     fun create(@RequestBody raw: String): ResponseEntity<BundleCreatedResponse> =
-        bundles.create(raw).let { (body, created) -> ResponseEntity.status(if (created) HttpStatus.CREATED else HttpStatus.OK).body(body) }
+        bundles.create(raw).let { (body, created) -> ResponseEntity.status(if (created) HttpStatus.CREATED else HttpStatus.OK).body(intake.onArrival(body)) }
+
+    @PostMapping("/v1/bundles/{id}/record")
+    @Operation(
+        summary = "Make the form a worker's record",
+        description = "A form that was typed in full becomes a record by itself when it arrives (`bundle.worker_id` in the answer of POST /v1/bundles). This call is for the others, after somebody put them right " +
+            "with PATCH /fields: it creates the worker, the family, the consents and the enrolment from the form in one go, and the worker can sign in. With `worker_id` the form is added to that person's record instead, with `shared_phone` it is somebody else on the same mobile. " +
+            "Needs `work_cases`; a field tech finishes their own forms, the office those of its districts. Idempotent. 409 `duplicate_phone` with `existing_worker_id`, `existing_initials` and `existing_age` where the caller may see that person, `maybe_listed` with `listed` (people with a record and the same name: `worker_id`, `village`, `district`, `age`, `card_ends`, `phone_ends`; `more` when there are others: narrow it with `card_ends`; `elsewhere` when another district has one too; answer with that `worker_id`, or with `not_listed`), `other_district` with `by` (`mobile` or `name`: a person whom the caller may not see; ask the worker. If they had a record there, leave the form for somebody who sees both districts, who adds it with `worker_id`, and the record moves here), `said_before` (the form says that the worker was registered before, and nobody fits: look again with `look_for`, or answer with `not_listed`), `person_differs` with the same and `differs`, `old_mobile` with `phone_ends` (the form has no mobile and the record has one: answer with `old_mobile`), `consent_withdrawn`, `consent_missing`, `not_ready_for_acceptance`, `worker_already_attached`; 422 `validation_failed` naming the fields.",
+    )
+    fun record(@PathVariable id: UUID, @RequestBody(required = false) req: FormRecordRequest?): FormRecordResponse = intake.finish(id, req?.workerId, req?.samePerson == true, req?.sharedPhone == true, req?.version, req?.notListed == true, req?.cardEnds, req?.lookFor, req?.oldMobile)
 
     @PostMapping("/v1/bundles/{id}/uploads/complete")
     @Operation(
@@ -49,32 +58,36 @@ class BundleController(private val bundles: BundleService) {
     @Operation(summary = "List bundles (a tech's own; admins: their regions). Never contains field values.")
     fun list(
         @RequestParam("status", required = false) status: String?,
+        @io.swagger.v3.oas.annotations.Parameter(description = "Only forms that are nobody's record yet") @RequestParam("open", defaultValue = "false") open: Boolean,
         @RequestParam("limit", defaultValue = "50") limit: Int,
         @RequestParam("offset", defaultValue = "0") offset: Int,
-    ): BundlePage = bundles.list(status, limit.coerceIn(1, 200), offset.coerceAtLeast(0))
+    ): BundlePage = bundles.list(status, limit.coerceIn(1, 200), offset.coerceAtLeast(0), open)
 
     @GetMapping("/v1/bundles/{id}")
     @Operation(
         summary = "Bundle status with extracted fields (decrypted) and voice suggestions",
         description = "Personal data: every call is audit logged. `worker.social_category` is returned as `value: null, restricted: true` unless the caller has `view_social_category`. " +
-            "`needs_confirmation` marks values below the confidence threshold that nobody confirmed yet.",
+            "`needs_confirmation` marks values below the confidence threshold that nobody confirmed yet. The office needs `work_cases` for a form that is nobody's record yet, and a `reason` with `view_pii` for one that is.",
     )
-    fun get(@PathVariable id: UUID): BundleDetail = bundles.get(id)
+    fun get(
+        @PathVariable id: UUID,
+        @io.swagger.v3.oas.annotations.Parameter(description = "Why the office reads a form that belongs to a worker (3 to 200 characters, logged). Without it the values are left out") @RequestParam("reason", required = false) reason: String?,
+    ): BundleDetail = bundles.get(id, reason)
 
     @PatchMapping("/v1/bundles/{id}/fields")
     @Operation(
         summary = "Confirm or correct extracted fields",
         description = "A `value` stores a `corrected` field value (confirmed by the caller); `confirm: true` confirms the current value. `version` must be the bundle version last read (409 `version_conflict`). " +
-            "`accept: true` marks the bundle accepted when nothing is pending or unconfirmed (409 `not_ready_for_acceptance`).",
+            "`accept: true` marks the bundle accepted when it belongs to a worker (409 `no_record_yet` otherwise: use POST /record) and nothing is pending or unconfirmed (409 `not_ready_for_acceptance`). Needs `work_cases`; `consent.*` can only be changed by the field tech (403 `consent_from_worker_only`).",
     )
     fun patch(@PathVariable id: UUID, @RequestBody req: FieldsPatchRequest): FieldsPatchResponse = bundles.patchFields(id, req)
 
     @PutMapping("/v1/bundles/{id}/worker")
     @Operation(
         summary = "Attach the worker to a bundle captured without one",
-        description = "Re-encrypts the bundle's stored values under the worker's keys and destroys the bundle key. Idempotent for the same worker; 409 `worker_already_attached` otherwise.",
+        description = "Re-encrypts the bundle's stored values under the worker's keys and destroys the bundle key. Idempotent for the same worker; 409 `worker_already_attached` otherwise, and 409 `person_differs` as for /record.",
     )
-    fun attachWorker(@PathVariable id: UUID, @RequestBody req: AttachWorkerRequest): BundleSummary = bundles.attachWorker(id, req.workerId)
+    fun attachWorker(@PathVariable id: UUID, @RequestBody req: AttachWorkerRequest): BundleSummary = intake.attach(id, req.workerId, req.samePerson)
 
     @PostMapping("/v1/admin/bundles/{id}/erase")
     @Operation(

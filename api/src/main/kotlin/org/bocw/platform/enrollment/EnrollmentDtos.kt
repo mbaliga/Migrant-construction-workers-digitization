@@ -90,6 +90,7 @@ data class DependantView(
     val dob: LocalDate?, val gender: String?, val isStudent: Boolean?, val schoolClass: String?, val disability: Boolean?,
     @field:Schema(description = "Under 18 today (age at capture rolled forward); a guardian consent is recorded for minors") val isMinor: Boolean?,
     val version: Int, val masked: Boolean,
+    @field:Schema(description = "Years today: from the date of birth, or the age at capture rolled forward") val age: Int? = null,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -174,6 +175,14 @@ data class EnrollmentPatchRequest(
     @field:Schema(description = "Approval date; defaults to today when approving") val enrolledOn: LocalDate? = null,
     val membershipTerm: String? = null, val feePaidOn: LocalDate? = null, val declaredOn: LocalDate? = null, val declaredPlace: String? = null,
     val signatureType: String? = null, val documentsAttached: List<String>? = null,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class CardRequest(
+    val registrationNo: String? = null, @field:Schema(description = "The day of the approval or of the renewal, as on the card") val approvedOn: LocalDate? = null,
+    @field:Schema(allowableValues = ["1y", "5y"], description = "Needed for somebody without a form; otherwise as on the form before") val membershipTerm: String? = null,
+    @field:Schema(description = "The card was renewed: a new membership starts. Without it the number, the date and the term of the current card are put right") val renewed: Boolean = false,
+    @field:Schema(description = "Only put the current or last card right, also while a form is on its way to the board: that form stays as it is. 409 `no_card_yet`") val right: Boolean = false,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
