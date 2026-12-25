@@ -22,6 +22,8 @@ the deciding rule, the registration's `valid_until` / `renewal_due_on` and `rech
   Worker with only a birth year: 31 Dec of that year (never promises early).
 * Several rules or people per scheme: the best outcome wins (active > claimed > unlocks_on, earliest first > not_eligible, most informative reason first).
 * Deceased worker (`worker.deceased_on`, stamped by a trigger): worker-level benefits are `not_eligible`; nominee benefits are `active` if the registration was valid on the date of death.
+* `not_eligible` is not always a no: `details_missing` (gender, family or a relative's age, school or gender is not written down, and with it somebody might fit), `age_unknown`,
+  and `paused` (the worker took back the yes to `benefit_tracking`; every scheme gets it, nothing else is worked out and no SMS is sent). Apps show these as "we do not know yet".
 * Reasons never contain names. The API adds `nominee_display` separately for nominee benefits (audit logged).
 
 ## `scheme_rule.conditions` schema (all keys optional)

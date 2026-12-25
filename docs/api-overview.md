@@ -93,7 +93,9 @@ at once; starting a new session ends the admin's previous one. Audit rows of the
 | `POST /v1/enrollments/{id}/receipt` | Sends the worker the acknowledgement SMS (application/acknowledgement number, date). |
 | `GET /v1/workers/{id}/schemes` | A worker's schemes (staff view). |
 | `GET /v1/workers/{id}/schemes/{code}/explanation` | The same explanation for a worker in the caller's region (404 otherwise); checks about sensitive data (pii/restricted ontology properties, e.g. a dependant's disability) come back as `withheld`. Audited. |
-| `POST /v1/claims`, `PATCH /v1/claims/{id}/status`, `POST /v1/claims/{id}/followups` | Claims and follow-ups. |
+| `POST /v1/claims`, `PATCH /v1/claims/{id}/status`, `DELETE /v1/claims/{id}?reason=` (only started), `POST /v1/claims/{id}/followups` | Claims and follow-ups. |
+| `GET /v1/claims?open=true` | Claims that wait for staff, longest wait first. |
+| `GET /v1/workers/{id}/case`, `PUT .../case/person`, `POST/DELETE .../case/family`, `PUT .../case/nominee`, `PUT/DELETE .../case/death` | Person, family, nominee, a death, benefits and claims of one worker (staff who work on claims). |
 | `GET /v1/sync`, `POST /v1/sync/push` | Offline sync, see below. |
 | `GET /v1/me/regions` | Admins: the regions they may pick (assign a tech, place a new worker) with district and state names; every region for a super admin. |
 | `GET /v1/me/tech-summary` | The tech's own week (Monday to today, India time): shifts, hours on site, on shift now, workers registered, enrollments (week, total), correction rate of captured fields, flagged check-ins, renewals due in 30 days in their region, open conflicts. Counts only; audited. |

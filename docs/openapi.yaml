@@ -33,6 +33,10 @@ tags:
 - name: Capture
   description: "Signed capture bundles: scans and voice notes uploaded to presigned\
     \ URLs, OCR/ASR results as reviewable field values."
+- name: Cases
+  description: "What staff write down about one worker so that the right benefits\
+    \ open: the person, the family, the nominee, and a death. Region scoped; needs\
+    \ `work_cases`."
 - name: Claims
   description: "Claims against schemes: create, status machine, follow-ups, stale\
     \ list. Region scoped by row-level security."
@@ -201,6 +205,127 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/NomineeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/case/person:
+    put:
+      tags:
+      - Cases
+      summary: "Write down whether the worker is a woman or a man, and their age"
+      description: Only the fields that are sent change. 409 `birth_date_known` for
+        an age when the date of birth is on record.
+      operationId: person
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CasePersonRequest"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/case/nominee:
+    put:
+      tags:
+      - Cases
+      summary: Write down the nominee
+      description: "Replaces the nominee, who gets the whole amount. After the worker's\
+        \ death only the first one can be written down (409 `nominee_chosen`)."
+      operationId: nominee
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CaseNomineeRequest"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/case/death:
+    put:
+      tags:
+      - Cases
+      summary: "Write down that the worker has died, or put the date right"
+      description: "Needs the death certificate (`certificate_seen`). The worker's\
+        \ sign-ins end, reminders stop, and the nominee's benefits open."
+      operationId: died
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CaseDeathRequest"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+    delete:
+      tags:
+      - Cases
+      summary: The death was written down for the wrong worker
+      description: Claims for the family that were only started go away; 409 `claim_filed`
+        when one is at the board.
+      operationId: lives
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1080,6 +1205,36 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/workers/{id}/case/family:
+    post:
+      tags:
+      - Cases
+      summary: Add somebody to the family
+      operationId: add
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CaseRelativeRequest"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/workers/from-form:
     post:
       tags:
@@ -1476,7 +1631,9 @@ paths:
       tags:
       - Claims
       summary: "List claims (region scoped, paginated)"
-      description: "Filters `status`, `worker_id`. `limit` 1-200 (default 50), `offset`;\
+      description: "Filters `status`, `worker_id`; `open=true` gives only what still\
+        \ waits (draft, filed, under review), longest waiting first. For staff each\
+        \ claim says whose it is, by initials. `limit` 1-200 (default 50), `offset`;\
         \ `has_more` tells whether another page exists. Newest first."
       operationId: list_3
       parameters:
@@ -1505,6 +1662,12 @@ paths:
           type: integer
           format: int32
           default: 0
+      - name: open
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
       responses:
         "200":
           description: OK
@@ -3498,6 +3661,36 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+    delete:
+      tags:
+      - Claims
+      summary: Take away a claim that was only started (staff)
+      description: "Draft claims only (422 `claim_not_draft`), with a `reason`. The\
+        \ benefit can be asked for again."
+      operationId: drop
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: reason
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
     patch:
       tags:
       - Claims
@@ -4185,6 +4378,42 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/workers/{id}/case:
+    get:
+      tags:
+      - Cases
+      summary: One worker's case (staff)
+      description: Names in full for a field tech; masked for the office unless `reason`
+        is given and the caller holds `view_pii`. `claim_for` says for whom a claim
+        can be started now (`POST /v1/claims`). Audit logged.
+      operationId: get_4
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: reason
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WorkerCase"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/voice/tts/{id}:
     get:
       tags:
@@ -4843,7 +5072,7 @@ paths:
         \ `needs_confirmation` marks values below the confidence threshold that nobody\
         \ confirmed yet. The office needs `work_cases` for a form that is nobody's\
         \ record yet, and a `reason` with `view_pii` for one that is."
-      operationId: get_4
+      operationId: get_5
       parameters:
       - name: id
         in: path
@@ -5212,7 +5441,7 @@ paths:
         \ states, the funnel and stuck claims for the caller's whole area. Admin roles\
         \ only. 404 `dashboard_not_found`. One `dashboard.read` audit row per call\
         \ (optional `reason`)."
-      operationId: get_5
+      operationId: get_6
       parameters:
       - name: name
         in: path
@@ -5316,7 +5545,7 @@ paths:
       summary: Get one conflict with the rejected patch (audit logged)
       description: The proposed patch is shown only with a `reason` (3-200 characters)
         and the `view_pii` permission.
-      operationId: get_6
+      operationId: get_7
       parameters:
       - name: id
         in: path
@@ -5392,6 +5621,36 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/CatalogResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+  /v1/workers/{id}/case/family/{relativeId}:
+    delete:
+      tags:
+      - Cases
+      summary: Take somebody off the family list
+      operationId: remove
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: relativeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -5553,6 +5812,52 @@ components:
       - nominees
       - version
       - warnings
+    CasePersonRequest:
+      type: object
+      properties:
+        gender:
+          type:
+          - string
+          - "null"
+          enum:
+          - female
+          - male
+          - other
+        age:
+          type:
+          - integer
+          - "null"
+          format: int32
+    CaseNomineeRequest:
+      type: object
+      properties:
+        name:
+          type:
+          - string
+          - "null"
+        relation:
+          type:
+          - string
+          - "null"
+        age:
+          type:
+          - integer
+          - "null"
+          format: int32
+        guardian_name:
+          type: string
+          description: Needed when the nominee is under 18
+    CaseDeathRequest:
+      type: object
+      properties:
+        died_on:
+          type: string
+          format: date
+        certificate_seen:
+          type: boolean
+          description: Staff have the death certificate in front of them
+      required:
+      - certificate_seen
     CardRequest:
       type: object
       properties:
@@ -6518,6 +6823,30 @@ components:
       required:
       - consent
       - worker_status
+    CaseRelativeRequest:
+      type: object
+      properties:
+        name:
+          type:
+          - string
+          - "null"
+        relation:
+          type:
+          - string
+          - "null"
+        age:
+          type:
+          - integer
+          - "null"
+          format: int32
+        gender:
+          type:
+          - string
+          - "null"
+        is_student:
+          type: boolean
+        school_class:
+          type: string
     JsonNode: {}
     TtsRequest:
       type: object
@@ -7125,6 +7454,8 @@ components:
           type: string
         claimant_type:
           type: string
+          description: Required for staff; a signed-in worker claims for themselves
+            without it
           enum:
           - worker
           - nominee
@@ -7191,6 +7522,16 @@ components:
         updated_at:
           type: string
           format: date-time
+        scheme_name:
+          type: string
+          description: "The benefit's English name, for staff"
+        worker_name:
+          type: string
+          description: "Whose claim it is, initials only. Staff lists (`GET /v1/claims`)\
+            \ only"
+        worker_district:
+          type: string
+          description: Staff lists only
       required:
       - claimant_type
       - created_at
@@ -7198,6 +7539,7 @@ components:
       - overridden
       - scheme_code
       - scheme_id
+      - scheme_name
       - status
       - updated_at
       - version
@@ -9449,6 +9791,148 @@ components:
       - masked
       - name
       - updated_at
+      - worker_id
+    CaseBenefit:
+      type: object
+      properties:
+        scheme_code:
+          type: string
+        name:
+          type: string
+        state_chip:
+          type: string
+          description: active | unlocks_on | claim_in_progress | renewal_due | not_eligible
+            | claimed
+        reason:
+          type: string
+          description: Plain English explanation
+        reason_code:
+          type: string
+        unlocks_on:
+          type: string
+          format: date
+        claim_for:
+          type: string
+          description: "Who a claim can be started for right now: `worker` or `nominee`;\
+            \ null when none can"
+          enum:
+          - worker
+          - nominee
+      required:
+      - name
+      - reason
+      - scheme_code
+      - state_chip
+    CaseNominee:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        relation:
+          type: string
+        age:
+          type:
+          - integer
+          - "null"
+          format: int32
+        guardian_name:
+          type: string
+        share_percent:
+          type: number
+      required:
+      - id
+      - name
+      - relation
+      - share_percent
+    CaseRelative:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        relation:
+          type: string
+        age:
+          type:
+          - integer
+          - "null"
+          format: int32
+        gender:
+          type:
+          - string
+          - "null"
+        is_student:
+          type: boolean
+        school_class:
+          type: string
+      required:
+      - id
+      - name
+      - relation
+    WorkerCase:
+      type: object
+      properties:
+        worker_id:
+          type: string
+          format: uuid
+        masked:
+          type: boolean
+          description: false when names are shown in full
+        name:
+          type: string
+        status:
+          type: string
+          description: draft | active | lapsed | deceased
+        gender:
+          type:
+          - string
+          - "null"
+        age:
+          type:
+          - integer
+          - "null"
+          format: int32
+        birth_date_known:
+          type: boolean
+          description: "The date of birth is written down, so the age follows from\
+            \ it"
+        died_on:
+          type: string
+          format: date
+        stopped:
+          type: boolean
+          description: The worker took back the yes to being told what they can get
+        family:
+          type: array
+          items:
+            $ref: "#/components/schemas/CaseRelative"
+        nominees:
+          type: array
+          items:
+            $ref: "#/components/schemas/CaseNominee"
+        benefits:
+          type: array
+          items:
+            $ref: "#/components/schemas/CaseBenefit"
+        claims:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClaimView"
+      required:
+      - benefits
+      - birth_date_known
+      - claims
+      - family
+      - masked
+      - name
+      - nominees
+      - status
+      - stopped
       - worker_id
     PhraseEntry:
       type: object

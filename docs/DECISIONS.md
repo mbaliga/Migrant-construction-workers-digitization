@@ -502,3 +502,16 @@ One line per decision, grouped by module. Newest decisions are appended to their
 - The help page has the board's numbers and 112, 181 and 1930. The NGO's own number and complaint officer are empty until the NGO gives them, and the app says "soon". `apps/tools/contacts.py` refuses a made-up number in every build and an empty one in a release beyond the internal track
 - Money after a worker's death (`DEATH_*`, `FUNERAL_*`) is shown as "If you die, your family can ask for this", with the nominee and without a claim button, in both worker apps, as on the web. The server took such a claim only from the nominee of a worker who has died already
 - The sign-in SMS says Ankita and is in the language of the app or page that asked. Each text fits one SMS. A real SMS sender needs the wording registered with the telecom companies, one entry for each language
+
+
+## Working a case: claims, family, nominee and a death
+
+- What a worker starts on their phone waits on one list for the staff of their area, longest wait first (`GET /v1/claims?open=true`), on the office page and in the Field app. Names on the list are initials; opening the worker shows them, with a reason
+- One address answers "what about this worker?" (`GET /v1/workers/{id}/case`): person, family, nominee, a death, benefits and claims. Each thing written there works the benefits out again at once, so staff see what it opened
+- Field techs write down that a claim has gone to the board, that it has not after all, or take a claim that was only started away again, with a reason. What the board answered is for the office
+- A death needs a look at the certificate and can be taken back while no claim for the family has been sent. The nominee whom the worker chose is not changed after the death. Claims the family started go away together with a death that was written down by mistake
+- "Not for you" is only said when it is known. A missing detail gives `details_missing` or `age_unknown`, and a worker who took back the yes to reminders gets `paused`; every page shows these three as "we do not know yet", with what to do. While it is paused no benefit is worked out and no SMS goes out
+- Before a yes in a worker app the notice is shown and can be heard, in the worker's language, and its version is stored with the yes. It is the same text as before a form (`apps/tools/consent_notice.py`), without the line that a no means that nothing is written down
+- The board registers workers who have completed 18 years and not completed 60 (BOCW Act 1996, section 12), so the ages are 18 to 59 everywhere. Staff can still write a higher age for somebody who has a record already
+- Only a refusal ends a session on the phone (401 or 403). A fault of the server is treated like a lost connection
+- A restore ends every session and every unused one-time code, and lists what somebody has to check by hand
