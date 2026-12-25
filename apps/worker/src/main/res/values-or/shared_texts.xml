@@ -181,7 +181,7 @@
     <string name="w_many_title">ଆପଣଙ୍କ କାର୍ଡ କେଉଁଟି?</string>
     <string name="w_many_hint">ଏହି ଫୋନ ନମ୍ବର ଜଣକରୁ ଅଧିକ ଲୋକ ବ୍ୟବହାର କରନ୍ତି। ନିଜ କାର୍ଡ ନମ୍ବର କିମ୍ବା ରସିଦ ନମ୍ବରର ଶେଷ 4 ଟି ଅଙ୍କ ଲେଖନ୍ତୁ। ଏବେ ନମ୍ବର ନାହିଁ? ନିଜ PIN ଲେଖନ୍ତୁ।</string>
     <string name="w_last_digits">ଶେଷ 4 ଟି ଅଙ୍କ</string>
-    <string name="w_last_wrong">ଏହି ଅଙ୍କ ମେଳ ଖାଇଲା ନାହିଁ। ନିଜ କାର୍ଡ କିମ୍ବା ରସିଦ ପୁଣି ଦେଖନ୍ତୁ।</string>
+    <string name="w_last_wrong">ଏହି ଅଙ୍କ ମେଳ ଖାଇଲା ନାହିଁ। ନିଜ କାର୍ଡ କିମ୍ବା ରସିଦ ପୁଣି ଦେଖନ୍ତୁ। ଆପଣ ଅଙ୍କିତାର ଲୋକଙ୍କୁ କୋଡ୍ ବି ମାଗିପାରିବେ।</string>
     <string name="w_last_whole">ପୂରା ନମ୍ବର ଲେଖନ୍ତୁ।</string>
     <string name="w_staff_use">ମୋ ପାଖରେ ଅଙ୍କିତାର ଲୋକ ଦେଇଥିବା କୋଡ୍ ଅଛି</string>
     <string name="w_staff_title">ଆମ ଲୋକ ଦେଇଥିବା କୋଡ୍ ଲେଖନ୍ତୁ</string>
@@ -189,7 +189,7 @@
     <string name="w_staff_wrong">ଏହି କୋଡ୍ ଭୁଲ କିମ୍ବା ପୁରୁଣା। ଆମ ଲୋକଙ୍କୁ ନୂଆ ମାଗନ୍ତୁ।</string>
     <string name="w_card_use">ମୋ କାର୍ଡ ନମ୍ବରରେ</string>
     <string name="w_card_label">କାର୍ଡ ନମ୍ବର</string>
-    <string name="w_card_wrong">କାର୍ଡ ନମ୍ବର କିମ୍ବା PIN ଭୁଲ।</string>
+    <string name="w_card_wrong">କାର୍ଡ ନମ୍ବର କିମ୍ବା PIN ଭୁଲ। ଆପଣ ଅଙ୍କିତାର ଲୋକଙ୍କୁ କୋଡ୍ ବି ମାଗିପାରିବେ।</string>
     <string name="w_card_approved">ବୋର୍ଡ ଆପଣଙ୍କ କାର୍ଡ ମଞ୍ଜୁର କଲା</string>
     <string name="w_card_got">କାର୍ଡ ଆପଣଙ୍କୁ ମିଳିଛି।</string>
     <string name="w_card_not_got">କାର୍ଡ ଆପଣଙ୍କୁ ଏପର୍ଯ୍ୟନ୍ତ ମିଳିନାହିଁ। ଆମ ଲୋକଙ୍କୁ ପଚାରନ୍ତୁ।</string>

@@ -181,7 +181,7 @@
     <string name="w_many_title">ನಿಮ್ಮ ಕಾರ್ಡ್ ಯಾವುದು?</string>
     <string name="w_many_hint">ಈ ಫೋನ್ ನಂಬರನ್ನು ಒಬ್ಬರಿಗಿಂತ ಹೆಚ್ಚು ಜನ ಬಳಸುತ್ತಾರೆ. ನಿಮ್ಮ ಕಾರ್ಡ್ ನಂಬರ್ ಅಥವಾ ರಸೀದಿ ನಂಬರಿನ ಕೊನೆಯ 4 ಅಂಕಿ ಬರೆಯಿರಿ. ಇನ್ನೂ ನಂಬರ್ ಬಂದಿಲ್ಲವಾ? ನಿಮ್ಮ PIN ಬರೆಯಿರಿ.</string>
     <string name="w_last_digits">ಕೊನೆಯ 4 ಅಂಕಿ</string>
-    <string name="w_last_wrong">ಈ ಅಂಕಿಗಳು ಹೊಂದಲಿಲ್ಲ. ನಿಮ್ಮ ಕಾರ್ಡ್ ಅಥವಾ ರಸೀದಿ ಮತ್ತೆ ನೋಡಿ.</string>
+    <string name="w_last_wrong">ಈ ಅಂಕಿಗಳು ಹೊಂದಲಿಲ್ಲ. ನಿಮ್ಮ ಕಾರ್ಡ್ ಅಥವಾ ರಸೀದಿ ಮತ್ತೆ ನೋಡಿ. ಅಂಕಿತಾ ಸಿಬ್ಬಂದಿ ಹತ್ತಿರ ಕೋಡ್ ಕೂಡ ಕೇಳಬಹುದು.</string>
     <string name="w_last_whole">ಪೂರ್ತಿ ನಂಬರ್ ಬರೆಯಿರಿ.</string>
     <string name="w_staff_use">ಅಂಕಿತಾ ಸಿಬ್ಬಂದಿ ಕೊಟ್ಟ ಕೋಡ್ ನನ್ನ ಹತ್ತಿರ ಇದೆ</string>
     <string name="w_staff_title">ನಮ್ಮವರು ಕೊಟ್ಟ ಕೋಡ್ ಬರೆಯಿರಿ</string>
@@ -189,7 +189,7 @@
     <string name="w_staff_wrong">ಈ ಕೋಡ್ ತಪ್ಪು ಅಥವಾ ಹಳೆಯದು. ನಮ್ಮವರ ಹತ್ತಿರ ಹೊಸದು ಕೇಳಿ.</string>
     <string name="w_card_use">ನನ್ನ ಕಾರ್ಡ್ ನಂಬರ್ ಬಳಸಿ</string>
     <string name="w_card_label">ಕಾರ್ಡ್ ನಂಬರ್</string>
-    <string name="w_card_wrong">ಕಾರ್ಡ್ ನಂಬರ್ ಅಥವಾ PIN ತಪ್ಪು.</string>
+    <string name="w_card_wrong">ಕಾರ್ಡ್ ನಂಬರ್ ಅಥವಾ PIN ತಪ್ಪು. ಅಂಕಿತಾ ಸಿಬ್ಬಂದಿ ಹತ್ತಿರ ಕೋಡ್ ಕೂಡ ಕೇಳಬಹುದು.</string>
     <string name="w_card_approved">ಬೋರ್ಡ್ ನಿಮ್ಮ ಕಾರ್ಡ್ ಒಪ್ಪಿದೆ</string>
     <string name="w_card_got">ಕಾರ್ಡ್ ನಿಮಗೆ ಸಿಕ್ಕಿದೆ.</string>
     <string name="w_card_not_got">ಕಾರ್ಡ್ ನಿಮಗೆ ಇನ್ನೂ ಸಿಕ್ಕಿಲ್ಲ. ನಮ್ಮವರನ್ನು ಕೇಳಿ.</string>

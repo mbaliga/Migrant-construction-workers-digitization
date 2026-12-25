@@ -37,8 +37,12 @@ Any other provider works the same way: the script only needs a fresh Ubuntu 24.0
 | `ankita reseed --yes` | wipes what testers typed and reloads the sample people |
 
 A deleted record stays in the backups until they are thrown away: 7 days on the server, and 7 more in the provider's snapshots of it. The privacy page
-says 14 days, so keep no more than 7 daily snapshots, delete manual ones, and change that page first if this ever changes. After `ankita restore`,
-records that were deleted since that backup are listed, to be deleted again.
+says 14 days, so keep no more than 7 daily snapshots, delete manual ones, and change that page first if this ever changes. Old
+archives go on time even when a new one cannot be made (only the newest always stays), and every `ankita` command then says that the last backup failed.
+
+The ids of deleted records, and nothing else, are copied every ten minutes to `/opt/ankita/deleted-records.txt`, outside the database. After
+`ankita restore`, the records that came back are listed from it, to be deleted again. If the database could not be read before it was replaced, the
+command says since when the list may be incomplete: ask every admin what they deleted after that.
 
 Backups stay on the same server, so also turn on the provider's automatic snapshots. A backup is useless without the two `BOCW_` keys from
 `ankita secrets`.

@@ -291,7 +291,7 @@ internal fun Tick(on: Boolean, text: String, onChange: (Boolean) -> Unit) {
 }
 
 /**
- * Workers from the NGO's own list are not copied to phones. The tech looks one person up by the exact card or phone number, needs signal for it,
+ * Workers from the NGO's own list are not copied to phones. The tech looks one person up by the exact card number, phone number or name, needs signal for it,
  * and the server logs the look. A worker without a phone gets a one-time code here.
  */
 @Composable
@@ -300,7 +300,6 @@ private fun FindOnServer(onHidden: () -> Unit) {
     val scope = rememberCoroutineScope()
     var number by remember { mutableStateOf("") }
     var found by remember { mutableStateOf<List<WorkerRecord>?>(null) }
-    var codes by remember { mutableStateOf(mapOf<String, String>()) }
     var hidden by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -318,11 +317,16 @@ private fun FindOnServer(onHidden: () -> Unit) {
         }
     }
     Text(stringResource(R.string.f_find_title), style = MaterialTheme.typography.titleMedium)
-    InputField(number, { number = it.uppercase().take(40); found = null }, stringResource(R.string.f_find_label))
-    BigButton(stringResource(R.string.f_find), enabled = !busy && number.length >= 4, onClick = {
+    InputField(number, { number = it.take(80); found = null }, stringResource(R.string.f_find_label))
+    BigButton(stringResource(R.string.f_find), enabled = !busy && number.trim().length >= 3, onClick = {
         ask {
             val phone = FormRules.phoneE164(number)
-            val page = if (phone != null) app.core.api.findRecords(phone = phone) else app.core.api.findRecords(registrationNo = number.trim())
+            val typed = number.trim()
+            val page = when {
+                phone != null -> app.core.api.findRecords(phone = phone)
+                typed.any(Char::isDigit) -> app.core.api.findRecords(registrationNo = typed)
+                else -> app.core.api.findRecords(name = typed)
+            }
             hidden = false
             found = page.items.map { app.core.api.workerRecord(it.workerId) }
         }
@@ -335,14 +339,10 @@ private fun FindOnServer(onHidden: () -> Unit) {
             Text(listOfNotNull(w.registrationNo, w.phone, w.village, w.district).joinToString(" · "), style = MaterialTheme.typography.bodyLarge)
             Text(stringResource(cardWords(w)), style = MaterialTheme.typography.bodyLarge)
         }
-        val code = codes[w.workerId]
-        if (code == null) {
-            Text(stringResource(R.string.f_signin_code_note), style = MaterialTheme.typography.bodyMedium)
-            QuietButton(stringResource(R.string.f_signin_code), onClick = { ask { codes = codes + (w.workerId to app.core.api.signInCode(w.workerId).code) } })
-        } else {
-            Text(code, style = MaterialTheme.typography.headlineMedium)
-            Text(stringResource(R.string.f_signin_code_shown), style = MaterialTheme.typography.bodyMedium)
-        }
+        if (w.pinPaused) Text(stringResource(R.string.f_pin_paused), style = MaterialTheme.typography.bodyLarge)
+        Text(stringResource(R.string.f_signin_code_note), style = MaterialTheme.typography.bodyMedium)
+        SignInCodeStep(w.workerId)
+        CardNumberStep(w.workerId)
         RecordSteps(w.workerId, onHidden = { found = found?.filter { it.workerId != w.workerId }; hidden = true; onHidden() })
         HorizontalDivider()
     }
@@ -406,6 +406,10 @@ fun WorkerDetailScreen(id: String, onBack: () -> Unit) {
             }
         }
         if (!readOnly) {
+            HorizontalDivider()
+            Text(stringResource(R.string.f_signin_code_note), style = MaterialTheme.typography.bodyMedium)
+            SignInCodeStep(id)
+            CardNumberStep(id)
             HorizontalDivider()
             RecordSteps(id, onHidden = onBack)
         }

@@ -361,7 +361,9 @@ class BundleProcessingTest : CaptureTestBase() {
 
         val nobody = patchFields(spec.id, tok, mapOf("version" to after["version"].asInt(), "fields" to emptyList<Any>(), "accept" to true))
         assertEquals(409, nobody.response.status); assertEquals("no_record_yet", json(nobody)["code"].asText(), "a form cannot be ticked off while the worker has no record")
-        assertEquals(200, attach(spec.id, tok, newWorker(region = fx.region)).response.status)
+        val worker = newWorker(region = fx.region)
+        assertEquals("person_differs", json(attach(spec.id, tok, worker))["code"].asText(), "the name on the form is somebody else's")
+        assertEquals(200, attach(spec.id, tok, worker, sure = true).response.status)
         val attached = json(getBundle(spec.id, tok))["version"].asInt()
         val accepted = patchFields(spec.id, tok, mapOf("version" to attached, "fields" to emptyList<Any>(), "accept" to true))
         assertEquals(200, accepted.response.status); assertEquals("accepted", json(accepted)["status"].asText())
@@ -378,7 +380,7 @@ class BundleProcessingTest : CaptureTestBase() {
         val tok = techTok(fx)
         val before = json(getBundle(spec.id, superToken()))
         val worker = newWorker(region = fx.region)
-        val r = attach(spec.id, tok, worker)
+        val r = attach(spec.id, tok, worker, sure = true)
         assertEquals(200, r.response.status, r.response.contentAsString)
         assertEquals(worker.toString(), json(r)["worker_id"].asText())
         // once the form is somebody's, the office reads it like the record: with a reason

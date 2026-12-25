@@ -46,6 +46,7 @@ class EnrollmentService(
     private val clock: Clock,
     private val events: DomainEvents,
     private val family: FamilyService,
+    private val numbers: org.bocw.platform.identity.WorkerRecordSignIn,
 ) {
     companion object {
         private val PATCHERS = arrayOf(Role.FIELD_TECH, Role.SUPER_ADMIN, Role.STATE_ADMIN, Role.DISTRICT_COORDINATOR)
@@ -200,6 +201,12 @@ class EnrollmentService(
         val ackNo = officeNo(req.acknowledgementNo, "enrollment.acknowledgement_no", issues)
         val place = req.declaredPlace?.let(TextNormalizer::collapseWhitespace)?.takeIf { it.isNotEmpty() }
         if (issues.hasErrors()) throw validationFailed(issues)
+
+        // two people with one number could both not sign in with it, and the second is a slip of the pen
+        if (regNo != null) {
+            val mine = tx.runAsCurrent { named.query("SELECT worker_id FROM enrollment WHERE id = :id AND deleted_at IS NULL", mapOf("id" to id)) { rs, _ -> rs.getObject(1, UUID::class.java) }.firstOrNull() }
+            if (mine != null && numbers.workersByRegistration(regNo).any { it != mine }) throw ConflictException("Somebody else has this card number", "registration_no_in_use")
+        }
 
         var from = ""
         var workerId: UUID? = null

@@ -181,7 +181,7 @@
     <string name="w_many_title">राउर कार्ड कवन ह?</string>
     <string name="w_many_hint">ई फोन नंबर एक से बेसी लोग चलावेला। अपना कार्ड नंबर चाहे रसीद नंबर के आखिरी 4 गो अंक लिखीं। अबहीं नंबर नइखे? आपन PIN लिखीं।</string>
     <string name="w_last_digits">आखिरी 4 गो अंक</string>
-    <string name="w_last_wrong">ई अंक ना मिलल। आपन कार्ड चाहे रसीद फेर से देखीं।</string>
+    <string name="w_last_wrong">ई अंक ना मिलल। आपन कार्ड चाहे रसीद फेर से देखीं। रउआ अंकिता के आदमी से कोड भी माँग सकेनी।</string>
     <string name="w_last_whole">पूरा नंबर लिखीं।</string>
     <string name="w_staff_use">हमरा लगे अंकिता के आदमी के दिहल कोड बा</string>
     <string name="w_staff_title">हमनी के आदमी के दिहल कोड लिखीं</string>
@@ -189,7 +189,7 @@
     <string name="w_staff_wrong">ई कोड गलत बा चाहे पुरान हो गइल बा। हमनी के आदमी से नया माँगीं।</string>
     <string name="w_card_use">हमार कार्ड नंबर से</string>
     <string name="w_card_label">कार्ड नंबर</string>
-    <string name="w_card_wrong">कार्ड नंबर चाहे PIN गलत बा।</string>
+    <string name="w_card_wrong">कार्ड नंबर चाहे PIN गलत बा। रउआ अंकिता के आदमी से कोड भी माँग सकेनी।</string>
     <string name="w_card_approved">बोर्ड राउर कार्ड पास क दिहलस</string>
     <string name="w_card_got">कार्ड रउआ के मिल गइल बा।</string>
     <string name="w_card_not_got">कार्ड रउआ के अभी नइखे मिलल। हमनी के आदमी से पूछीं।</string>

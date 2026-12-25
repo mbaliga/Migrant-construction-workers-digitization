@@ -394,6 +394,15 @@ def enrol():
     code = see('^[A-Z0-9]{5}-[A-Z0-9]{5}$', scroll=True).get('text')
     if not call('POST', '/v1/auth/worker/code/login', body={'code': code})['access_token']:
         fail('the code from staff does not work')
+    # the one who was there first cannot get in by SMS alone any more either, and the tech is told so and can help at once
+    see('Two people use this mobile now', scroll=True)
+    see('^Sample Twin$', scroll=True)
+    tap('^Give a sign-in code$', scroll=True)
+    time.sleep(3)
+    theirs = [c for c in words() if re.fullmatch('[A-Z0-9]{5}-[A-Z0-9]{5}', c) and c != code]
+    if not theirs or not call('POST', '/v1/auth/worker/code/login', body={'code': theirs[0]})['access_token']:
+        fail('no code for the one who had the mobile first')
+    shot('field-shared-mobile')
     done('field tech: two people on one mobile each get a record, and nobody is put into the record of the other by one tap')
     tap('^Back$', scroll=True)
     tap('^Back$', scroll=True)
@@ -430,6 +439,24 @@ def enrol():
             break
         if not left:
             fail('the form that was signed without signal is not on the server')
+    # later, on the worker's own page: a code, and the number of the card
+    tap('Sync now', scroll=True)
+    time.sleep(8)
+    tap('^Workers$')
+    fill(0, 'Painter')
+    shell('input', 'keyevent', '111')
+    tap('^Sample Painter$', scroll=True)
+    tap('^Give a sign-in code$', scroll=True)
+    see('^[A-Z0-9]{5}-[A-Z0-9]{5}$', scroll=True)
+    tap('^Write down the card number$', scroll=True)
+    see('^Number on the card$', scroll=True)
+    fill([n for n, b in enumerate(b for b in nodes() if b.get('class') == 'android.widget.EditText')][-1], 'ALOSMP/2026/00777')
+    shell('input', 'keyevent', '111')
+    tap('^Save the number$', scroll=True)
+    see('^Saved. They can sign in with this number', scroll=True)
+    shot('field-card-number')
+    done('field tech: a sign-in code and the card number from the page of a worker')
+    tap('^Back$', scroll=True)
     tap('^Workers$')
     tap('^Today$')
     see('^Not checked in$', seconds=30)

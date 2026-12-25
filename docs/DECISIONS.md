@@ -480,6 +480,11 @@ One line per decision, grouped by module. Newest decisions are appended to their
 - Sign-in attempts are limited for each network address as well as for each number; when the whole service sees too many failures, each address gets a sixth of its tries. The first version refused everybody then, which would have let a stranger close the door for all workers. The numbers are high enough for a camp behind one mobile connection. They are in `AppProperties.Identity`, and `docs/SIGN_IN.md` lists them
 - Deleting for good also empties what was never under the worker's key: card, application and acknowledgement numbers, places, ages, family relations, claim references. A form that never became a record has no worker who could give the first yes: finish it as a record first, then the three checks apply. Whether staff may delete such a form alone is the NGO's to decide
 - The privacy page names what is locked and what is not, and says that a deleted record stays in backups for up to 14 days (7 on the server, 7 more in the provider's snapshots). `ankita restore` lists the records that were deleted since that backup, to be deleted again
+- The ids of deleted records are also kept in a file outside the database, every ten minutes, because a restore is most often needed when the database is gone. When the list may have a gap, the command says from when. Old archives go on time even when a new one cannot be made, but the newest one always stays: losing every backup in the week the database is failing would be worse than keeping one longer
+- One class compares worker PINs (`WorkerPins`), so every screen counts wrong tries the same way. Tries after an SMS code also count for the mobile over a day
+- A reason for hiding a record stays with the record and is cleared when it is deleted for good; the audit log keeps that it happened, by whom and when. The admin's reason for the deletion itself stays in the log, and the page says not to write names
+- What a form does is written to the audit log when all of it holds, so the log never names a record that was undone (`AuditService.whenItHolds`)
+- A tech's phone holds the workers of one tech and their districts: another tech, or another district, starts with an empty copy
 
 
 ## The worker app in eight languages, and help that answers

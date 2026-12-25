@@ -181,6 +181,7 @@
 "wk10": "The place and time where the form was filled in",
 "wk_mic": "If you speak to the app, your phone turns your words into text. The recording is not sent to us.",
 "wk_loc": "The worker app does not track where you go.",
+"wk_ip": "When you sign in, our computers write down the time and your phone’s internet number (IP address), also when the code or the PIN was wrong. This helps us stop strangers who try to get in.",
 "ft_h": "What we collect from field workers",
 "ft1": "Your name, phone number, employee code and work area",
 "ft2": "Your location when you start work, end work or fill in a form. Not at other times.",

@@ -28,8 +28,8 @@ class FormIntakeTest : CaptureTestBase() {
         ) + listOfNotNull(phone?.let { "worker.phone" to it }) + more
         ).filter { it.first !in drop }.map { Triple(it.first, it.second, "typed") }
 
-    private fun record(id: UUID, token: String, worker: UUID? = null, sure: Boolean = false, shared: Boolean = false): MvcResult =
-        mvc.perform(post("/v1/bundles/$id/record").contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(mapOf("worker_id" to worker, "same_person" to sure, "shared_phone" to shared))).header("Authorization", "Bearer $token")).andReturn()
+    private fun record(id: UUID, token: String, worker: UUID? = null, sure: Boolean = false, shared: Boolean = false, version: Int? = null): MvcResult =
+        mvc.perform(post("/v1/bundles/$id/record").contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(mapOf("worker_id" to worker, "same_person" to sure, "shared_phone" to shared, "version" to version))).header("Authorization", "Bearer $token")).andReturn()
 
     private fun open(token: String): List<JsonNode> = json(mvc.perform(get("/v1/bundles?open=true&limit=200").header("Authorization", "Bearer $token")).andReturn())["items"].toList()
 
@@ -191,7 +191,7 @@ class FormIntakeTest : CaptureTestBase() {
         val far = fixture(); val spec = BundleSpec(fields = typed(phone, "Test Painter Lakshmi")); createBundle(far, spec)
         assertNull(json(record(spec.id, techTok(far)))["existing_initials"], "nothing about a worker of another district")
         val made = json(record(spec.id, techTok(far), shared = true))
-        assertTrue(made["created"].asBoolean(), made.toString()); assertEquals("staff_code", made["sign_in"].asText())
+        assertTrue(made["created"].asBoolean(), made.toString()); assertEquals("staff_code", made["sign_in"].asText()); assertEquals(0, made["shares_with"].size(), "who is in another district is not named")
         val wife = UUID.fromString(made["worker_id"].asText())
         assertEquals(listOf(true, true), owner.queryForList("SELECT phone_shared FROM worker WHERE id IN (?, ?)", Boolean::class.java, husband, wife))
         // the first time with a code from staff, where she makes her PIN
@@ -200,7 +200,7 @@ class FormIntakeTest : CaptureTestBase() {
         assertEquals(204, mvc.perform(postJson("/v1/auth/worker/pin/set", mapOf("pin" to "7319"), hers)).andReturn().response.status)
         // from then on by SMS and PIN; neither has a card number yet
         fun byPin(pin: String): MvcResult {
-            sms.clear(); requestOtp("+91$phone")
+            sms.clear(); mvc.perform(postJson("/v1/auth/worker/otp/request", mapOf("phone" to "+91$phone"))).andReturn()
             val again = mvc.perform(postJson("/v1/auth/worker/otp/verify", mapOf("phone" to "+91$phone", "code" to org.bocw.platform.identity.MockOtpSender.codeOf(sms.lastTo("+91$phone")!!.message)))).andReturn()
             assertEquals("worker_choice_needed", json(again)["code"].asText())
             return mvc.perform(postJson("/v1/auth/worker/otp/choose", mapOf("choice_ticket" to json(again)["choice_ticket"].asText(), "last_digits" to pin))).andReturn()
@@ -208,6 +208,40 @@ class FormIntakeTest : CaptureTestBase() {
         fun whose(r: MvcResult) = json(mvc.perform(get("/v1/me").header("Authorization", "Bearer ${json(r)["access_token"].asText()}")).andReturn())["sub"].asText()
         assertEquals(wife.toString(), whose(byPin("7319"))); assertEquals(husband.toString(), whose(byPin("4826")))
         assertEquals("wrong_digits", json(byPin("5555"))["code"].asText())
+    }
+
+    @Test
+    fun `wrong PINs after the SMS code count for the worker and for the mobile, however many codes are asked for`() {
+        val fx = fixture(); val phone = phone10()
+        val first = UUID.fromString(json(createBundle(fx, BundleSpec(fields = typed(phone, "Test Mason Ravi"))))["bundle"]["worker_id"].asText())
+        val spec = BundleSpec(fields = typed(phone, "Test Painter Lakshmi")); createBundle(fx, spec)
+        val stale = json(getBundle(spec.id, techTok(fx)))["version"].asInt() - 1
+        assertEquals("version_conflict", json(record(spec.id, techTok(fx), shared = true, version = stale))["code"].asText(), "somebody changed the form after it was looked at")
+        val made = json(record(spec.id, techTok(fx), shared = true, version = stale + 1)); val second = UUID.fromString(made["worker_id"].asText())
+        assertEquals(listOf(first.toString()), made["shares_with"].map { it.asText() }, "the tech hears who else needs a code now")
+        val code = json(mvc.perform(postJson("/v1/workers/$second/sign-in-code", emptyMap<String, Any>(), techTok(fx))).andReturn())["code"].asText()
+        val hers = json(mvc.perform(postJson("/v1/auth/worker/code/login", mapOf("code" to code))).andReturn())["access_token"].asText()
+        assertEquals(204, mvc.perform(postJson("/v1/auth/worker/pin/set", mapOf("pin" to "7319"), hers)).andReturn().response.status)
+
+        // what a right code by SMS gives each time, without waiting for five hours of codes
+        fun ticket(): String = UUID.randomUUID().toString().also {
+            owner.update("INSERT INTO worker_choice (ticket_hash, phone_bidx, expires_at) SELECT ?, phone_bidx, ? FROM worker WHERE id = ?",
+                java.security.MessageDigest.getInstance("SHA-256").digest(it.toByteArray()), java.sql.Timestamp.from(clock.now.plusSeconds(600)), second)
+        }
+        fun choose(pin: String): String = json(mvc.perform(postJson("/v1/auth/worker/otp/choose", mapOf("choice_ticket" to ticket(), "last_digits" to pin)).with { it.remoteAddr = "198.51.100.77"; it }).andReturn()).let { it["code"]?.asText() ?: "in" }
+        assertEquals("in", choose("7319"))
+        repeat(5) { assertEquals("wrong_digits", choose("5555")) }
+        assertEquals("wrong_digits", choose("7319"), "the PIN rests, also with a new ticket")
+        val seen = json(mvc.perform(get("/v1/workers/$second/record").header("Authorization", "Bearer ${techTok(fx)}")).andReturn())
+        assertTrue(seen["pin_paused"].asBoolean(), "staff see it: $seen")
+        repeat(9) { assertEquals("wrong_digits", choose("5555")) }
+        assertEquals("too_many_tries", choose("7319"), "fifteen in a day for one mobile")
+        // a day later there are tries again, and the right PIN still opens it
+        val before = clock.now
+        try {
+            clock.now = before.plusSeconds(25 * 3600)
+            assertEquals("in", choose("7319"))
+        } finally { clock.now = before }
     }
 
     @Test
@@ -224,8 +258,11 @@ class FormIntakeTest : CaptureTestBase() {
         assertEquals(200, mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/v1/enrollments/${e["id"]}").contentType(MediaType.APPLICATION_JSON)
             .content(mapper.writeValueAsString(mapOf("version" to e["version"], "registration_no" to number))).header("Authorization", "Bearer ${techTok(fx)}")).andReturn().response.status)
         assertEquals(200, login(number)); assertEquals(200, login(number.lowercase().replace("/0", " / ")), "written a little differently")
-        // the same number on somebody else's record: one of the two is wrong, so it opens neither
+        // the same number on somebody else's record is a slip of the pen, and is refused; where it is there all the same, it opens neither
         val twin = UUID.fromString(json(createBundle(fx, BundleSpec(fields = typed(null))))["bundle"]["worker_id"].asText())
+        val t = owner.queryForMap("SELECT id, version FROM enrollment WHERE worker_id = ?", twin)
+        assertEquals("registration_no_in_use", json(mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/v1/enrollments/${t["id"]}").contentType(MediaType.APPLICATION_JSON)
+            .content(mapper.writeValueAsString(mapOf("version" to t["version"], "registration_no" to number.lowercase()))).header("Authorization", "Bearer ${techTok(fx)}")).andReturn())["code"].asText())
         owner.update("UPDATE enrollment SET registration_key = (SELECT registration_key FROM enrollment WHERE worker_id = ?) WHERE worker_id = ?", worker, twin)
         assertEquals(401, login(number))
     }

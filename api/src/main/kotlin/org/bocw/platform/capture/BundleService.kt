@@ -542,16 +542,16 @@ class BundleService(
     internal class Form(
         val id: UUID, val workerId: UUID?, val regionId: UUID?, val capturedAt: Instant, val ready: Boolean, val fields: Map<String, String>,
         /** When a value was corrected after the form was filled in. */
-        val correctedAt: Map<String, Instant>,
+        val correctedAt: Map<String, Instant>, val version: Int,
     )
 
     /** In the caller's transaction; locks the form. */
     internal fun form(id: UUID): Form {
         val actor = requireReader()
         ownBundleOrThrow(id, actor)
-        class Head(val worker: UUID?, val region: UUID?, val at: Instant)
-        val head = named.query("SELECT worker_id, region_id, captured_at FROM capture_bundle WHERE id = :b FOR UPDATE", mapOf("b" to id)) { rs, _ ->
-            Head(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getTimestamp(3).toInstant())
+        class Head(val worker: UUID?, val region: UUID?, val at: Instant, val version: Int)
+        val head = named.query("SELECT worker_id, region_id, captured_at, version FROM capture_bundle WHERE id = :b FOR UPDATE", mapOf("b" to id)) { rs, _ ->
+            Head(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getTimestamp(3).toInstant(), rs.getInt(4))
         }.first()
         val best = named.query(
             "SELECT id, field_key, source, value_enc FROM field_value WHERE bundle_id = :b AND deleted_at IS NULL AND source IN ('ocr', 'typed', 'corrected') AND value_enc IS NOT NULL", mapOf("b" to id),
@@ -562,7 +562,7 @@ class BundleService(
         ) { rs, _ -> rs.getString(1) to rs.getTimestamp(2).toInstant() }.toMap()
         val p = review.progress(id)
         return Form(id, head.worker, head.region, head.at, p.awaitingUploads == 0 && p.pendingJobs == 0 && p.lowConfidence == 0,
-            best.mapValues { (key, f) -> crypto.dec(head.worker, id, "field_value", "value_enc", f.id, f.valueEnc!!, key) }, corrected)
+            best.mapValues { (key, f) -> crypto.dec(head.worker, id, "field_value", "value_enc", f.id, f.valueEnc!!, key) }, corrected, head.version)
     }
 
     /** In the caller's transaction: the form's values move under the worker's keys and the form is done. Destroy the old key with [forgetFormKey] after the commit. */

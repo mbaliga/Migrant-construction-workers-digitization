@@ -11,6 +11,7 @@ data class Profile(
     val uiMode: String,
     val role: String,
     val sub: String? = null,
+    val subject: String? = null,
     val displayName: String? = null,
     val regionIds: List<String> = emptyList(),
     val regions: List<RegionRef> = emptyList(),

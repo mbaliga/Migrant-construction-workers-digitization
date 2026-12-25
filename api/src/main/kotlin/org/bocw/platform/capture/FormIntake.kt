@@ -74,25 +74,27 @@ class FormIntake(
      * [existing]: it is this person, who has a record already. When the name or the age on the form is another one, that is only taken with [sure]:
      * somebody has looked at both and says so. [sharesPhone]: it is somebody else on the same mobile.
      */
-    fun finish(id: UUID, existing: UUID? = null, sure: Boolean = false, sharesPhone: Boolean = false): FormRecordResponse = try {
-        make(id, existing, sure, sharesPhone)
+    fun finish(id: UUID, existing: UUID? = null, sure: Boolean = false, sharesPhone: Boolean = false, version: Int? = null): FormRecordResponse = try {
+        make(id, existing, sure, sharesPhone, version)
     } catch (e: ApiException) {
         // the lists show why it waits NOW, not why it waited when it came in
         if (existing == null && e.code in WAITS_FOR) runCatching { bundles.problem(id, e.code) }.onFailure { log.warn("form problem not noted bundle={} type={}", id, it.javaClass.simpleName) }
         throw if (e.code == "duplicate_phone") whoHasIt(e) else e
     }
 
-    private fun make(id: UUID, existing: UUID?, sure: Boolean, sharesPhone: Boolean): FormRecordResponse {
+    private fun make(id: UUID, existing: UUID?, sure: Boolean, sharesPhone: Boolean, version: Int?): FormRecordResponse {
         val actor = CurrentActor.requireStaffPerm(Perms.WORK_CASES, Role.FIELD_TECH, Role.SUPER_ADMIN, Role.STATE_ADMIN, Role.DISTRICT_COORDINATOR)
         CurrentActor.requireNotEmulated()
         var linked = false
-        val out = asWriter(actor) {
+        val out = audit.whenItHolds { asWriter(actor) {
             tx.runAsCurrent {
                 val form = bundles.form(id)
                 if (form.workerId != null) {
                     if (existing != null && existing != form.workerId) throw ConflictException("The form belongs to another worker already", "worker_already_attached")
                     return@runAsCurrent FormRecordResponse(bundles.summaryOf(id), form.workerId, false, signIn(form.workerId))
                 }
+                // whoever says "it is the same person" has to have seen the words that are there now
+                if (version != null && version != form.version) throw ConflictException("The form changed since version $version", "version_conflict", mapOf("current_version" to form.version))
                 if (!form.ready) throw ConflictException("Something in the form is still being read, or needs somebody's look", "not_ready_for_acceptance")
                 val given = consent(form)
                 val worker = if (existing != null) known(existing, form, given, sure) else create(form, sharesPhone)
@@ -100,9 +102,9 @@ class FormIntake(
                 enrol(form, worker)
                 activate(worker)
                 linked = true
-                FormRecordResponse(bundles.link(id, worker), worker, existing == null, signIn(worker))
+                FormRecordResponse(bundles.link(id, worker), worker, existing == null, signIn(worker), if (sharesPhone) alsoOn(worker) else null)
             }
-        }
+        } }
         if (linked) {
             bundles.forgetFormKey(id)      // after the commit: nothing is stored under it any more
             audit.record("bundle.record", "capture_bundle", id, detail = mapOf("worker_id" to out.workerId.toString(), "created" to out.created.toString(), "differs_confirmed" to (existing != null && sure).toString()))
@@ -130,17 +132,29 @@ class FormIntake(
         Person(rs.getObject(1, UUID::class.java), rs.getString(2), rs.getBytes(3), rs.getBytes(4), (rs.getObject(5) as Number?)?.toInt())
     }.firstOrNull()
 
-    private fun known(id: UUID, form: BundleService.Form, given: List<ConsentRequest>, sure: Boolean): UUID {
+    /** For a form that is tied to a worker without being finished (a paper form whose photo is still being read): the same question is asked. */
+    fun attach(id: UUID, worker: UUID, sure: Boolean): BundleSummary {
+        CurrentActor.requireStaffPerm(Perms.WORK_CASES, Role.FIELD_TECH, Role.SUPER_ADMIN, Role.STATE_ADMIN, Role.DISTRICT_COORDINATOR)
+        tx.runAsCurrent { val form = bundles.form(id); if (form.workerId == null) compare(worker, form, sure, partly = true) }
+        return bundles.attachWorker(id, worker)
+    }
+
+    private fun compare(id: UUID, form: BundleService.Form, sure: Boolean, partly: Boolean = false): Person {
         val p = person(id) ?: throw invalid("worker_id", "not_found")
         if (p.status == "deceased") throw ConflictException("The worker is recorded as deceased", "worker_deceased")
         val name = form.fields["worker.full_name"]?.let(columns.blind::name)
         val born = form.fields["worker.age_declared"]?.trim()?.toIntOrNull()?.let { Instant.now(clock).atZone(Biz.IST).year - it }
         val differs = listOfNotNull(
-            "full_name".takeIf { name == null || !BlindIndex.equal(name, p.nameBidx) },
+            "full_name".takeIf { if (name == null) !partly else !BlindIndex.equal(name, p.nameBidx) },
             // an age is often a guess, so a few years either way are the same person
             "age_declared".takeIf { born != null && p.birthYear != null && kotlin.math.abs(born - p.birthYear) > SAME_AGE_YEARS },
         )
         if (differs.isNotEmpty() && !sure) throw ConflictException("The form and the record do not say the same about this person", "person_differs", mapOf("existing_worker_id" to id.toString(), "differs" to differs) + shown(p))
+        return p
+    }
+
+    private fun known(id: UUID, form: BundleService.Form, given: List<ConsentRequest>, sure: Boolean): UUID {
+        val p = compare(id, form, sure)
         // a yes that is older than their own "no" does not open the record again
         val latest = named.query(
             "SELECT max(withdrawn_at) FROM consent WHERE worker_id = :w AND given_by = 'self' AND purpose IN (:p)", mapOf("w" to id, "p" to ConsentService.REQUIRED),
@@ -195,6 +209,11 @@ class FormIntake(
         val (status, version) = named.query("SELECT status, version FROM worker WHERE id = :w", mapOf("w" to worker)) { rs, _ -> rs.getString(1) to rs.getInt(2) }.first()
         if (status == "draft") workers.patch(worker, mapper.createObjectNode().put("version", version).put("status", "active"))
     }
+
+    /** The others on this worker's mobile whom the caller may see: from now on the SMS code alone does not open their record either. */
+    private fun alsoOn(worker: UUID): List<UUID> = named.query(
+        "SELECT o.id FROM worker w JOIN worker o ON o.phone_bidx = w.phone_bidx AND o.id <> w.id AND o.deleted_at IS NULL WHERE w.id = :w ORDER BY o.id LIMIT 5", mapOf("w" to worker),
+    ) { rs, _ -> rs.getObject(1, UUID::class.java) }
 
     private fun signIn(worker: UUID): String =
         if (named.queryForObject("SELECT count(*) FROM worker WHERE id = :w AND phone_bidx IS NOT NULL AND NOT phone_shared", mapOf("w" to worker), Int::class.java)!! > 0) "phone" else "staff_code"

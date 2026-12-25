@@ -11,6 +11,8 @@ data class WorkerRecord(
     val cardStatus: String = "not_applied",
     /** yes, no, or unknown: nobody wrote it down. Never show unknown as no. */
     val cardReceived: String = "unknown",
+    /** Too many wrong tries: the PIN rests, and a code from staff lets them make a new one. */
+    val pinPaused: Boolean = false,
     val isRenewal: Boolean = false, val validUntil: String? = null, val renewalDueOn: String? = null, val camps: List<CampVisit> = emptyList(),
 )
 

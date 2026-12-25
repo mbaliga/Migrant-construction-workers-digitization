@@ -74,15 +74,15 @@ sealed interface FormSource {
 
 /** How sending a form ended. */
 private sealed interface Sent {
-    /** A worker with a record. [code]: no mobile of their own, so staff give them a code. */
-    data class Done(val workerId: String, val code: Boolean) : Sent
-    data object Waiting : Sent
+    /** A worker with a record. [code]: no mobile of their own, so staff give them a code. [others]: who else is on the mobile they share, as far as the tech may see. */
+    data class Done(val workerId: String, val code: Boolean, val others: List<String>? = null) : Sent
+    data class Waiting(val code: Boolean) : Sent
     data class Unfinished(val reason: Int) : Sent
 
     companion object {
         val Saver = androidx.compose.runtime.saveable.listSaver<Sent?, Any>(
-            save = { s -> when (s) { null -> emptyList(); is Done -> listOf("done", s.workerId, s.code); Waiting -> listOf("waiting"); is Unfinished -> listOf("unfinished", s.reason) } },
-            restore = { l -> when (l.firstOrNull()) { "done" -> Done(l[1] as String, l[2] as Boolean); "waiting" -> Waiting; "unfinished" -> Unfinished(l[1] as Int); else -> null } },
+            save = { s -> when (s) { null -> emptyList(); is Done -> listOf("done", s.workerId, s.code, s.others?.joinToString(" ") ?: "-"); is Waiting -> listOf("waiting", s.code); is Unfinished -> listOf("unfinished", s.reason) } },
+            restore = { l -> when (l.firstOrNull()) { "done" -> Done(l[1] as String, l[2] as Boolean, (l[3] as String).takeIf { it != "-" }?.split(" ")?.filter { it.isNotEmpty() }); "waiting" -> Waiting(l[1] as Boolean); "unfinished" -> Unfinished(l[1] as Int); else -> null } },
         )
     }
 }
@@ -204,15 +204,15 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
                             c.existingWorkerId?.let { worker ->
                                 QuietButton(stringResource(if (looked) R.string.f_form_same_sure else R.string.f_form_same), enabled = !busy, onClick = {
                                     work {
-                                        val r = app.core.api.bundleRecord(onServer.id, worker, samePerson = looked)
+                                        val r = app.core.api.bundleRecord(onServer.id, worker, samePerson = looked, version = version)
                                         sent = Sent.Done(r.workerId, r.signIn == "staff_code")
                                     }
                                 })
                             }
                             QuietButton(stringResource(R.string.f_form_shared), enabled = !busy, onClick = {
                                 work {
-                                    val r = app.core.api.bundleRecord(onServer.id, sharedPhone = true)
-                                    sent = Sent.Done(r.workerId, code = true)
+                                    val r = app.core.api.bundleRecord(onServer.id, sharedPhone = true, version = version)
+                                    sent = Sent.Done(r.workerId, code = true, others = r.sharesWith)
                                 }
                             })
                         }
@@ -256,7 +256,7 @@ private suspend fun send(app: FieldApp, context: Context, id: String, noPhone: B
     app.outbox.find(id)?.let { left ->
         if (left.refused != null) return Sent.Unfinished(OutWords.reason(left))
         SyncWorker.kick(context)
-        return Sent.Waiting
+        return Sent.Waiting(noPhone)
     }
     val answer = app.answerTo(id)
     val worker = answer?.workerId
@@ -265,29 +265,20 @@ private suspend fun send(app: FieldApp, context: Context, id: String, noPhone: B
 
 @Composable
 private fun Finished(app: FieldApp, s: Sent, onDone: () -> Unit) {
-    val scope = rememberCoroutineScope()
     when (s) {
-        Sent.Waiting -> StateChip(StateGlyph.HALF, stringResource(R.string.f_bundle_queued))
+        is Sent.Waiting -> {
+            StateChip(StateGlyph.HALF, stringResource(R.string.f_bundle_queued))
+            if (s.code) Text(stringResource(R.string.f_bundle_queued_code), style = MaterialTheme.typography.bodyLarge)
+        }
         is Sent.Unfinished -> {
             StateChip(StateGlyph.ALERT, stringResource(s.reason))
             Text(stringResource(R.string.f_form_unfinished), style = MaterialTheme.typography.bodyLarge)
         }
         is Sent.Done -> {
-            var code by remember { mutableStateOf<String?>(null) }
-            var error by remember { mutableStateOf<Int?>(null) }
             StateChip(StateGlyph.FULL, stringResource(R.string.f_form_done))
             Text(stringResource(if (s.code) R.string.f_form_done_code else R.string.f_form_done_note), style = MaterialTheme.typography.bodyLarge)
-            val shown = code
-            if (shown == null && s.code) {
-                QuietButton(stringResource(R.string.f_signin_code), onClick = {
-                    error = null
-                    scope.launch { try { code = app.core.api.signInCode(s.workerId).code } catch (e: Exception) { error = ErrorText.of(e) } }
-                })
-            } else if (shown != null) {
-                Text(shown, style = MaterialTheme.typography.headlineMedium)
-                Text(stringResource(R.string.f_signin_code_shown), style = MaterialTheme.typography.bodyMedium)
-            }
-            error?.let { Text("⚠ " + stringResource(it), color = MaterialTheme.colorScheme.error) }
+            if (s.code) SignInCodeStep(s.workerId)
+            s.others?.let { OthersOnMobile(it) }
         }
     }
     BigButton(stringResource(support.ankita.core.R.string.core_back), onDone)

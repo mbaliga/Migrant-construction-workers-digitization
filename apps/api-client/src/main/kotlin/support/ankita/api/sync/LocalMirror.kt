@@ -18,6 +18,8 @@ data class MirrorSnapshot(
     val cursor: String? = null,
     val serverTime: String? = null,
     val entities: Map<String, Map<String, MirrorRow>> = emptyMap(),
+    /** Whose copy this is: the tech and their districts. */
+    val owner: String? = null,
 )
 
 interface MirrorStore {
@@ -46,6 +48,16 @@ class LocalMirror(private val store: MirrorStore) {
     val cursor: String? get() = synchronized(lock) { if (building != null) buildingCursor else snapshot.cursor }
     val serverTime: String? get() = synchronized(lock) { snapshot.serverTime }
 
+    /** Another tech on this phone, or the same one in another district, starts with an empty copy and from the beginning. */
+    fun keepFor(techId: String, regionIds: List<String>) = synchronized(lock) {
+        val owner = techId + "|" + regionIds.sorted().joinToString(",")
+        if (snapshot.owner == owner) return@synchronized
+        building = null
+        buildingCursor = null
+        snapshot = MirrorSnapshot(owner = owner)
+        store.save(snapshot)
+    }
+
     fun rows(entity: String): Collection<MirrorRow> = synchronized(lock) { snapshot.entities[entity]?.values ?: emptyList() }
 
     fun get(entity: String, id: String): MirrorRow? = synchronized(lock) { snapshot.entities[entity]?.get(id) }
@@ -56,7 +68,7 @@ class LocalMirror(private val store: MirrorStore) {
             val target = building ?: HashMap<String, MutableMap<String, MirrorRow>>().also { building = it }
             page.changes.forEach { applyChange(target, it) }
             if (!page.hasMore) {
-                snapshot = MirrorSnapshot(page.nextCursor, page.serverTime, target.mapValues { it.value.toMap() })
+                snapshot = MirrorSnapshot(page.nextCursor, page.serverTime, target.mapValues { it.value.toMap() }, snapshot.owner)
                 building = null
                 buildingCursor = null
                 store.save(snapshot)
@@ -68,7 +80,7 @@ class LocalMirror(private val store: MirrorStore) {
         }
         val target = snapshot.entities.mapValues { it.value.toMutableMap() }.toMutableMap()
         page.changes.forEach { applyChange(target, it) }
-        snapshot = MirrorSnapshot(page.nextCursor, page.serverTime, target.mapValues { it.value.toMap() })
+        snapshot = MirrorSnapshot(page.nextCursor, page.serverTime, target.mapValues { it.value.toMap() }, snapshot.owner)
         store.save(snapshot)
     }
 

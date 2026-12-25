@@ -13,6 +13,8 @@ HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 STATE="${ANKITA_STATE:-/opt/ankita}"
 ENV_FILE="$STATE/beta.env"
 BACKUPS="$STATE/backups"
+DELETED="$STATE/deleted-records.txt"    # ids of records deleted for good, and nothing else: kept outside the database, so that a restore can name them
+FAILED="$STATE/backup-failed"
 KEEP="${ANKITA_KEEP_BACKUPS:-7}"
 
 say() { printf '%s\n' "$*"; }
@@ -24,6 +26,23 @@ dc() {
 }
 psql_q() { dc exec -T postgres psql -U bocw -d bocw -tAc "$1"; }
 get() { sed -n "s/^$1=//p" "$ENV_FILE"; }
+
+note_deleted() { # adds what the database says to the list; what is on the list stays there. Fails when the database does not answer.
+  local new; new="$(mktemp "$STATE/.deleted.XXXXXX")"
+  if psql_q "SELECT worker_id FROM erase_request WHERE status = 'done'" > "$new"; then
+    [ ! -f "$DELETED" ] || cat "$DELETED" >> "$new"
+    sed '/^$/d' "$new" | sort -u > "$new.all"; mv "$new.all" "$DELETED"; rm -- "$new"
+  else
+    rm -- "$new"; return 1
+  fi
+}
+prune() { # the newest $KEEP archives, and none older than $KEEP days: the privacy page says how long a deleted record stays in a backup. The newest one always stays.
+  local all newest; all="$(find "$BACKUPS" -maxdepth 1 -type f -name 'ankita-*.tar' | sort -r)"
+  [ -n "$all" ] || return 0
+  newest="$(sed -n 1p <<< "$all")"
+  printf '%s\n' "$all" | tail -n "+$((KEEP + 1))" | xargs -r rm --
+  find "$BACKUPS" -maxdepth 1 -type f -name 'ankita-*.tar' ! -path "$newest" -mtime "+$((KEEP - 1))" -delete
+}
 
 digits() { # N random digits, uniform
   local out=""
@@ -142,6 +161,7 @@ wait_api() {
 
 cmd="${1:-help}"
 shift || true
+case "$cmd" in backup|deleted) ;; *) [ ! -f "$FAILED" ] || say "WARNING: the last backup, started $(cat "$FAILED"), did not finish. Look at /var/log/ankita-backup.log and run 'ankita backup'." >&2 ;; esac
 case "$cmd" in
   up)
     make_env
@@ -179,19 +199,21 @@ T
     ;;
   status) dc ps ;;
   logs) dc logs --tail 200 "$@" ;;
+  deleted) note_deleted ;;     # every ten minutes, from /etc/cron.d/ankita-backup
   backup)
     mkdir -p "$BACKUPS"
     work="$(mktemp -d "$BACKUPS/.part.XXXXXX")"
-    trap 'rm -r -- "${work:?}"' EXIT
+    # the old archives go on time also when a new one cannot be made, and every later command says that it could not
+    date -u +%FT%H:%MZ > "$FAILED"
+    trap 'rm -r -- "${work:?}"; prune' EXIT
+    note_deleted
     dc exec -T postgres pg_dump -U bocw -d bocw -Fc > "$work/db.dump"
     [ -s "$work/db.dump" ] || die "the database dump is empty"
     docker run --rm -v ankita_s3data:/data:ro --entrypoint tar postgis/postgis:16-3.4 --xattrs --xattrs-include='user.*' -C /data -cf - . > "$work/s3.tar"
     tar -C "$work" -cf "$work/all.tar" db.dump s3.tar
     file="$BACKUPS/ankita-$(date -u +%Y%m%dT%H%M%SZ).tar"
     mv "$work/all.tar" "$file"
-    # Keep the newest $KEEP archives, and none that is older than $KEEP days: the privacy page says how long a deleted record stays in a backup.
-    find "$BACKUPS" -maxdepth 1 -type f -name 'ankita-*.tar' | sort -r | tail -n "+$((KEEP + 1))" | xargs -r rm --
-    find "$BACKUPS" -maxdepth 1 -type f -name 'ankita-*.tar' ! -path "$file" -mtime "+$((KEEP - 1))" -delete
+    rm -- "$FAILED"
     say "Backup written: $file"
     ;;
   restore)
@@ -200,9 +222,10 @@ T
     work="$(mktemp -d)"
     trap 'rm -r -- "${work:?}"' EXIT
     tar -C "$work" -xf "$src" db.dump s3.tar || die "not an ankita backup: $src"
-    # Records that were deleted for good after this backup come back with it. Their ids (nothing else) are written down before the database is replaced.
-    gone="$(dirname "$BACKUPS")/deleted-again.txt"
-    psql_q "SELECT worker_id FROM erase_request WHERE status = 'done'" > "$work/gone" 2>/dev/null || : > "$work/gone"
+    # Records that were deleted for good after this backup come back with it. The list of them is brought up to date before the database is replaced.
+    gone="$STATE/deleted-again.txt"; known=""
+    if note_deleted 2>/dev/null; then known=all
+    elif [ -f "$DELETED" ]; then known="$(date -u -r "$DELETED" '+%F %H:%M UTC')"; fi
     dc stop caddy api ml-worker s3
     dc up -d --wait postgres
     dc exec -T postgres dropdb -U bocw --force bocw
@@ -213,8 +236,12 @@ T
     dc up -d
     wait_api
     psql_q "SELECT worker_id FROM erase_request WHERE status = 'done'" | sort > "$work/still"
-    sort -u "$work/gone" | sed '/^$/d' | comm -23 - "$work/still" > "$gone"
+    { [ ! -f "$DELETED" ] || cat "$DELETED"; } | LC_ALL=C sort -u | LC_ALL=C comm -23 - <(LC_ALL=C sort -u "$work/still") > "$gone"
     say "Restored $src"
+    if [ "$known" != all ]; then
+      say "WARNING: the database could not be read before it was replaced. Records deleted for good after ${known:-this backup was made} are back and are NOT listed here."
+      say "Ask every admin which records they deleted since then, and delete those again before anybody works with this server."
+    fi
     if [ -s "$gone" ]; then say "$(wc -l < "$gone" | tr -d ' ') records were deleted for good after this backup and are back now. Hide them and delete them again: $gone"; else rm -- "$gone"; fi
     ;;
   admin)
@@ -241,6 +268,7 @@ T
     [ "${1:-}" = --yes ] || die "this wipes everything testers typed in. Run 'ankita reseed --yes' to go ahead."
     dc stop caddy api ml-worker
     seed --reset
+    [ ! -f "$DELETED" ] || rm -- "$DELETED"      # the sample people are all there again
     dc up -d
     wait_api
     sample_records

@@ -95,7 +95,7 @@ try {
   await admin.js(`[...document.querySelectorAll('#add .where label')].find((l) => /Hyderabad/.test(l.textContent)).querySelector('input').click()`); await admin.click('#add .btn');
   await admin.js(`new Promise((ok, no) => { let i = 0; const f = () => /Test Person/.test(document.querySelector('table.people')?.innerText || '') ? ok() : i++ > 100 ? no(new Error('the new person is not in the list: ' + document.querySelector('#add .wrong')?.textContent)) : setTimeout(f, 100); f(); })`); await admin.fits('people and roles');
   ok(`admin: made a role and added a person: ${await admin.text('table.people tbody tr')}`);
-  t = await tab(); await staff(t, '/ta/field', '6000009199', '730461', true); await t.see('.numbers'); await t.fill('#find [name=q]', 'ALOSMP/2025/01201'); await t.click('#find .btn'); await t.see('#found .step');
+  t = await tab(); await staff(t, '/ta/field', '6000009199', '730461', true); await t.see('.numbers'); await t.fill('#find [name=q]', 'Sample Yadamma'); await t.click('#find .btn'); await t.see('#found .step', 'a worker found by name');
   if (await t.js(`document.querySelectorAll('#found .step').length !== 1 || !!document.querySelector('#requests *')`)) throw new Error('the new person sees more than their role gives'); ok('the new person made a PIN and may hide a record, but not delete one');
 
   // a form from the field with a mobile that somebody else has (deploy/test.sh sent it): the office corrects it, and it becomes a record

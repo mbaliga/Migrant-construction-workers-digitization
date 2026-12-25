@@ -51,6 +51,7 @@ data class WorkerRecord(
     val hasEshram: Boolean?, val hasPmsby: Boolean?, val healthScreened: Boolean?,
     @field:Schema(description = "Latest first") val camps: List<CampView>,
     @field:Schema(description = "Staff only: `registration_clash` (the number is on two people), `registration_odd`, `maybe_twice`") val needsCheck: List<String>? = null,
+    @field:Schema(description = "Staff only: too many wrong tries, so the worker's PIN does not work for now. With a sign-in code they can make a new one") val pinPaused: Boolean? = null,
     val updatedAt: Instant,
 )
 
@@ -81,7 +82,7 @@ data class SignInCodeResponse(@field:Schema(example = "K7M2Q-9XH4P", description
 @Service
 class RecordsService(
     private val named: NamedParameterJdbcTemplate, private val rls: RlsTransactions, private val columns: EncryptedColumns,
-    private val audit: AuditService, private val signIn: WorkerRecordSignIn,
+    private val audit: AuditService, private val signIn: WorkerRecordSignIn, private val clock: java.time.Clock,
 ) {
     fun mine(): WorkerRecord = CurrentActor.require(Role.WORKER).let { read(it.subject, PiiLevel.FULL, staff = false) }
         .also { audit.record("record.read", "worker", it.workerId, detail = mapOf("pii" to "own")) }
@@ -100,8 +101,9 @@ class RecordsService(
         named.query(
             """SELECT w.full_name_enc, w.phone_enc, w.present_district, w.updated_at, r.id, r.registration_no_enc, r.receipt_no_enc, r.village_enc, $STATUS, $RECEIVED,
                       coalesce(r.is_renewal, false), e.valid_until, e.renewal_due_on, r.has_eshram, r.has_pmsby, r.health_screened, r.needs_check, r.updated_at,
-                      e.registration_no, e.application_no
-                 $FROM WHERE w.id = :id AND w.deleted_at IS NULL""", mapOf("id" to id),
+                      e.registration_no, e.application_no,
+                      EXISTS (SELECT 1 FROM worker_pin p WHERE p.worker_id = w.id AND p.deleted_at IS NULL AND p.locked_until > :now)
+                 $FROM WHERE w.id = :id AND w.deleted_at IS NULL""", mapOf("id" to id, "now" to java.sql.Timestamp.from(clock.instant())),
         ) { rs, _ ->
             val wc = columns.forRow("worker", id, id)
             val rc = rs.getObject(5, UUID::class.java)?.let { columns.forRow("camp_record", it, id) }
@@ -117,6 +119,7 @@ class RecordsService(
                 cardStatus = rs.getString(9), cardReceived = rs.getString(10), isRenewal = rs.getBoolean(11),
                 validUntil = rs.getDate(12)?.toLocalDate(), renewalDueOn = rs.getDate(13)?.toLocalDate(),
                 hasEshram = flag(14), hasPmsby = flag(15), healthScreened = flag(16), camps = camps, needsCheck = if (staff) texts(rs, 17) else null,
+                pinPaused = if (staff) rs.getBoolean(21) else null,
                 updatedAt = listOfNotNull(rs.getTimestamp(4), rs.getTimestamp(18)).max().toInstant(),
             )
         }.firstOrNull() ?: throw NotFoundException("Worker not found", "worker_not_found")
@@ -142,8 +145,8 @@ class RecordsService(
         q.name?.ifBlank { null }?.let { add("w.name_bidx = :name", "name", columns.blind.name(it) ?: return none) }
         q.registration?.ifBlank { null }?.let { raw ->
             val key = Registration.key(raw)?.let { WorkerRecordSignIn.registrationIndex(columns.blind, it) }
-            p.addValue("reg", key, java.sql.Types.BINARY).addValue("reg_plain", raw.trim())
-            where += "(r.registration_bidx = :reg OR lower(e.registration_no) = lower(:reg_plain))"
+            p.addValue("reg", key, java.sql.Types.BINARY).addValue("reg_typed", Registration.signInKey(raw))
+            where += "(r.registration_bidx = :reg OR e.registration_key = :reg_typed)"
         }
         add("lower(w.present_district) = lower(:district)", "district", q.district?.ifBlank { null })
         add("$STATUS = :status", "status", q.status)

@@ -44,6 +44,7 @@ The API never says whether a number is registered.
 2. `POST /v1/auth/worker/otp/verify {phone, code}` answers tokens. Six digits, 5 minutes, 5 tries. Everything wrong is `401 invalid_otp`.
 3. **`409 worker_choice_needed {choice_ticket, expires_in}`**: the code was right, and more than one worker uses this number. Ask for the last four or
    more digits of the worker's card number or receipt number, or their PIN when they have no number yet, then `POST /v1/auth/worker/otp/choose {choice_ticket, last_digits}` answers tokens.
+   A wrong PIN counts there as on the PIN page, and one mobile has 15 wrong tries a day (`429 too_many_tries`). A code from staff works all the same.
    `401 wrong_digits` (five tries), `401 invalid_choice_ticket` (over or used: ask for a new code), `409 more_digits_needed` (type the whole number).
    Say that several people use the number. The API does not say who or how many, and neither should the screen.
 
@@ -58,12 +59,15 @@ PIN, for when no SMS comes:
   A shared number answers `409 worker_choice_needed` here too: after `otp/choose` the worker is signed in, so save the new PIN with `pin/set`.
 
 **Two people, one phone.** Staff say so when they make the second record (`POST /v1/bundles/{id}/record {shared_phone: true}`). The new one gets a code
-from staff once and makes a PIN; after that both sign in with the SMS code and then their card number's last digits or their PIN.
+from staff once and makes a PIN; after that both sign in with the SMS code and then their card number's last digits or their PIN. That holds for the one
+who was there first as well: `shares_with` names those the caller may see, and the app offers a code for each of them. Somebody who forgot both asks staff for a code.
 
 **No phone at all.** Staff look the worker up, check who they are and call `POST /v1/workers/{id}/sign-in-code`, which answers `{code, expires_at}`:
 ten letters and digits, one use, 24 hours, and a new one cancels the one before. The worker types it, `POST /v1/auth/worker/code/login {code}` answers
 tokens (`401 invalid_code`), and the app offers a PIN straight away. From then on it is card number and PIN,
-as soon as the number is in the record; until then a new code from staff each time.
+as soon as the number is in the record; until then a new code from staff each time. Field techs write the number down on the worker's page in the Field app,
+office staff on the open record (`PATCH /v1/enrollments/{id} {version, registration_no}`; `409 registration_no_in_use` when somebody else has it).
+A record says `pin_paused` to staff when too many wrong tries have stopped the PIN; a new PIN after a code from staff clears that.
 
 On the **beta** server no SMS is sent. Testers use a sample number and the shared code from `sudo ankita testers`. Say so on the screen.
 

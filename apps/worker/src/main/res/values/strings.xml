@@ -141,7 +141,7 @@
     <string name="w_many_title">Which card is yours?</string>
     <string name="w_many_hint">More than one person uses this phone number. Type the last 4 numbers of your card number or your receipt number. No number yet? Type your PIN.</string>
     <string name="w_last_digits">Last 4 numbers</string>
-    <string name="w_last_wrong">These numbers do not match. Look at your card or receipt again.</string>
+    <string name="w_last_wrong">These numbers do not match. Look at your card or receipt again. You can also ask Ankita’s staff for a code.</string>
     <string name="w_last_whole">Type the whole number.</string>
     <string name="w_staff_use">I have a code from Ankita’s staff</string>
     <string name="w_staff_title">Type the code our staff gave you</string>
@@ -149,7 +149,7 @@
     <string name="w_staff_wrong">This code is wrong or too old. Ask our staff for a new one.</string>
     <string name="w_card_use">Use my card number</string>
     <string name="w_card_label">Card number</string>
-    <string name="w_card_wrong">The card number or the PIN is wrong.</string>
+    <string name="w_card_wrong">The card number or the PIN is wrong. You can also ask Ankita’s staff for a code.</string>
     <string name="w_card_approved">The board approved your card</string>
     <string name="w_card_got">You have got the card.</string>
     <string name="w_card_not_got">You have not got the card yet. Ask our staff.</string>

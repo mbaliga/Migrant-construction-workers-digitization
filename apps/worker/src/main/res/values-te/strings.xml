@@ -142,7 +142,7 @@
     <string name="w_many_title">మీ కార్డు ఏది?</string>
     <string name="w_many_hint">ఈ ఫోన్ నంబర్‌ను ఒకరి కంటే ఎక్కువ మంది వాడుతున్నారు. మీ కార్డు నంబర్ లేదా రసీదు నంబర్‌లో చివరి 4 అంకెలు రాయండి. నంబర్ ఇంకా రాలేదా? మీ PIN రాయండి.</string>
     <string name="w_last_digits">చివరి 4 అంకెలు</string>
-    <string name="w_last_wrong">ఈ అంకెలు సరిపోలేదు. మీ కార్డు లేదా రసీదు మళ్ళీ చూడండి.</string>
+    <string name="w_last_wrong">ఈ అంకెలు సరిపోలేదు. మీ కార్డు లేదా రసీదు మళ్ళీ చూడండి. అంకిత మనిషిని కోడ్ కూడా అడగవచ్చు.</string>
     <string name="w_last_whole">నంబర్ మొత్తం రాయండి.</string>
     <string name="w_staff_use">అంకిత మనిషి ఇచ్చిన కోడ్ నా దగ్గర ఉంది</string>
     <string name="w_staff_title">మా మనిషి ఇచ్చిన కోడ్ రాయండి</string>
@@ -150,7 +150,7 @@
     <string name="w_staff_wrong">ఈ కోడ్ తప్పు లేదా పాతది. మా మనిషిని కొత్తది అడగండి.</string>
     <string name="w_card_use">నా కార్డు నంబర్ తో</string>
     <string name="w_card_label">కార్డు నంబర్</string>
-    <string name="w_card_wrong">కార్డు నంబర్ లేదా PIN తప్పు.</string>
+    <string name="w_card_wrong">కార్డు నంబర్ లేదా PIN తప్పు. అంకిత మనిషిని కోడ్ కూడా అడగవచ్చు.</string>
     <string name="w_card_approved">బోర్డు మీ కార్డు ఒప్పుకుంది</string>
     <string name="w_card_got">కార్డు మీకు అందింది.</string>
     <string name="w_card_not_got">కార్డు మీకు ఇంకా అందలేదు. మా మనిషిని అడగండి.</string>

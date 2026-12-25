@@ -122,7 +122,7 @@ class ErasureRequests(
             "INSERT INTO erase_request (id, worker_id, asked_by, asked_by_role, reason, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
             id, worker, actor.subject, actor.role.wire, reason, Timestamp.from(clock.instant().plus(TTL)), now(),
         )
-        audit.record("worker.erase_asked", "worker", worker, reason)
+        audit.record("worker.erase_asked", "worker", worker)      // the reason is on the request, and goes with it
         return id
     }
 

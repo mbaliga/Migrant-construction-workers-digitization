@@ -119,8 +119,8 @@ abstract class CaptureTestBase : FieldopsTestBase() {
     fun patchFields(id: UUID, token: String, body: Map<String, Any?>): MvcResult =
         mvc.perform(patch("/v1/bundles/$id/fields").contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(body)).header("Authorization", "Bearer $token")).andReturn()
 
-    fun attach(id: UUID, token: String, worker: UUID): MvcResult =
-        mvc.perform(put("/v1/bundles/$id/worker").contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(mapOf("worker_id" to worker))).header("Authorization", "Bearer $token")).andReturn()
+    fun attach(id: UUID, token: String, worker: UUID, sure: Boolean = false): MvcResult =
+        mvc.perform(put("/v1/bundles/$id/worker").contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(mapOf("worker_id" to worker, "same_person" to sure))).header("Authorization", "Bearer $token")).andReturn()
 
     // ---- internal (ml-worker) endpoints
 

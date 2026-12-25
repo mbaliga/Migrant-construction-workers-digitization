@@ -29,6 +29,7 @@ class WorkerAuthController(
     private val subjects: SubjectLookup,
     private val records: WorkerRecordSignIn,
     private val tokens: TokenService,
+    private val guard: SignInGuard,
     private val audit: AuditService,
     props: AppProperties,
 ) {
@@ -61,11 +62,12 @@ class WorkerAuthController(
     @PostMapping("/otp/choose")
     @Operation(
         summary = "Say which worker on a shared number is signing in",
-        description = "`last_digits`: the last four or more digits of the worker's registration or receipt number, or their PIN. 401 `wrong_digits` (five tries for each ticket), " +
+        description = "`last_digits`: the last four or more digits of the worker's registration or receipt number, or the PIN of a worker who has no number yet; a wrong PIN counts as on /pin/login. 401 `wrong_digits` (five tries for each ticket), " +
             "401 `invalid_choice_ticket` when it ran out, 409 `more_digits_needed` when two numbers end alike. The answer never says who else uses the number. " +
             "After a `pin_reset` code this signs the worker in too: set the new PIN with /pin/set.",
     )
-    fun choose(@Valid @RequestBody body: WorkerChoiceBody): AuthTokens = login(records.choose(body.choiceTicket, body.lastDigits), "otp_and_card")
+    fun choose(@Valid @RequestBody body: WorkerChoiceBody, req: HttpServletRequest): AuthTokens =
+        login(guard.watch(SignInGuard.Kind.CODE, ip(req)) { records.choose(body.choiceTicket, body.lastDigits) }, "otp_and_card")
 
     @PostMapping("/code/login")
     @Operation(

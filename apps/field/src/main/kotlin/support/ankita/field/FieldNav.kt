@@ -53,6 +53,7 @@ fun FieldRoot(app: FieldApp, invite: MutableState<String?>, onLanguageChanged: (
             screen = try {
                 val profile = app.core.api.profile()
                 app.lastProfile = profile
+                if (profile.role == "field_tech") (profile.subject ?: profile.sub)?.let { app.mirror.keepFor(it, profile.regionIds) }
                 Screen.Rooms(RoleRouter.route(AppKind.FIELD, profile))
             } catch (e: OfflineException) {
                 // No signal: techs keep working from the local copy with the last known profile.

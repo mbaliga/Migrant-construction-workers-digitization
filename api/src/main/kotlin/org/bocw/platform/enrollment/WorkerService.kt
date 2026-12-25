@@ -399,7 +399,7 @@ class WorkerService(
             events.eligibilityRecompute(id, "worker.deleted")
         }
         tokens.revokeForSubject("worker", id, "hidden")
-        audit.record("worker.delete", "worker", id, why)
+        audit.record("worker.delete", "worker", id)     // the reason stays with the record, where deleting for good can clear it; this log is for ever
     }
 
     private fun office(): AuthenticatedPrincipal = CurrentActor.requireStaffPerm(Perms.HIDE_WORKER, Role.SUPER_ADMIN, Role.STATE_ADMIN, Role.DISTRICT_COORDINATOR)
@@ -490,13 +490,13 @@ class WorkerService(
                 "UPDATE voice_note SET content_dek_enc = NULL WHERE bundle_id IN (SELECT id FROM capture_bundle WHERE worker_id = :id)", mapOf("id" to id),
             )
             named.update(
-                """UPDATE worker SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, :r), version = version + 1,
+                """UPDATE worker SET deleted_at = coalesce(deleted_at, now()), deleted_reason = 'erasure', version = version + 1,
                           phone_bidx = NULL, name_bidx = NULL, ration_card_bidx = NULL, aadhaar_last4 = NULL, photo_object_key = NULL, current_site_id = NULL,
                           present_district = NULL, employer_name = NULL, employer_address = NULL, bank_name = NULL, bank_branch = NULL, bank_village_town = NULL,
                           ifsc = NULL, origin_village_town = NULL, origin_district = NULL, origin_state = NULL, migration_notes_en = NULL,
                           age_declared = NULL, birth_year = NULL, gender = NULL, trade = NULL, work_duration_value = NULL, work_duration_unit = NULL, preferred_language = NULL,
                           has_janashree_bima = NULL, has_aam_aadmi_bima = NULL, has_aarogyasri = NULL, is_migrant = false, deceased_on = NULL
-                   WHERE id = :id""", mapOf("r" to "erasure: $why", "id" to id),
+                   WHERE id = :id""", mapOf("id" to id),
             )
             named.update("UPDATE dependant SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), version = version + 1, relation = '', age_at_capture = NULL, gender = NULL, is_student = NULL, school_class = NULL, disability = NULL WHERE worker_id = :id", mapOf("id" to id))
             named.update("UPDATE nominee SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), version = version + 1, ifsc = NULL, relation = '', age = NULL WHERE worker_id = :id", mapOf("id" to id))

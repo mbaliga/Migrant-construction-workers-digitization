@@ -181,7 +181,7 @@
     <string name="w_many_title">آپ کا کارڈ کون سا ہے؟</string>
     <string name="w_many_hint">یہ فون نمبر ایک سے زیادہ لوگوں کا ہے۔ اپنے کارڈ نمبر یا رسید نمبر کے آخری 4 ہندسے لکھیں۔ ابھی نمبر نہیں ہے؟ اپنا PIN لکھیں۔</string>
     <string name="w_last_digits">آخری 4 ہندسے</string>
-    <string name="w_last_wrong">یہ ہندسے نہیں ملے۔ اپنا کارڈ یا رسید پھر سے دیکھیں۔</string>
+    <string name="w_last_wrong">یہ ہندسے نہیں ملے۔ اپنا کارڈ یا رسید پھر سے دیکھیں۔ آپ انکیتا کے کارکن سے کوڈ بھی مانگ سکتے ہیں۔</string>
     <string name="w_last_whole">پورا نمبر لکھیں۔</string>
     <string name="w_staff_use">میرے پاس انکیتا کے کارکن کا دیا ہوا کوڈ ہے</string>
     <string name="w_staff_title">ہمارے کارکن کا دیا ہوا کوڈ لکھیں</string>
@@ -189,7 +189,7 @@
     <string name="w_staff_wrong">یہ کوڈ غلط ہے یا پرانا ہو گیا ہے۔ ہمارے کارکن سے نیا مانگیں۔</string>
     <string name="w_card_use">میرے کارڈ نمبر سے</string>
     <string name="w_card_label">کارڈ نمبر</string>
-    <string name="w_card_wrong">کارڈ نمبر یا PIN غلط ہے۔</string>
+    <string name="w_card_wrong">کارڈ نمبر یا PIN غلط ہے۔ آپ انکیتا کے کارکن سے کوڈ بھی مانگ سکتے ہیں۔</string>
     <string name="w_card_approved">بورڈ نے آپ کا کارڈ منظور کر دیا</string>
     <string name="w_card_got">کارڈ آپ کو مل گیا ہے۔</string>
     <string name="w_card_not_got">کارڈ آپ کو ابھی نہیں ملا ہے۔ ہمارے کارکن سے پوچھیں۔</string>

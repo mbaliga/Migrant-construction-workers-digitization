@@ -225,6 +225,11 @@ class BocwApi(
     suspend fun enrollments(workerId: String): Fetched<List<EnrollmentView>> =
         cachedGet("enrollments.$workerId", "/v1/workers/${seg(workerId)}/enrollments", ListSerializer(EnrollmentView.serializer()))
 
+    /** The number on the card, once the board has given it: with it and a PIN the worker signs in without any mobile. */
+    suspend fun setCardNumber(enrollmentId: String, version: Int, number: String) {
+        send<JsonObject>("PATCH", "/v1/enrollments/${seg(enrollmentId)}", body(CardNumberBody(version, number)))
+    }
+
     suspend fun consents(workerId: String): List<ConsentView> =
         send("GET", "/v1/workers/${seg(workerId)}/consents", serializer = ListSerializer(ConsentView.serializer()))
 
@@ -279,8 +284,8 @@ class BocwApi(
     suspend fun correctBundle(id: String, body: FieldsPatch) = sendUnit("PATCH", "/v1/bundles/${seg(id)}/fields", body(body))
 
     /** Makes the form a worker's record, or adds it to the record of [workerId]. */
-    suspend fun bundleRecord(id: String, workerId: String? = null, samePerson: Boolean = false, sharedPhone: Boolean = false): FormRecord =
-        send("POST", "/v1/bundles/${seg(id)}/record", body(FormRecordBody(workerId, true.takeIf { samePerson }, true.takeIf { sharedPhone })))
+    suspend fun bundleRecord(id: String, workerId: String? = null, samePerson: Boolean = false, sharedPhone: Boolean = false, version: Int? = null): FormRecord =
+        send("POST", "/v1/bundles/${seg(id)}/record", body(FormRecordBody(workerId, true.takeIf { samePerson }, true.takeIf { sharedPhone }, version)))
 
     suspend fun sync(since: String?, limit: Int = 200): SyncPage = send("GET", url("/v1/sync") {
         since?.let { addQueryParameter("since", it) }
@@ -303,9 +308,10 @@ class BocwApi(
             addQueryParameter("offset", offset.toString())
         })
 
-    /** One worker by the exact phone or card number, in the tech's own region. The server logs the look. */
-    suspend fun findRecords(phone: String? = null, registrationNo: String? = null): RecordPage = send("GET", url("/v1/records") {
+    /** One worker by the exact phone number, card number or name, in the tech's own region. The server logs the look. */
+    suspend fun findRecords(phone: String? = null, registrationNo: String? = null, name: String? = null): RecordPage = send("GET", url("/v1/records") {
         phone?.let { addQueryParameter("phone", it) }
+        name?.let { addQueryParameter("name", it) }
         registrationNo?.let { addQueryParameter("registration_no", it) }
         addQueryParameter("limit", "10")
     })

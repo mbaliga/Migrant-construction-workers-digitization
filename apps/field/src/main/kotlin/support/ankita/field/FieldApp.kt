@@ -73,6 +73,12 @@ class FieldApp : Application(), SyncAgentProvider {
 
     /** The sign-in with [fresh] worked: from now on this phone is [employeeCode]'s, and the key before is not needed. What it signed is signed already. */
     fun belongsTo(fresh: KeystoreSigner, employeeCode: String, deviceId: String, techId: String) {
+        if (identity?.techId != techId) {      // the one before may not have signed out: nothing they looked at stays readable
+            mirror.reset()
+            core.etags.clear()
+            lastProfile = null
+            lastSyncAt = null
+        }
         identity = TechIdentity(employeeCode, deviceId, techId, fresh.alias)
         signers.filter { it !== fresh }.forEach { it.delete() }
     }

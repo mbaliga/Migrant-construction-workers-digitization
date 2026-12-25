@@ -10,13 +10,13 @@ import org.bocw.platform.common.ConflictException
 import org.bocw.platform.common.NotFoundException
 import org.bocw.platform.common.RlsContext
 import org.bocw.platform.common.RlsTransactions
+import org.bocw.platform.common.TooManyRequestsException
 import org.bocw.platform.common.UnauthorizedException
 import org.bocw.platform.crypto.BlindIndex
 import org.bocw.platform.crypto.EncryptedColumns
 import org.bocw.platform.records.Registration
 import org.bocw.shared.id.Uuid7
 import org.springframework.jdbc.core.JdbcTemplate
-import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
 
 /**
@@ -33,7 +33,7 @@ class WorkerRecordSignIn(
     private val rls: RlsTransactions,
     private val blind: BlindIndex,
     private val columns: EncryptedColumns,
-    private val encoder: PasswordEncoder,
+    private val pins: WorkerPins,
     private val clock: Clock,
 ) {
     private val random = SecureRandom()
@@ -63,6 +63,9 @@ class WorkerRecordSignIn(
             "UPDATE worker_choice SET attempts = attempts + 1 WHERE ticket_hash = ? AND attempts < ? AND expires_at > ? RETURNING phone_bidx",
             { rs, _ -> rs.getBytes(1) }, hash, CHOICE_ATTEMPTS, ts(clock.instant()),
         ).firstOrNull() ?: throw UnauthorizedException("This sign-in has run out; ask for a new code", "invalid_choice_ticket")
+        // a new code by SMS gives a new ticket, but not more tries: they count for the mobile over a whole day
+        val today = jdbc.queryForObject("SELECT coalesce(sum(attempts), 0) FROM worker_choice WHERE phone_bidx = ? AND expires_at > ?", Int::class.java, bidx, ts(clock.instant().plus(CHOICE_TTL).minus(Duration.ofDays(1))))!!
+        if (today > CHOICES_A_DAY) throw TooManyRequestsException("Too many tries on this number today; a code from staff still works", "too_many_tries")
         val digits = typed.filter { it in '0'..'9' }
         if (digits.length < 4) throw wrongDigits()
         class Candidate(val id: UUID, val name: ByteArray?, val approved: Boolean)
@@ -80,8 +83,11 @@ class WorkerRecordSignIn(
                 }, bidx,
             )
         }.let { all ->
-            all.filter { (_, numbers) -> numbers.any { it.length >= 4 && it.endsWith(digits) } }.map { it.first }
-                .ifEmpty { if (typed.trim().length == 4) listOfNotNull(all.take(MOST_ON_ONE_MOBILE).map { it.first }.filter { hasPin(it.id, digits) }.singleOrNull()) else emptyList() }
+            all.filter { (_, numbers) -> numbers.any { it.length >= 4 && it.endsWith(digits) } }.map { it.first }.ifEmpty {
+                // only people without any number yet are asked for their PIN here, and a wrong one counts like on the PIN screen
+                val unnumbered = all.filter { (_, numbers) -> numbers.none { it.length >= 4 } }.map { it.first }.take(MOST_ON_ONE_MOBILE)
+                if (typed.trim().length != 4) emptyList() else pins.whose(unnumbered.map { it.id }, digits).let { who -> unnumbered.filter { it.id == who } }
+            }
         }
         // the same person listed twice: either line is theirs, the approved one tells them more
         val same = fits.isNotEmpty() && fits.all { BlindIndex.equal(it.name, fits[0].name) }
@@ -91,23 +97,20 @@ class WorkerRecordSignIn(
             fits.size > 1 -> throw ConflictException("More than one number ends like that: type the whole number", "more_digits_needed")
             else -> throw wrongDigits()
         }
-        jdbc.update("DELETE FROM worker_choice WHERE ticket_hash = ?", hash)
+        // the ticket is used up; its wrong tries stay counted
+        jdbc.update("UPDATE worker_choice SET expires_at = least(expires_at, ?), attempts = attempts - 1 WHERE ticket_hash = ?", ts(clock.instant()), hash)
         return chosen.id
     }
-
-    /** A PIN that is paused after wrong tries stays paused here too. */
-    private fun hasPin(worker: UUID, pin: String): Boolean = jdbc.query(
-        "SELECT pin_hash FROM worker_pin WHERE worker_id = ? AND deleted_at IS NULL AND (locked_until IS NULL OR locked_until <= ?)",
-        { rs, _ -> rs.getString(1) }, worker, ts(clock.instant()),
-    ).firstOrNull()?.let { encoder.matches(pin, it) } == true
 
     private fun wrongDigits() = UnauthorizedException("No record on this number ends in those digits", "wrong_digits")
 
     // ------------------------------------------------------------------ registration number (with a PIN)
 
     /** From the NGO's list or from an enrolment. Nobody when two workers have the same number: then one of the two was typed wrong, and guessing would open a stranger's record. */
-    fun workerIdByRegistration(raw: String): UUID? {
-        val typed = Registration.signInKey(raw) ?: return null
+    fun workerIdByRegistration(raw: String): UUID? = workersByRegistration(raw).singleOrNull()
+
+    fun workersByRegistration(raw: String): List<UUID> {
+        val typed = Registration.signInKey(raw) ?: return emptyList()
         val listed = Registration.key(raw)?.let { registrationIndex(blind, it) }
         return rls.run(RlsContext.system()) {
             jdbc.query(
@@ -115,7 +118,7 @@ class WorkerRecordSignIn(
                        SELECT r.worker_id FROM camp_record r WHERE r.registration_bidx = ? AND r.deleted_at IS NULL
                        UNION SELECT e.worker_id FROM enrollment e WHERE e.registration_key = ? AND e.deleted_at IS NULL AND e.status <> 'rejected')""",
                 { rs, _ -> rs.getObject(1, UUID::class.java) }, listed, typed,
-            ).singleOrNull()
+            )
         }
     }
 
@@ -155,8 +158,10 @@ class WorkerRecordSignIn(
     companion object {
         val CHOICE_TTL: Duration = Duration.ofMinutes(10)
         const val CHOICE_ATTEMPTS = 5
-        /** How many PINs one try is compared with; checking a PIN is slow on purpose. */
-        private const val MOST_ON_ONE_MOBILE = 20
+        /** Wrong tries on one mobile in 24 hours, over all its tickets. */
+        const val CHOICES_A_DAY = 15
+        /** How many people's PINs one try is compared with; checking a PIN is slow on purpose. */
+        private const val MOST_ON_ONE_MOBILE = 6
         val CODE_TTL: Duration = Duration.ofHours(24)
 
         /** The importer and the sign-in must index a registration number the same way. */

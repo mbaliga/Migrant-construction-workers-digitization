@@ -28,8 +28,8 @@ main() {
     git clone --depth 1 ${ANKITA_REF:+--branch "$ANKITA_REF"} "$repo" "$src"
   fi
   ln -sfn "$src/deploy/ankita" /usr/local/bin/ankita
-  # nightly backup at 02:30 India time (the server clock is UTC)
-  printf 'PATH=/usr/local/bin:/usr/bin:/bin\n0 21 * * * root ankita backup >/var/log/ankita-backup.log 2>&1\n' > /etc/cron.d/ankita-backup
+  # nightly backup at 02:30 India time (the server clock is UTC); every ten minutes the ids of deleted records, kept outside the database
+  printf 'PATH=/usr/local/bin:/usr/bin:/bin\n0 21 * * * root ankita backup >/var/log/ankita-backup.log 2>&1\n*/10 * * * * root ankita deleted >/dev/null 2>&1\n' > /etc/cron.d/ankita-backup
   ankita up
   echo "ankita beta server ready. Next: 'sudo ankita testers' and 'sudo ankita secrets'."
 }

@@ -117,12 +117,21 @@ API_URL="$URL" ML_WORKER_URL=http://127.0.0.1:9 CREDS="${SEED_OUT_DIR:?}/demo-cr
 echo "== backup and restore"
 objects() { docker run --rm -v ankita_s3data:/data:ro --entrypoint sh postgis/postgis:16-3.4 -c 'find /data -type f | sort | xargs -r sha256sum'; }
 bundles() { dc exec -T postgres psql -U bocw -d bocw -tAc 'SELECT count(*) FROM capture_bundle'; }
+old="$ANKITA_STATE/backups/ankita-20200101T000000Z.tar"; mkdir -p "$ANKITA_STATE/backups"; : > "$old"; touch -d '20 days ago' "$old"
 "$A" backup
+[ ! -e "$old" ] || { echo "FAIL: an old backup stays"; exit 1; }
 objects > "$T/before"; b="$(bundles)"
 [ -s "$T/before" ] || { echo "FAIL: no stored file to test with"; exit 1; }
 dc exec -T postgres psql -q -U bocw -d bocw -c 'CREATE TABLE restore_probe (x int)'
 docker run --rm -v ankita_s3data:/data --entrypoint sh postgis/postgis:16-3.4 -c 'find /data -type f -delete'
-"$A" restore "$(find "$ANKITA_STATE/backups" -name 'ankita-*.tar' | sort | tail -1)"
+# as if a record had been deleted for good after the backup, and then the database broke
+echo 00000000-0000-7000-8000-00000000dead >> "$ANKITA_STATE/deleted-records.txt"
+dc stop postgres; "$A" backup > /dev/null 2>&1 && { echo "FAIL: a backup without a database"; exit 1; }
+"$A" status 2>&1 | grep -q 'last backup' || { echo "FAIL: nobody hears of the failed backup"; exit 1; }
+"$A" restore "$(find "$ANKITA_STATE/backups" -name 'ankita-*.tar' | sort | tail -1)" | tee "$T/restore"
+grep -q 'could not be read before' "$T/restore" && grep -q '^1 records were deleted for good' "$T/restore" || { echo "FAIL: the restore does not say what came back"; exit 1; }
+grep -q dead "$ANKITA_STATE/deleted-again.txt" || { echo "FAIL: the deleted record is not listed"; exit 1; }
+"$A" backup; "$A" status 2>&1 | grep -q 'last backup' && { echo "FAIL: the warning stays"; exit 1; }
 wait_up
 objects > "$T/after"; cmp "$T/before" "$T/after"
 [ "$(bundles)" = "$b" ] || { echo "FAIL: bundle count changed"; exit 1; }
