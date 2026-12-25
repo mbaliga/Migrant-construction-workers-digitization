@@ -194,7 +194,7 @@ window.AnkitaOffice = function (app) {
     var out = b.parentNode.querySelector('.given'); b.disabled = true;
     return app.api('POST', '/v1/workers/' + b.getAttribute('data-signin') + '/sign-in-code').then(function (c) { out.innerHTML = '<div class="once" role="status">Code for this worker<bdi>' + esc(c.code) + '</bdi>It works once, for 24 hours. The worker picks “I have a code from Ankita’s staff” and then makes a PIN. It is not shown again.</div>'; }).finally(function () { b.disabled = false; });
   }
-  function hitch(e) { if (e.code !== 'ended') { var h = main.querySelector('#one .given') || main.querySelector('#hits'); h.innerHTML = '<p class="wrong" role="alert">' + esc(e.status === 422 ? 'Write a reason of at least 3 letters.' : e.status === 404 ? 'This worker is not in your districts.' : app.trouble(e)) + '</p>'; } }
+  function hitch(e) { if (e.code !== 'ended') { var h = main.querySelector('#one .given') || main.querySelector('#hits'); if (h) h.innerHTML = '<p class="wrong" role="alert">' + esc(e.status === 422 ? 'Write a reason of at least 3 letters.' : e.status === 404 ? 'This worker is not in your districts.' : app.trouble(e)) + '</p>'; } }
 
   /* ---------- people and roles: only the admin gets here ---------- */
   var MAY = { view_pii: 'Open a worker’s full details, with a reason', work_cases: 'Work on forms, cards and claims, put a worker’s name, age and mobile right, and give sign-in codes', hide_worker: 'Hide a record', manage_techs: 'Manage the field team', emulate_tech: 'See the app the way a field tech sees it',
@@ -210,7 +210,7 @@ window.AnkitaOffice = function (app) {
   // One send at a time, and the answer in the form it belongs to.
   function send(f, work) {
     var out = f.querySelector('.wrong'), bs = [].slice.call(f.querySelectorAll('button')); out.textContent = ''; bs.forEach(function (b) { b.disabled = true; });
-    return work().catch(function (e) { if (e.code !== 'ended') out.textContent = refusal(e); }).then(function () { bs.forEach(function (b) { b.disabled = false; }); });
+    return work().catch(function (e) { if (e.code === 'ended') return; out.textContent = refusal(e); if (!f.isConnected) said2('What you saved before you went on did not go through. ' + refusal(e)); }).then(function () { bs.forEach(function (b) { b.disabled = false; }); });
   }
   function people() {
     return Promise.all([app.api('GET', '/v1/admin/access/people'), app.api('GET', '/v1/admin/access/roles'), app.api('GET', '/v1/me/regions')]).then(function (r) {
@@ -570,7 +570,7 @@ window.AnkitaOffice = function (app) {
     main.addEventListener('click', function (e) { var b = e.target.closest('[data-view]'); if (b) main.dispatchEvent(new CustomEvent('ankita:view', { detail: b.getAttribute('data-view') })); });
   }
   main.onview && main.removeEventListener('ankita:view', main.onview);
-  main.onview = function (e) { [].forEach.call(main.querySelectorAll('.views button'), function (b) { b.disabled = true; }); var from = wanted; wanted = e.detail; go(e.detail).catch(function (x) { if (x.code !== 'ended') { wanted = from; [].forEach.call(main.querySelectorAll('.views button'), function (b) { b.disabled = false; }); said2(app.trouble(x)); } }); };
+  main.onview = function (e) { [].forEach.call(main.querySelectorAll('.views button'), function (b) { b.disabled = true; }); var from = wanted; wanted = e.detail; go(e.detail).catch(function (x) { if (x.code !== 'ended' && wanted === e.detail) { wanted = from; [].forEach.call(main.querySelectorAll('.views button'), function (b) { b.disabled = false; }); said2(app.trouble(x)); } }); };
   main.addEventListener('ankita:view', main.onview);
   var go = function (view) { return { figures: figures, claims: claims, forms: forms, sites: sites, changes: changes, people: people, deleting: deleting }[view](); };
 
@@ -582,12 +582,13 @@ window.AnkitaOffice = function (app) {
     // a short period still gets a two-week line, so that a trend can be seen
     var from = days(p.from, p.to) >= 7 ? p.from : plus(p.to, -13), ask = from < p.pFrom ? from : p.pFrom, mine = ++turn; main.querySelector('.metrics').classList.add('old');
     return app.api('GET', '/v1/admin/dashboard/activity?from=' + ask + '&to=' + p.to).then(function (d) {
-      if (mine !== turn) return; measures(d, p, from);
+      if (mine !== turn || !main.querySelector('.metrics')) return;      // they have gone on to another page
+      measures(d, p, from);
       var span = function (a, b) { return a === b ? nice(a, true) : nice(a, a.slice(0, 4) !== b.slice(0, 4)) + ' to ' + nice(b, true); };
       main.querySelector('#span').textContent = span(p.from, p.to) + ', compared with ' + span(p.pFrom, p.pTo) + '.' + (days(p.from, p.to) < 7 ? ' The lines show the last 14 days, with the chosen days marked.' : '');
     });
   }
-  function said(e) { if (e.code !== 'ended') { main.querySelector('.metrics').innerHTML = '<p class="wrong" role="alert">' + esc(app.trouble(e)) + '</p>'; main.querySelector('.metrics').classList.remove('old'); } }
+  function said(e) { if (e.code !== 'ended' && main.querySelector('.metrics')) { main.querySelector('.metrics').innerHTML = '<p class="wrong" role="alert">' + esc(app.trouble(e)) + '</p>'; main.querySelector('.metrics').classList.remove('old'); } }
 
   function figures() { return Promise.all([app.api('GET', '/v1/admin/dashboard/overview'), app.api('GET', '/v1/admin/dashboard/workers'), app.api('GET', '/v1/admin/dashboard/field-team'), app.me.capabilities.indexOf('manage_techs') >= 0 ? app.api('GET', '/v1/admin/techs?limit=50') : null, app.api('GET', '/v1/me/regions'), app.api('GET', '/v1/records/summary')]).then(function (r) {
     var over = r[0], people = r[1], cat = tile(over, 'category_totals');

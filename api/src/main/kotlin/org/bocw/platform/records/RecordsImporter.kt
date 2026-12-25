@@ -167,7 +167,7 @@ class RecordsImporter(
         if (erased && !lives(keys, name, key, registration, mobile)) {
             // a card number alone can have been on the wrong person, so that is only a guess
             val surely = keys.sure.any(::suppressed) || RemovedPerson.withMobile(blind, blind.name(w.name), mobile)?.let(::suppressed) == true
-            return left(if (surely) "removed_earlier" else "maybe_removed_earlier")
+            return left(if (surely) hiddenOr(name, mobile) else "maybe_removed_earlier")
         }
 
         val gone = seen(hidden, w, name, key, mobile)

@@ -175,6 +175,15 @@ try {
   for (let i = 0; !/S\*\*\* P\*\*\*/.test(await admin.text('.claims li')); i++) { if (i > 40) throw new Error('the started claim is not on the list: ' + (await admin.text('.claims')).slice(0, 500)); await new Promise((r) => setTimeout(r, 200)); if (await admin.js(`!!document.querySelector('[data-from]:last-of-type')`)) await admin.js(`document.querySelector('.row [data-from]:last-of-type').click()`); }
   ok("office: a death written down, and the nominee's claim from the start to the money");
 
+  // the figures take long, and somebody goes on: they stay on the page they chose, and nothing is said about the late answer
+  await admin.js(`(() => { window.held = []; window.real = window.fetch; window.fetch = (u, o) => /dashboard\\/activity/.test(u) ? new Promise((go) => held.push(() => go(real(u, o)))) : real(u, o); })()`);
+  for (const next of ['claims', 'sites']) {
+    await admin.click('[data-view=figures]'); await admin.until('held.length > 0', 'the figures are not asked for'); await admin.click(`[data-view=${next}]`); await admin.see(`[data-view=${next}][aria-current]`);
+    await admin.js('held.splice(0).forEach((go) => go())'); await new Promise((r) => setTimeout(r, 1500));
+    if (await admin.js(`!document.querySelector('[data-view=${next}][aria-current]') || !!document.querySelector('#note *')`)) throw new Error(`a late answer changed the page ${next}: ` + (await admin.text('main')).slice(0, 300));
+  }
+  await admin.js('(() => { window.fetch = window.real; })()'); ok('office: a late answer does not touch the page chosen after it');
+
   // hide, and bring back
   // their phone was lost: the page that was open there does nothing any more, and with the code and the PIN they are in again
   await helper.js(`document.querySelector('#found .step').open = true`); await helper.fill('#found [name=why]', 'entered twice'); await helper.click('#found .step .btn'); await helper.see('#ask', 'the sign-in, because the phone was lost');
