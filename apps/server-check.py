@@ -759,7 +759,7 @@ def work_on_the_claim():
     tap('^It has gone to the board$', scroll=True)
     see('^Written down: the claim has gone to the board', scroll=True)
     tap('^Person, family and nominee$', scroll=True)
-    see('^The worker is|^A woman$', scroll=True)
+    see('^The worker is|^A woman$')      # the page goes to where the part begins, though the one before was long
     tap('^A woman$', scroll=True)
     tap('^Save$', scroll=True)
     see('^Saved', scroll=True)

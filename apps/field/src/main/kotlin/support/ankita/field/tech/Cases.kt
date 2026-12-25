@@ -106,13 +106,22 @@ internal fun CaseStep(workerId: String) {
     val change: (Int, suspend () -> Unit) -> Unit = { done, block -> saved = null; work.go { block(); load(); saved = done } }
     fun toggle(name: String) { part = if (part == name) null else name; saved = null; if (case == null) work.go { load() } }
 
-    QuietButton(stringResource(R.string.f_case_claims), enabled = !work.busy, onClick = { toggle("claims") })
+    PartTitle(R.string.f_case_claims, part == "claims" && case != null, !work.busy) { toggle("claims") }
     case?.takeIf { part == "claims" }?.let { ClaimsPart(it, work.busy, change) }
-    QuietButton(stringResource(R.string.f_case_person), enabled = !work.busy, onClick = { toggle("person") })
+    PartTitle(R.string.f_case_person, part == "person" && case != null, !work.busy) { toggle("person") }
     case?.takeIf { part == "person" }?.let { PersonPart(it, work.busy, change) }
-    QuietButton(stringResource(R.string.f_case_death), enabled = !work.busy, onClick = { toggle("death") })
+    PartTitle(R.string.f_case_death, part == "death" && case != null, !work.busy) { toggle("death") }
     case?.takeIf { part == "death" }?.let { DeathPart(it, work.busy, change) }
     Answer(saved, work.error)
+}
+
+/** Opens one part and closes the one before. That one may have been long and further up, so the page goes to where the new part begins. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PartTitle(title: Int, open: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val here = remember { BringIntoViewRequester() }
+    Column(Modifier.bringIntoViewRequester(here)) { QuietButton(stringResource(title), enabled = enabled, onClick = onClick) }
+    LaunchedEffect(open) { if (open) here.bringIntoView() }
 }
 
 /** What a step did, or why it did not work. The parts above can be longer than the screen, so the page goes to where the answer is. */
