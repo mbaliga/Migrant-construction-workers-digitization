@@ -2095,8 +2095,10 @@ paths:
         \ or with `not_listed`), `other_district` with `by` (`mobile` or `name`: a\
         \ person whom the caller may not see; ask the worker. If they had a record\
         \ there, leave the form for somebody who sees both districts, who adds it\
-        \ with `worker_id`, and the record moves here), `person_differs` with the\
-        \ same and `differs`, `consent_withdrawn`, `consent_missing`, `not_ready_for_acceptance`,\
+        \ with `worker_id`, and the record moves here), `said_before` (the form says\
+        \ that the worker was registered before, and nobody fits: look again with\
+        \ `look_for`, or answer with `not_listed`), `person_differs` with the same\
+        \ and `differs`, `consent_withdrawn`, `consent_missing`, `not_ready_for_acceptance`,\
         \ `worker_already_attached`; 422 `validation_failed` naming the fields."
       operationId: record
       parameters:
@@ -3067,11 +3069,12 @@ paths:
         \ otherwise; 409 `tech_not_active`). `reason` 10-500 characters (422 `reason.too_short`).\
         \ Returns an access token of at most 10 minutes and NO refresh token: `sub`\
         \ = tech, `role` = field_tech, `act` = {sub, role} of the admin, `emu_sid`,\
-        \ `scope` = read, no `device_id`, `region_ids` = tech regions â© admin regions.\
-        \ With it only GET/HEAD on the tech app's read endpoints work; anything else\
-        \ is 403 `emulation_read_only`. Responses carry `X-Emulation-Session`. Starting\
-        \ a new session ends the admin's previous one. Audit `emulation.start`; every\
-        \ audited read during the session names the admin with `as_tech` and `emulation_session`."
+        \ `scope` = read, no `device_id`, `region_ids` = those of the tech that the\
+        \ admin has too. With it only GET/HEAD on the tech app's read endpoints work;\
+        \ anything else is 403 `emulation_read_only`. Responses carry `X-Emulation-Session`.\
+        \ Starting a new session ends the admin's previous one. Audit `emulation.start`;\
+        \ every audited read during the session names the admin with `as_tech` and\
+        \ `emulation_session`."
       operationId: start
       requestBody:
         content:
@@ -8169,6 +8172,11 @@ components:
           type: string
           description: "After 409 `maybe_listed` with `more`: the last digits of their\
             \ card number, to list only the people it fits"
+        look_for:
+          type: string
+          description: "After 409 `said_before`: look for the earlier record by another\
+            \ spelling of the name, the mobile they had, or the card number. Answers\
+            \ 409 `maybe_listed`, `other_district` or `said_before` with `looked`"
         version:
           type:
           - integer

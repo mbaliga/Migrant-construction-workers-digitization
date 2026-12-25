@@ -344,7 +344,7 @@ def sign(asks=False):
     unlock()
 
 
-def form(name, phone, asks=False):
+def form(name, phone, asks=False, before=False):
     """Enrols a made-up worker: the notice in Telugu, the worker's own yes, the details, the signature."""
     te = next(l for l in json.load(open(os.path.dirname(os.path.abspath(__file__)) + '/core-android/src/main/res/raw/consent_notice.json'))['languages'] if l['code'] == 'te')
     tap('^Enroll a worker$', scroll=True)
@@ -361,7 +361,7 @@ def form(name, phone, asks=False):
     fill(2, '34')
     shell('input', 'keyevent', '111')
     tap('^1 year$', scroll=True)
-    tap('^No, this is the first time$', scroll=True)
+    tap('^Yes, or they are not sure$' if before else '^No, this is the first time$', scroll=True)
     shot('field-form')
     tap('^Next$', scroll=True)
     sign(asks)
@@ -442,6 +442,29 @@ def enrol():
         fail('no code for the one who had the mobile first')
     shot('field-shared-mobile')
     done('field tech: two people on one mobile each get a record, and nobody is put into the record of the other by one tap')
+    tap('^Back$', scroll=True)
+    tap('^Back$', scroll=True)
+
+    # they were here before, under a name in another spelling and with another mobile: looked for once more, and no second record
+    form('Sample Erly', '6000009307', before=True)
+    see('The worker may have a record from before', seconds=40)
+    tap('^Back$', scroll=True)
+    tap('^Forms to finish: 1$', scroll=True)
+    tap('^Open and correct$', scroll=True)
+    see('6000009307', seconds=40)
+    tap('^Save and make the record$', scroll=True)
+    see('^A second record would keep', seconds=40, scroll=True)
+    see('^Look for their record$', scroll=True)
+    fill(sum(b.get('class') == 'android.widget.EditText' for b in nodes()) - 1, '6000009306')
+    shell('input', 'keyevent', '111')
+    tap('^Look for their record$', scroll=True)
+    see('^Has a record: age 34', seconds=40, scroll=True)
+    tap('^It is the same person', scroll=True)
+    tap('^I have looked twice', scroll=True, seconds=40)
+    see('Done: the worker has a record', seconds=40)
+    if not can_sign_in('6000009307'):
+        fail('the new mobile of somebody who has a record does not open it')
+    done('field tech: somebody who was here before keeps their one record, with their new mobile')
     tap('^Back$', scroll=True)
     tap('^Back$', scroll=True)
 

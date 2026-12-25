@@ -284,8 +284,10 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         val scheme = owner.queryForObject("SELECT id FROM scheme WHERE code = 'MARRIAGE_ASSISTANCE'", UUID::class.java)
         owner.update("INSERT INTO claim (id, worker_id, scheme_id, claimant_type, status) VALUES (?, ?, ?, 'worker', 'filed')", UUID.randomUUID(), w.id, scheme)
         assertEquals("claim_in_progress", chips()["MARRIAGE_ASSISTANCE"]!!["state_chip"].asText()); assertTrue(chips()["MARRIAGE_ASSISTANCE"]!!["claim_in_progress"].asBoolean())
-        // a paid claim reaches the one-claim limit after a recompute
+        // paid once: there can be a second daughter. Paid twice: that was all
         owner.update("UPDATE claim SET status = 'paid' WHERE worker_id = ?", w.id); recompute.recompute(w.id)
+        assertEquals("active", chips()["MARRIAGE_ASSISTANCE"]!!["state_chip"].asText())
+        owner.update("INSERT INTO claim (id, worker_id, scheme_id, claimant_type, status) VALUES (?, ?, ?, 'worker', 'paid')", UUID.randomUUID(), w.id, scheme); recompute.recompute(w.id)
         assertEquals("claimed", chips()["MARRIAGE_ASSISTANCE"]!!["state_chip"].asText())
         // 5 year term, so move the registration to end in 10 days: renewal due (inside 30 days)
         owner.update("UPDATE enrollment SET valid_until = ?, renewal_due_on = ? WHERE id = ?", java.sql.Date.valueOf(today().plusDays(10)), java.sql.Date.valueOf(today().minusDays(20)), w.enrollmentId)
