@@ -18,7 +18,7 @@ ws.onmessage = ({ data }) => {
   const m = JSON.parse(data);
   if (m.id) { const [ok, no] = waiting.get(m.id); waiting.delete(m.id); m.error ? no(new Error(m.error.message)) : ok(m.result); return; }
   if (m.method === 'Runtime.exceptionThrown') bad.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
-  if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !/status of 40[0139]/.test(m.params.entry.text)) bad.push(m.params.entry.text);
+  if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !/status of (40[0139]|422)/.test(m.params.entry.text)) bad.push(m.params.entry.text);
 };
 const send = (method, params = {}, sessionId) => new Promise((ok, no) => { waiting.set(++n, [ok, no]); ws.send(JSON.stringify({ id: n, method, params, sessionId })); });
 
@@ -97,6 +97,12 @@ try {
   ok(`admin: made a role and added a person: ${await admin.text('table.people tbody tr')}`);
   t = await tab(); await staff(t, '/ta/field', '6000009199', '730461', true); await t.see('.numbers'); await t.fill('#find [name=q]', 'ALOSMP/2025/01201'); await t.click('#find .btn'); await t.see('#found .step');
   if (await t.js(`document.querySelectorAll('#found .step').length !== 1 || !!document.querySelector('#requests *')`)) throw new Error('the new person sees more than their role gives'); ok('the new person made a PIN and may hide a record, but not delete one');
+
+  // a form from the field with a mobile that somebody else has (deploy/test.sh sent it): the office corrects it, and it becomes a record
+  await admin.click('[data-view=forms]'); await admin.see('[data-form]'); await admin.fits('the forms page'); await admin.click('[data-form]'); await admin.see('form.bundle'); await admin.click('form.bundle .btn'); await admin.see('[data-same]', 'the question whether it is the same person');
+  await admin.fill('form.bundle [name="worker.phone"]', '12'); await admin.click('form.bundle .btn'); await admin.js(`new Promise((ok, no) => { let i = 0; const f = () => /Mobile/.test(document.querySelector('form.bundle .wrong').textContent) ? ok() : i++ > 100 ? no(new Error('a wrong mobile is not named: ' + document.querySelector('form.bundle .wrong').textContent)) : setTimeout(f, 100); f(); })`);
+  await admin.fill('form.bundle [name="worker.phone"]', '6000009302'); await admin.click('form.bundle .btn'); await admin.see('#note .note', 'the record made from the form'); if (await admin.js(`!!document.querySelector('[data-form]')`)) throw new Error('the form still waits'); ok('office: put a form right, and it became a record');
+  t = await tab(); await t.go('/ta/worker'); await t.fill('[name=phone]', '6000009302'); await t.click('#ask .btn'); await t.fillWhen('#code [name=code]', OTP); await t.click('#code .btn'); await t.see('.card-state'); ok('that worker signs in with their own mobile');
 
   // hide, and bring back
   await t.js(`document.querySelector('#found .step').open = true`); await t.fill('#found [name=why]', 'entered twice'); await t.click('#found .step .btn'); await t.see('#found .found:not(:has(.btn))', 'the hidden record');

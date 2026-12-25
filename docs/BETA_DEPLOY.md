@@ -36,6 +36,10 @@ Any other provider works the same way: the script only needs a fresh Ubuntu 24.0
 | `ankita update` | backs up, fetches the current code, restarts |
 | `ankita reseed --yes` | wipes what testers typed and reloads the sample people |
 
+A deleted record stays in the backups until they are thrown away: 7 days on the server, and 7 more in the provider's snapshots of it. The privacy page
+says 14 days, so keep no more than 7 daily snapshots, delete manual ones, and change that page first if this ever changes. After `ankita restore`,
+records that were deleted since that backup are listed, to be deleted again.
+
 Backups stay on the same server, so also turn on the provider's automatic snapshots. A backup is useless without the two `BOCW_` keys from
 `ankita secrets`.
 

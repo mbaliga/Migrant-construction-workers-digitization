@@ -5,6 +5,7 @@ Usage (all output is JSON on stdout, nothing personal):
   smoke_sign.py login-signature <creds.json> <tech-index> <challenge_id> <nonce> <employee_code>
   smoke_sign.py shift <creds.json> <tech-index> check_in|check_out [--lat X --lng Y] [--at ISO]   (prints the request body)
   smoke_sign.py bundle <creds.json> <tech-index> <worker_id|-> <scan-file>
+  smoke_sign.py form <creds.json> <tech-index> <field=value>...      (a typed form with no scans)
 Needs `pip install cryptography`. Canonical JSON and signing rules: docs/signing.md.
 """
 import argparse
@@ -103,6 +104,13 @@ def main():
         digest = hashlib.sha256(canon(env).encode()).digest()
         body = canon(env)[:-1] + ',"payload_hash":"' + digest.hex() + '","signature":"' + sign(key, digest) + '"}'
         print(json.dumps({"bundle_id": env["id"], "scan_id": scan_id, "body": body}))
+    elif a.cmd == "form":
+        env = {
+            "id": uuid7(), "captured_at": now_iso(), "lat": Decimal(repr(t["site_lat"])), "lng": Decimal(repr(t["site_lng"])), "gps_accuracy_m": Decimal("9.0"),
+            "manifest": {"scans": [], "voice_notes": [], "fields": [{"field_key": k, "value": v, "source": "typed"} for k, v in (x.split("=", 1) for x in a.rest)]},
+        }
+        digest = hashlib.sha256(canon(env).encode()).digest()
+        print(canon(env)[:-1] + ',"payload_hash":"' + digest.hex() + '","signature":"' + sign(key, digest) + '"}')
     else:
         sys.exit("unknown command")
 

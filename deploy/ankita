@@ -189,8 +189,9 @@ T
     tar -C "$work" -cf "$work/all.tar" db.dump s3.tar
     file="$BACKUPS/ankita-$(date -u +%Y%m%dT%H%M%SZ).tar"
     mv "$work/all.tar" "$file"
-    # keep the newest $KEEP archives
+    # Keep the newest $KEEP archives, and none that is older than $KEEP days: the privacy page says how long a deleted record stays in a backup.
     find "$BACKUPS" -maxdepth 1 -type f -name 'ankita-*.tar' | sort -r | tail -n "+$((KEEP + 1))" | xargs -r rm --
+    find "$BACKUPS" -maxdepth 1 -type f -name 'ankita-*.tar' ! -path "$file" -mtime "+$((KEEP - 1))" -delete
     say "Backup written: $file"
     ;;
   restore)
@@ -199,6 +200,9 @@ T
     work="$(mktemp -d)"
     trap 'rm -r -- "${work:?}"' EXIT
     tar -C "$work" -xf "$src" db.dump s3.tar || die "not an ankita backup: $src"
+    # Records that were deleted for good after this backup come back with it. Their ids (nothing else) are written down before the database is replaced.
+    gone="$(dirname "$BACKUPS")/deleted-again.txt"
+    psql_q "SELECT worker_id FROM erase_request WHERE status = 'done'" > "$work/gone" 2>/dev/null || : > "$work/gone"
     dc stop caddy api ml-worker s3
     dc up -d --wait postgres
     dc exec -T postgres dropdb -U bocw --force bocw
@@ -208,7 +212,10 @@ T
       -c "find /data -mindepth 1 -delete && tar --xattrs --xattrs-include='user.*' -C /data -xf -" < "$work/s3.tar"
     dc up -d
     wait_api
+    psql_q "SELECT worker_id FROM erase_request WHERE status = 'done'" | sort > "$work/still"
+    sort -u "$work/gone" | sed '/^$/d' | comm -23 - "$work/still" > "$gone"
     say "Restored $src"
+    if [ -s "$gone" ]; then say "$(wc -l < "$gone" | tr -d ' ') records were deleted for good after this backup and are back now. Hide them and delete them again: $gone"; else rm -- "$gone"; fi
     ;;
   admin)
     [ -n "${1:-}" ] && [ -n "${2:-}" ] || die "who? ankita admin \"Full name\" MOBILE"

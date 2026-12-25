@@ -87,6 +87,27 @@ grep -q "Real records may not be loaded here" "$T/import" || { echo "FAIL: the i
 if dc logs 2>&1 | grep -qF -e "$(get BETA_TESTER_OTP)" -e "$(get BETA_ADMIN_HYD_PASSWORD)" -e "$(get BETA_STAFF_PIN)" -e "$(get BOCW_MASTER_KEY)"; then echo "FAIL: a secret is in the logs"; exit 1; fi
 echo "ok   no sign-in secret in the logs"
 
+echo "== forms from the field"
+CREDS="${SEED_OUT_DIR:?}/demo-credentials.json"
+CODE="$(jq -r '.techs[0].employee_code' "$CREDS")"
+expect 200 "a field tech asks to sign in" -X POST "$URL/v1/auth/tech/challenge" "${json[@]}" -d "{\"employee_code\":\"$CODE\"}"
+CID="$(jq -r .challenge_id "$T/body")"
+python3 scripts/smoke_sign.py login-signature "$CREDS" 0 "$CID" "$(jq -r .nonce "$T/body")" "$CODE" | jq -c --arg code "$CODE" --arg cid "$CID" '. + {employee_code: $code, challenge_id: $cid}' > "$T/login"
+expect 200 "and signs in with the phone's key" -X POST "$URL/v1/auth/tech/login" "${json[@]}" -d @"$T/login"
+TECH="$(jq -r .access_token "$T/body")"
+form() { # NAME PHONE: a typed form, the way the Field app sends it
+  python3 scripts/smoke_sign.py form "$CREDS" 0 "worker.full_name=$1" "worker.phone=$2" worker.age_declared=34 enrollment.membership_term=1y worker.preferred_language=te \
+    consent.enrollment=given consent.benefit_tracking=given consent.notice_version=test-1 consent.language=te consent.method=app_tap > "$T/form.json"
+}
+form "Sample Mason" 6000009301
+expect 201 "a form arrives" -X POST "$URL/v1/bundles" "${json[@]}" -H "authorization: Bearer $TECH" -d @"$T/form.json"
+[ "$(jq -r '.bundle.worker_id // "none"' "$T/body")" != none ] || { echo "FAIL: the form did not become a record: $(jq -r .bundle.record_problem "$T/body")"; exit 1; }
+expect 202 "that worker asks for a code" -X POST "$URL/v1/auth/worker/otp/request" "${json[@]}" -d '{"phone":"6000009301"}'
+expect 200 "and is in" -X POST "$URL/v1/auth/worker/otp/verify" "${json[@]}" -d "{\"phone\":\"6000009301\",\"code\":\"$(get BETA_TESTER_OTP)\"}"
+form "Sample Painter" 6000009301
+expect 201 "a second form with the same mobile" -X POST "$URL/v1/bundles" "${json[@]}" -H "authorization: Bearer $TECH" -d @"$T/form.json"
+[ "$(jq -r .bundle.record_problem "$T/body")" = duplicate_phone ] || { echo "FAIL: the second form does not say what is wrong"; cat "$T/body"; exit 1; }
+
 echo "== in a real browser"
 BASE="$APP" OTP="$(get BETA_TESTER_OTP)" PIN="$(get SEED_DEMO_PIN)" STAFF_PIN="$(get BETA_STAFF_PIN)" node web/test/browser.mjs
 
