@@ -550,3 +550,10 @@ One line per decision, grouped by module. Newest decisions are appended to their
 - Birth and marriage money follows the sentence on the screen: a woman worker, a wife (birth only), and up to two daughters of 18 or more; marriage is not for somebody with a husband or wife on record. A test goes through those cases
 - Whoever says that they registered before, or is not sure, gets no new record in silence: when nobody with the name, the age or the mobile fits, staff look again by another spelling, an old mobile or the card number, and only then make a new one (`said_before`, `look_for`)
 - A worker who comes in by a form has the name of the district written down, because the office's tables go by it
+- A form without a mobile, for somebody whose record has one, asks whether they still have it. If not, it is taken out, whoever has it is signed out, and staff give a code. Whichever way a mobile is changed, the old phone is signed out
+- A worker's details are put right on the open record of the office page, with the whole record in sight, not from a list of initials in the Field app
+- An invite code whose answer was lost works again for ten minutes, until somebody has signed in with it, and only the newest key counts
+- One number can work in the field and at the office: a lost phone or a new PIN counts for both
+- Staff can write down that a worker wants no reminders and no benefits worked out. The yes comes only from the worker again
+- A card can be put right while its renewal is with the board; the renewal is not touched
+- After a change without signal the Field app keeps its list in sight and fetches everything again at the next sync

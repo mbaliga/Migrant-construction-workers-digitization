@@ -102,6 +102,14 @@ class LocalMirror(private val store: MirrorStore) {
         }
     }
 
+    /** The copy may say something that the server does not: it stays in sight, and the next sync fetches everything again. */
+    fun fetchAgain() = synchronized(lock) {
+        building = null
+        buildingCursor = null
+        snapshot = snapshot.copy(cursor = null)
+        store.save(snapshot)
+    }
+
     fun reset() = synchronized(lock) {
         snapshot = MirrorSnapshot()
         building = null

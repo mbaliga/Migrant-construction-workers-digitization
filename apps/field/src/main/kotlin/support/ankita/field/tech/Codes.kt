@@ -109,7 +109,7 @@ internal fun CardStep(workerId: String) {
         val day = BoardDate.parse(on)
         val hasNumber = number.count(Char::isDigit) >= 4
         val whole = !busy && hasNumber && day != null && term.isNotEmpty()
-        fun write(renewed: Boolean, done: Int) = go(done) { app.core.api.card(workerId, number.trim(), day!!, term, renewed) }
+        fun write(renewed: Boolean, done: Int, right: Boolean = false) = go(done) { app.core.api.card(workerId, number.trim(), day!!, term, renewed, right) }
         Text(stringResource(R.string.f_card_step), style = MaterialTheme.typography.titleMedium)
         card?.let { Text(stringResource(if (dates.over) R.string.f_card_over else R.string.f_card_until, BoardDate.write(it.validUntil!!)), style = MaterialTheme.typography.bodyLarge) }
         Text(
@@ -140,15 +140,19 @@ internal fun CardStep(workerId: String) {
             Choice(term == "1y", stringResource(R.string.f_term_1)) { term = "1y" }
             Choice(term == "5y", stringResource(R.string.f_term_5)) { term = "5y" }
             when {
-                way?.status == "captured" -> QuietButton(stringResource(R.string.f_card_right), enabled = whole, onClick = { write(false, R.string.f_card_right_done) })
+                way?.status == "captured" -> QuietButton(stringResource(R.string.f_card_right), enabled = whole, onClick = { write(false, R.string.f_card_right_done, right = true) })
                 way != null -> {
                     BigButton(stringResource(R.string.f_card_yes), enabled = whole, onClick = { write(card != null, R.string.f_card_yes_done) })
                     if (!no) QuietButton(stringResource(R.string.f_card_no_answer), enabled = !busy, onClick = { no = true })
                     else QuietButton(stringResource(R.string.f_card_no_sure), enabled = !busy, onClick = { go(R.string.f_card_refused) { app.core.api.cardStep(way.id, way.version, "rejected") } })
+                    if (card != null) {
+                        Text(stringResource(R.string.f_card_wrong_now), style = MaterialTheme.typography.bodyLarge)
+                        QuietButton(stringResource(R.string.f_card_right), enabled = whole, onClick = { write(false, R.string.f_card_right_done, right = true) })
+                    }
                 }
                 card != null -> {
                     BigButton(stringResource(R.string.f_card_renewed), enabled = whole && on != card.enrolledOn?.let(BoardDate::write), onClick = { write(true, R.string.f_card_renewed_done) })
-                    QuietButton(stringResource(R.string.f_card_right), enabled = whole, onClick = { write(false, R.string.f_card_right_done) })
+                    QuietButton(stringResource(R.string.f_card_right), enabled = whole, onClick = { write(false, R.string.f_card_right_done, right = true) })
                 }
                 else -> {
                     BigButton(stringResource(R.string.f_card_write), enabled = whole, onClick = { write(false, R.string.f_card_yes_done) })

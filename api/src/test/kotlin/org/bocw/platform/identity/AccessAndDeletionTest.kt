@@ -132,6 +132,18 @@ class AccessAndDeletionTest : EnrollmentTestBase() {
     }
 
     @Test
+    fun `one number in the field and at the office is one phone and one PIN`() {
+        val phone = randomPhone(); val field = addPerson(phone, roleId("Field tech"), newRegion()); val office = addPerson(phone, roleId("Admin"))
+        val f = login(phone, "field").expect(200).body(); val o = login(phone, "office").expect(200).body()
+        post("/v1/admin/access/people/office/$office/lost-phone", superToken()).expect(200)
+        assertNotNull(owner.queryForObject("SELECT revoked_at FROM device WHERE id = ?::uuid", java.sql.Timestamp::class.java, f["device_id"].asText()))
+        for (s in listOf(f, o)) post("/v1/auth/refresh", null, mapOf("refresh_token" to s["refresh_token"].asText())).expect(401)
+        val again = login(phone, "office").expect(200).body()
+        post("/v1/admin/access/people/field/$field/setup", superToken()).expect(200)
+        post("/v1/auth/refresh", null, mapOf("refresh_token" to again["refresh_token"].asText())).expect(401)
+    }
+
+    @Test
     fun `a field tech who moves to another district while checked in can check in there`() {
         val here = fixture(); val there = newRegion()
         assertEquals(201, checkIn(here, payload(here, clock.now)).response.status)

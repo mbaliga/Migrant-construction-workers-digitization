@@ -311,6 +311,7 @@ class EnrollmentService(
             val waiting = all.firstOrNull { it.status == "captured" || it.status == "submitted" }
             val held = all.filter { it.status == "approved" }.maxByOrNull { it.enrolledOn!! }
             val over = all.filter { it.status == "lapsed" && it.enrolledOn != null }.maxByOrNull { it.enrolledOn!! }
+            if (req.right) return@runAsCurrent putRight(held ?: over ?: throw ConflictException("There is no card to put right", "no_card_yet"), number, on, term)
             if (!req.renewed) (held ?: over?.takeIf { waiting == null })?.let { return@runAsCurrent putRight(it, number, on, term) }
             all.mapNotNull { it.enrolledOn }.maxOrNull()?.let { if (on <= it) throw PiiAccess.validation("enrollment.enrolled_on", "enrolled_on.not_newer") }
             val form = waiting ?: UUID.fromString(Uuid7.generate()).let { id ->

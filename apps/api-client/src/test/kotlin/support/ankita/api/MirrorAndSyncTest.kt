@@ -55,6 +55,12 @@ class MirrorAndSyncTest {
         // A restart mid-snapshot starts the snapshot again from the last complete cursor.
         val m2 = LocalMirror(store)
         assertEquals("c3", m2.cursor)
+
+        // No signal after a change: the list stays in sight, and the next sync fetches everything again.
+        m2.fetchAgain()
+        assertNull(m2.cursor); assertEquals(2, m2.rows("worker").size)
+        m2.apply(page(listOf(worker("w3", "Ravi Teja", "9012", version = 5)), "c4", more = false, initial = true))
+        assertEquals(listOf("w3"), m2.rows("worker").map { it.id })
     }
 
     @Test

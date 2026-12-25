@@ -303,7 +303,7 @@ class AccessAdminService(
         val bidx = rls.run(RlsContext.system()) { jdbc.queryForObject("SELECT phone_bidx FROM ${if (kind == "field") "field_tech" else "admin_user"} WHERE id = ?", ByteArray::class.java, id) }
             ?: throw invalid("phone", "phone.required")
         pins.open(bidx, a.subject, replace = true)
-        people().filter { it.kind == kind && it.id == id }.forEach { endSessions(it.kind, it.id, "pin_reset") }
+        both(kind, id).forEach { (k, i) -> endSessions(k, i, "pin_reset") }
         audit.record("staff.open_setup", kind, id)
         return find(kind, id)
     }
@@ -312,10 +312,22 @@ class AccessAdminService(
     fun lostPhone(kind: String, id: UUID): PersonView {
         admin()
         find(kind, id)
-        if (kind == "field") rls.run(RlsContext.system()) { jdbc.update("UPDATE device SET revoked_at = ?, version = version + 1 WHERE tech_id = ? AND revoked_at IS NULL", ts(clock.instant()), id) }
-        endSessions(kind, id, "phone_lost")
+        both(kind, id).forEach { (k, i) ->
+            if (k == "field") rls.run(RlsContext.system()) { jdbc.update("UPDATE device SET revoked_at = ?, version = version + 1 WHERE tech_id = ? AND revoked_at IS NULL", ts(clock.instant()), i) }
+            endSessions(k, i, "phone_lost")
+        }
         audit.record("staff.lost_phone", kind, id)
         return find(kind, id)
+    }
+
+    /** One number can be a field tech and somebody at the office: what happens to the phone or the PIN happens to both. */
+    private fun both(kind: String, id: UUID): Set<Pair<String, UUID>> = rls.run(RlsContext.system()) {
+        val table = if (kind == "field") "field_tech" else "admin_user"
+        jdbc.query(
+            """SELECT 'field', o.id FROM field_tech o JOIN $table me ON me.phone_bidx = o.phone_bidx WHERE me.id = ? AND o.deleted_at IS NULL
+               UNION ALL SELECT 'office', o.id FROM admin_user o JOIN $table me ON me.phone_bidx = o.phone_bidx WHERE me.id = ? AND o.deleted_at IS NULL""",
+            { rs, _ -> rs.getString(1) to rs.getObject(2, UUID::class.java) }, id, id,
+        ).toSet() + (kind to id)
     }
 
     private fun tidy(bidx: ByteArray?) {

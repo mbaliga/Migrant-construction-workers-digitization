@@ -114,6 +114,10 @@ internal fun CaseStep(workerId: String) {
 private fun ClaimsPart(c: WorkerCase, busy: Boolean, change: (Int, suspend () -> Unit) -> Unit) {
     val app = LocalFieldApp.current
     if (c.stopped) Text(stringResource(R.string.f_case_stopped), style = MaterialTheme.typography.bodyLarge)
+    else if (!c.dead) {
+        var sure by remember(c) { mutableStateOf(false) }
+        QuietButton(stringResource(if (sure) R.string.f_case_stop_sure else R.string.f_case_stop), enabled = !busy, onClick = { if (sure) change(R.string.f_case_stop_done) { app.core.api.caseStop(c.workerId) } else sure = true })
+    }
     c.claims.forEach { claim ->
         Text(claim.schemeName, style = MaterialTheme.typography.titleMedium)
         ClaimSteps(claim, busy, change)
@@ -175,13 +179,15 @@ private fun PersonPart(c: WorkerCase, busy: Boolean, change: (Int, suspend () ->
     val app = LocalFieldApp.current
     var gender by remember(c) { mutableStateOf(c.gender) }
     var age by remember(c) { mutableStateOf(c.age?.toString().orEmpty()) }
+    var name by remember(c) { mutableStateOf("") }
     Text(stringResource(R.string.f_case_why), style = MaterialTheme.typography.bodyLarge)
     Text(stringResource(R.string.f_case_sex), style = MaterialTheme.typography.titleMedium)
     SEX.forEach { (code, word) -> Choice(gender == code, stringResource(word)) { gender = code } }
     if (!c.birthDateKnown) InputField(age, { age = it.filter(Char::isDigit).take(3) }, stringResource(R.string.f_case_age), keyboard = KeyboardType.Number)
     val years = age.toIntOrNull().takeIf { !c.birthDateKnown && it != c.age }
-    BigButton(stringResource(R.string.f_case_save), enabled = !busy && (years != null || (gender != null && gender != c.gender)), onClick = {
-        change(R.string.f_case_saved) { app.core.api.casePerson(c.workerId, CasePersonBody(gender.takeIf { it != c.gender }, years)) }
+    InputField(name, { name = it.take(100) }, stringResource(R.string.f_case_name))
+    BigButton(stringResource(R.string.f_case_save), enabled = !busy && (years != null || name.isNotBlank() || (gender != null && gender != c.gender)), onClick = {
+        change(R.string.f_case_saved) { app.core.api.casePerson(c.workerId, CasePersonBody(gender.takeIf { it != c.gender }, years, name.trim().ifEmpty { null })) }
     })
     HorizontalDivider()
     if (!c.dead) MobileForm(c, busy, change)

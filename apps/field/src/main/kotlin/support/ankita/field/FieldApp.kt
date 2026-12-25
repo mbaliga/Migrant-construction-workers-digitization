@@ -183,15 +183,15 @@ class FieldApp : Application(), SyncAgentProvider {
         return r
     }
 
-    /** What was typed is not in the record: the phone shows the server's words again, or nothing when it has none for this tech. */
+    /** What was typed is not in the record: the phone shows the server's words again, or nothing when it has none for this tech. Without signal just now, the next sync brings them. */
     private suspend fun asOnServer(worker: String) {
         try {
             val now = core.api.worker(worker).value
             mirror.patchLocal("worker", worker, JsonObject(mapOf("trade" to JsonPrimitive(now.trade), "present_district" to JsonPrimitive(now.presentDistrict))))
         } catch (e: ApiException) {
-            if (e.isNotFound) mirror.removeLocal("worker", worker)
+            if (e.isNotFound) mirror.removeLocal("worker", worker) else mirror.fetchAgain()
         } catch (e: OfflineException) {
-            mirror.removeLocal("worker", worker)
+            mirror.fetchAgain()
         }
     }
 

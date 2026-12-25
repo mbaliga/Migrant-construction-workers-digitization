@@ -136,7 +136,7 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
             try {
                 block()
             } catch (e: ApiException) {
-                clash = e.problem?.takeIf { e.code in setOf("duplicate_phone", "person_differs", "maybe_listed", "other_district", "said_before") }
+                clash = e.problem?.takeIf { e.code in setOf("duplicate_phone", "person_differs", "maybe_listed", "other_district", "said_before", "old_mobile") }
                 if (e.code == "version_conflict") { version = 0; reload++ }       // the office was at it meanwhile: show what is there now
                 error = context.getString(OutWords.reason(e.code) ?: ErrorText.of(e))
             } catch (e: Exception) {
@@ -238,7 +238,7 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
                         clash?.let { c ->
                             val looked = c.code == "person_differs"
                             c.existingInitials?.let { Text(stringResource(R.string.f_form_whose, it, c.existingAge?.toString() ?: "–"), style = MaterialTheme.typography.titleMedium) }
-                            c.existingWorkerId?.let { worker ->
+                            c.existingWorkerId?.takeIf { c.code != "old_mobile" }?.let { worker ->
                                 QuietButton(stringResource(if (looked) R.string.f_form_same_sure else R.string.f_form_same), enabled = !busy, onClick = { make(said.copy(workerId = worker, samePerson = true.takeIf { looked })) })
                             }
                             c.listed.forEach { p ->
@@ -265,6 +265,10 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
                                 QuietButton(stringResource(R.string.f_form_elsewhere_no), enabled = !busy, onClick = {
                                     make(said.copy(workerId = null, samePerson = null, notListed = true, sharedPhone = true.takeIf { c.by == "mobile" } ?: said.sharedPhone))
                                 })
+                            } else if (c.code == "old_mobile") {
+                                Text(stringResource(R.string.f_form_old_mobile, c.phoneEnds.orEmpty()), style = MaterialTheme.typography.titleMedium)
+                                QuietButton(stringResource(R.string.f_form_old_mobile_gone), enabled = !busy, onClick = { make(said.copy(oldMobile = "gone")) })
+                                QuietButton(stringResource(R.string.f_form_old_mobile_keep), enabled = !busy, onClick = { make(said.copy(oldMobile = "keep")) })
                             } else if (c.code == "said_before") {
                                 Text(stringResource(if (c.looked) R.string.f_form_before_none else R.string.f_form_before), style = MaterialTheme.typography.bodyLarge)
                                 InputField(earlier, { earlier = it.take(100) }, stringResource(R.string.f_form_before_box))

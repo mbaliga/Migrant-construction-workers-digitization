@@ -329,6 +329,7 @@ class WorkerService(
         if (newStatus != null && newStatus !in STATUSES) issues += ValidationIssue.error("worker.status", "status.invalid", "Not a valid status.")
         if (issues.hasErrors()) throw validationFailed(issues)
         val values = LinkedHashMap(parsed.values)
+        var otherPhone = false
 
         val outcome = try {
             tx.runAsCurrent {
@@ -336,6 +337,7 @@ class WorkerService(
                 if (raw.version != version) throw staleVersion(raw.version)
                 val rc = columns.forRow("worker", id, id)
                 val extra = mutableListOf<ValidationIssue>()
+                otherPhone = "phone" in values && rc.dec("phone_enc", raw.phoneEnc) != values["phone"]
                 if ("dob" in values || "age_declared" in values) {
                     val dob = if ("dob" in values) values["dob"] as LocalDate? else rc.dec("dob_enc", raw.dobEnc)?.let { LocalDate.parseIsoOrNull(it) }
                     val age = if ("age_declared" in values) values["age_declared"] as Int? else raw.ageDeclared
@@ -370,6 +372,7 @@ class WorkerService(
         } catch (e: DataIntegrityViolationException) {
             if (e.message?.contains("consent_required") == true) throw consentRequired(emptyList()) else throw e
         }
+        if (outcome.third && otherPhone) tokens.revokeForSubject("worker", id, "phone_changed")      // by whichever way: whoever holds the old phone is signed out
         if (outcome.third) audit.record("worker.update", "worker", id, detail = mapOf("fields" to (fieldNames.sorted() + listOfNotNull(newStatus?.let { "status" })).joinToString(",")))
         val detail = readBack(actor, id)
         val warnings = (issues + outcome.first).filter { it.severity == org.bocw.shared.validation.Severity.WARNING }.map { IssueDto.of(it) } + outcome.second
@@ -403,6 +406,13 @@ class WorkerService(
             sets.keys
         }
         if (changed.isNotEmpty()) audit.record("worker.update", "worker", id, detail = mapOf("fields" to changed.sorted().joinToString(",")))
+    }
+
+    /** The name was written wrongly: the whole name, as it should be. */
+    fun rename(id: UUID, name: String) {
+        WorkerWrites.require()
+        val version = tx.runAsCurrent { repo.find(id)?.version } ?: throw NotFoundException("Worker not found", "worker_not_found")
+        patch(id, com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("version", version).put("full_name", name.trim()))
     }
 
     /** The worker's mobile: a new one, one they share ([shared], after the 409), or none. Whoever holds the old phone is signed out. */

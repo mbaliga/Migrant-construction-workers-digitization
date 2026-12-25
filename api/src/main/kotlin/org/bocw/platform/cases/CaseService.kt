@@ -74,7 +74,8 @@ data class WorkerCase(
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
-data class CasePersonRequest(@field:Schema(allowableValues = ["female", "male", "other"]) val gender: String? = null, val age: Int? = null)
+data class CasePersonRequest(@field:Schema(allowableValues = ["female", "male", "other"]) val gender: String? = null, val age: Int? = null,
+    @field:Schema(description = "When it is written wrongly: the whole name, as it should be") val name: String? = null)
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class CasePhoneRequest(
@@ -105,7 +106,7 @@ data class CaseDeathRequest(val diedOn: LocalDate? = null, @field:Schema(descrip
 @Service
 class CaseService(
     private val named: NamedParameterJdbcTemplate, private val tx: RlsTransactions, private val audit: AuditService, private val clock: Clock,
-    private val workers: WorkerService, private val family: FamilyService, private val schemes: SchemesService, private val claims: ClaimService,
+    private val workers: WorkerService, private val family: FamilyService, private val consents: org.bocw.platform.enrollment.ConsentService, private val schemes: SchemesService, private val claims: ClaimService,
     private val events: DomainEvents, private val tokens: TokenService, private val eligibility: org.bocw.platform.eligibility.EligibilityRecomputeService,
 ) {
     private class Person(val status: String, val gender: String?, val birthYear: Int?, val birthDateKnown: Boolean, val diedOn: LocalDate?, val stopped: Boolean)
@@ -153,12 +154,22 @@ class CaseService(
     )
 
     fun setPerson(id: UUID, req: CasePersonRequest) = write(id) {
-        if (req.gender == null && req.age == null) throw PiiAccess.validation("gender", "nothing_to_change")
-        workers.describe(id, req.gender, req.age)
+        val name = req.name?.trim()?.ifEmpty { null }
+        if (req.gender == null && req.age == null && name == null) throw PiiAccess.validation("gender", "nothing_to_change")
+        if (req.gender != null || req.age != null) workers.describe(id, req.gender, req.age)
+        if (name != null) workers.rename(id, name)
     }
 
     /** A new SIM, a lost phone, or no phone any more. Whoever holds the old one is signed out. */
     fun setPhone(id: UUID, req: CasePhoneRequest) = write(id) { workers.setPhone(id, req.phone?.trim()?.ifEmpty { null }, req.shared) }
+
+    /** The worker says no to being told what they can get: the same as their own "stop" in the app. The yes comes back in the app, or with a new form. */
+    fun stop(id: UUID) = write(id) {
+        val yes = tx.runAsCurrent {
+            named.query("SELECT id FROM consent WHERE worker_id = :w AND purpose = 'benefit_tracking' AND given_by = 'self' AND withdrawn_at IS NULL AND deleted_at IS NULL LIMIT 1", mapOf("w" to id)) { rs, _ -> rs.getObject(1, UUID::class.java) }.firstOrNull()
+        }
+        if (yes != null) consents.withdraw(id, yes)
+    }
 
     /** Not for field techs: they see one district, and nobody takes a record away from another one by themselves. */
     fun setDistrict(id: UUID, req: CaseDistrictRequest) {
@@ -254,6 +265,11 @@ class CaseController(private val cases: CaseService) {
         description = "Ends every sign-in of the worker, so a lost phone is out. 409 `duplicate_phone` when somebody else has this number: send `shared: true` when both use it. Without `phone` the worker signs in with a code from staff.",
     )
     fun phone(@PathVariable id: UUID, @RequestBody req: CasePhoneRequest) = cases.setPhone(id, req)
+
+    @PostMapping("/v1/workers/{id}/case/stop")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "The worker wants no reminders and no list of benefits any more", description = "Withdraws their yes to `benefit_tracking`, as the worker app does. Nothing happens when they have said so already. The yes comes back from the worker: in the app, or with a new form.")
+    fun stop(@PathVariable id: UUID) = cases.stop(id)
 
     @PutMapping("/v1/workers/{id}/case/district")
     @ResponseStatus(HttpStatus.NO_CONTENT)

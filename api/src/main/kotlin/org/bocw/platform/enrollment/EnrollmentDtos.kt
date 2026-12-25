@@ -182,6 +182,7 @@ data class CardRequest(
     val registrationNo: String? = null, @field:Schema(description = "The day of the approval or of the renewal, as on the card") val approvedOn: LocalDate? = null,
     @field:Schema(allowableValues = ["1y", "5y"], description = "Needed for somebody without a form; otherwise as on the form before") val membershipTerm: String? = null,
     @field:Schema(description = "The card was renewed: a new membership starts. Without it the number, the date and the term of the current card are put right") val renewed: Boolean = false,
+    @field:Schema(description = "Only put the current or last card right, also while a form is on its way to the board: that form stays as it is. 409 `no_card_yet`") val right: Boolean = false,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)

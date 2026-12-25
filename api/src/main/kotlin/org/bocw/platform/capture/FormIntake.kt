@@ -74,12 +74,13 @@ class FormIntake(
      * [existing]: it is this person, who has a record already. When the name or the age on the form is another one, that is only taken with [sure]:
      * somebody has looked at both and says so. [sharesPhone]: it is somebody else on the same mobile. [notListed]: they are none of those with a
      * record and the same name. [cardEnds]: of those, only show the ones whose card number ends like this. [lookFor]: look for the earlier record by this
-     * instead of by the name on the form: another spelling, the mobile they had, or the card number.
+     * instead of by the name on the form: another spelling, the mobile they had, or the card number. [oldMobile]: the form knows no mobile and the record
+     * has one: they still have it (`keep`), or not any more (`gone`).
      */
     fun finish(
-        id: UUID, existing: UUID? = null, sure: Boolean = false, sharesPhone: Boolean = false, version: Int? = null, notListed: Boolean = false, cardEnds: String? = null, lookFor: String? = null,
+        id: UUID, existing: UUID? = null, sure: Boolean = false, sharesPhone: Boolean = false, version: Int? = null, notListed: Boolean = false, cardEnds: String? = null, lookFor: String? = null, oldMobile: String? = null,
     ): FormRecordResponse = try {
-        make(id, existing, sure, sharesPhone, version, notListed, cardEnds?.filter { it.isDigit() }?.takeLast(4)?.ifEmpty { null }, lookFor?.trim()?.take(100)?.ifEmpty { null })
+        make(id, existing, sure, sharesPhone, version, notListed, cardEnds?.filter { it.isDigit() }?.takeLast(4)?.ifEmpty { null }, lookFor?.trim()?.take(100)?.ifEmpty { null }, oldMobile)
     } catch (raw: ApiException) {
         val e = if (raw.code == "duplicate_phone") whoHasIt(raw, existing) else raw
         // the lists show why it waits NOW, not why it waited when it came in
@@ -87,7 +88,7 @@ class FormIntake(
         throw e
     }
 
-    private fun make(id: UUID, existing: UUID?, sure: Boolean, sharesPhone: Boolean, version: Int?, notListed: Boolean, cardEnds: String?, lookFor: String?): FormRecordResponse {
+    private fun make(id: UUID, existing: UUID?, sure: Boolean, sharesPhone: Boolean, version: Int?, notListed: Boolean, cardEnds: String?, lookFor: String?, oldMobile: String?): FormRecordResponse {
         val actor = CurrentActor.requireStaffPerm(Perms.WORK_CASES, Role.FIELD_TECH, Role.SUPER_ADMIN, Role.STATE_ADMIN, Role.DISTRICT_COORDINATOR)
         CurrentActor.requireNotEmulated()
         var linked = false
@@ -103,7 +104,7 @@ class FormIntake(
                 if (version != null && version != form.version) throw ConflictException("The form changed since version $version", "version_conflict", mapOf("current_version" to form.version))
                 if (!form.ready) throw ConflictException("Something in the form is still being read, or needs somebody's look", "not_ready_for_acceptance")
                 val given = consent(form)
-                val worker = if (existing != null) known(existing, form, given, sure, sharesPhone) else { if (!notListed) onTheList(form, sharesPhone, cardEnds, lookFor); create(form, sharesPhone) }
+                val worker = if (existing != null) known(existing, form, given, sure, sharesPhone, oldMobile) else { if (!notListed) onTheList(form, sharesPhone, cardEnds, lookFor); create(form, sharesPhone) }
                 // they were in another district before: the record comes to where they are now, or nobody here could go on with it
                 if (existing != null) form.regionId?.let { moved = workers.move(worker, it) }
                 given.forEach { consents.give(worker, it) }
@@ -223,7 +224,7 @@ class FormIntake(
         return p
     }
 
-    private fun known(id: UUID, form: BundleService.Form, given: List<ConsentRequest>, sure: Boolean, sharesPhone: Boolean): UUID {
+    private fun known(id: UUID, form: BundleService.Form, given: List<ConsentRequest>, sure: Boolean, sharesPhone: Boolean, oldMobile: String?): UUID {
         val p = compare(id, form, sure)
         // a yes that is older than their own "no" does not open the record again
         val latest = named.query(
@@ -238,9 +239,21 @@ class FormIntake(
             form.fields["worker.preferred_language"]?.trim()?.lowercase()?.takeIf { it.matches(Regex("[a-z]{2,3}")) }, onlyEmpty = true,
         )
         // somebody from the list with a new number, or with none until now: this is the one they use
-        form.fields["worker.phone"]?.ifBlank { null }?.let { workers.setPhone(id, it, sharesPhone) }
+        val typed = form.fields["worker.phone"]?.ifBlank { null }
+        if (typed != null) workers.setPhone(id, typed, sharesPhone)
+        else mobileOf(id)?.let { old ->
+            // a lost SIM still opens the record for whoever has it, and the worker would be sent away with "sign in with your mobile"
+            when (oldMobile) {
+                "keep" -> Unit
+                "gone" -> workers.setPhone(id, null)
+                else -> throw ConflictException("The record has a mobile and the form says that there is none", "old_mobile", mapOf("existing_worker_id" to id.toString(), "phone_ends" to old.takeLast(3)))
+            }
+        }
         return id
     }
+
+    private fun mobileOf(id: UUID): String? = named.query("SELECT phone_enc FROM worker WHERE id = :w", mapOf("w" to id)) { rs, _ -> java.util.Optional.ofNullable(rs.getBytes(1)) }
+        .firstOrNull()?.orElse(null)?.let { columns.forRow("worker", id, id).dec("phone_enc", it) }
 
     /** Enough to recognise somebody by, and no more: initials and the age. */
     private fun shown(p: Person): Map<String, Any?> {

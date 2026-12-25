@@ -87,6 +87,7 @@ data class FormRecordRequest(
     @field:Schema(description = "Without `worker_id`, after 409 `maybe_listed`: they are none of the people with a record and the same name (`listed`), nor the one in another district (`other_district`)") val notListed: Boolean = false,
     @field:Schema(description = "After 409 `maybe_listed` with `more`: the last digits of their card number, to list only the people it fits") val cardEnds: String? = null,
     @field:Schema(description = "After 409 `said_before`: look for the earlier record by another spelling of the name, the mobile they had, or the card number. Answers 409 `maybe_listed`, `other_district` or `said_before` with `looked`") val lookFor: String? = null,
+    @field:Schema(description = "With `worker_id`, after 409 `old_mobile`: they still have the mobile in the record (`keep`), or not any more (`gone`: it is taken out, whoever has it is signed out, and the answer says `staff_code`)", allowableValues = ["keep", "gone"]) val oldMobile: String? = null,
     @field:Schema(description = "The version of the form that was looked at: 409 `version_conflict` when it has changed since") val version: Int? = null,
 )
 

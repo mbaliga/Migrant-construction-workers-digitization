@@ -35,6 +35,8 @@ data class Problem(
     val by: String? = null,
     /** With `said_before`: somebody has looked again already, and found nobody. */
     val looked: Boolean = false,
+    /** With `old_mobile`: how the mobile in the record ends. */
+    val phoneEnds: String? = null,
 ) {
     val statusCode: Int? get() = (status as? JsonPrimitive)?.intOrNull
 }

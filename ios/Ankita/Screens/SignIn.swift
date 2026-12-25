@@ -376,6 +376,11 @@ struct NewPinScreen: View {
                     }
                     .disabled(code.count < 6 || pin.count < 4)
                     SampleButton(line: "sample_code") { code = SampleServer.code }
+                    BigButton(title: app.words("code_again"), symbol: "arrow.clockwise", kind: .quiet) {
+                        guard let number = Rules.phone(phone) else { return }
+                        code = ""
+                        work.run { try await app.api.requestCode(phone: number, forNewPin: true) }
+                    }
                 } else {
                     BigButton(title: app.words("send_code"), symbol: "message.fill", isBusy: work.isBusy) {
                         guard let number = Rules.phone(phone) else { return work.problem = "bad_phone" }

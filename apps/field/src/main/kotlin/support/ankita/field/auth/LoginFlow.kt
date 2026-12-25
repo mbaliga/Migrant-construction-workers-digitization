@@ -142,7 +142,7 @@ private fun JoinScreen(prefill: String?, onBack: () -> Unit, onJoined: () -> Uni
                     app.core.api.techLogin(employee, r.deviceId, fresh)
                     onJoined()
                 } catch (e: Exception) {
-                    error = context.getString(noLock(e) ?: ErrorText.of(e))
+                    error = context.getString(noLock(e) ?: if ((e as? ApiException)?.code == "invalid_enrollment_code") R.string.f_join_wrong else ErrorText.of(e))
                 } finally {
                     busy = false
                 }

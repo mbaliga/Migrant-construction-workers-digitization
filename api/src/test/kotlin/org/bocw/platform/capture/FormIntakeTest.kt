@@ -167,7 +167,10 @@ class FormIntakeTest : CaptureTestBase() {
         assertEquals(1, owner.queryForObject("SELECT count(*) FROM audit_log WHERE action = 'worker.move' AND entity_id = ?", Int::class.java, worker))
         // the tech here can go on by themselves now
         assertEquals("maybe_listed", json(record(without.id, techTok(here)))["code"].asText())
-        assertEquals(worker.toString(), json(record(without.id, techTok(here), worker))["worker_id"].asText())
+        // this form says that they have no mobile, and their record has one: somebody asks them
+        fun mobile(said: String?) = json(mvc.perform(postJson("/v1/bundles/${without.id}/record", mapOf("worker_id" to worker, "old_mobile" to said), techTok(here))).andReturn())
+        mobile(null).let { assertEquals("old_mobile", it["code"].asText()); assertEquals(phone.takeLast(3), it["phone_ends"].asText()) }
+        mobile("keep").let { assertEquals(worker.toString(), it["worker_id"].asText()); assertEquals("phone", it["sign_in"].asText()) }
         assertEquals(1, workers(here.region)); assertEquals(0, workers(before.region))
         assertTrue(workerLogin("+91$phone").has("access_token"))
     }
@@ -256,6 +259,19 @@ class FormIntakeTest : CaptureTestBase() {
         val b = json(createBundle(fx, spec))["bundle"]
         assertNull(b["worker_id"]); assertNull(b["record_problem"])
         assertEquals("not_ready_for_acceptance", json(record(spec.id, techTok(fx)))["code"].asText())
+    }
+
+    @Test
+    fun `a worker who has lost the mobile in their record is not sent away with it`() {
+        val fx = fixture(); val old = phone10(); val name = ravi
+        val worker = UUID.fromString(json(createBundle(fx, BundleSpec(fields = typed(old, name))))["bundle"]["worker_id"].asText())
+        val finder = workerLogin("+91$old")
+        val form = BundleSpec(fields = typed(null, name)); createBundle(fx, form)
+        assertEquals("old_mobile", json(record(form.id, techTok(fx), worker))["code"].asText())
+        val done = json(mvc.perform(postJson("/v1/bundles/${form.id}/record", mapOf("worker_id" to worker, "old_mobile" to "gone"), techTok(fx))).andReturn())
+        assertEquals(worker.toString(), done["worker_id"].asText()); assertEquals("staff_code", done["sign_in"].asText())
+        assertNull(owner.queryForObject("SELECT phone_bidx FROM worker WHERE id = ?", ByteArray::class.java, worker))
+        assertEquals(401, mvc.perform(postJson("/v1/auth/refresh", mapOf("refresh_token" to finder["refresh_token"].asText()))).andReturn().response.status)
     }
 
     @Test
@@ -377,7 +393,12 @@ class FormIntakeTest : CaptureTestBase() {
         ).andReturn().response.status
         fun another(): com.fasterxml.jackson.databind.JsonNode { val spec = BundleSpec(fields = typed(phone, name)); createBundle(fx, spec); return json(record(spec.id, techTok(fx), worker)) }
         fun forms() = owner.queryForList("SELECT status FROM enrollment WHERE worker_id = ? ORDER BY created_at, id", String::class.java, worker)
+        fun right(on: java.time.LocalDate) = mvc.perform(
+            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/v1/workers/$worker/card").contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(mapOf("registration_no" to number, "approved_on" to on, "right" to true))).header("Authorization", "Bearer ${techTok(fx)}"),
+        ).andReturn().response.status
         val today = java.time.LocalDate.now()
+        assertEquals(409, right(today.minusDays(100)), "no card yet, so nothing to put right: the form stays with the board")
         assertEquals(200, card(today.minusDays(100)), "the form was with the board: this is its answer"); assertEquals(listOf("approved"), forms())
         assertFalse(another()["new_form"].asBoolean(), "the card is good for months"); assertEquals(1, forms().size)
         // the date was a slip of the pen: the card ends next week
@@ -385,6 +406,9 @@ class FormIntakeTest : CaptureTestBase() {
         assertTrue(another()["new_form"].asBoolean()); assertEquals(listOf("approved", "captured"), forms())
         assertFalse(another()["new_form"].asBoolean(), "one form is on its way already")
         assertEquals(200, card(today.minusDays(357)), "the current card can still be put right"); assertEquals(listOf("approved", "captured"), forms())
+        // over already, and the renewal is with the board: putting the old card right does not answer the board's question
+        owner.update("UPDATE enrollment SET status = CASE status WHEN 'captured' THEN 'submitted' ELSE 'lapsed' END WHERE worker_id = ?", worker)
+        assertEquals(200, right(today.minusDays(356))); assertEquals(listOf("approved", "submitted"), forms())
         assertEquals(200, card(today, renewed = true)); assertEquals(listOf("lapsed", "approved"), forms())
         assertEquals(422, card(today.minusDays(400), renewed = true), "a renewal is never older than the card before")
     }

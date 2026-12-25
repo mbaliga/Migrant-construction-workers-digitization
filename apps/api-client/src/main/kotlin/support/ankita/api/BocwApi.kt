@@ -236,8 +236,8 @@ class BocwApi(
     suspend fun setCardNumber(workerId: String, number: String) = sendUnit("PUT", "/v1/workers/${seg(workerId)}/card-number", body(CardNumberBody(number)))
 
     /** The number and the date on the card, for whoever has one: the answer to a form, a mistake put right, or a renewal. */
-    suspend fun card(workerId: String, number: String, approvedOn: String, term: String, renewed: Boolean) {
-        send<JsonObject>("PUT", "/v1/workers/${seg(workerId)}/card", body(CardBody(number, approvedOn, term, renewed)))
+    suspend fun card(workerId: String, number: String, approvedOn: String, term: String, renewed: Boolean, right: Boolean = false) {
+        send<JsonObject>("PUT", "/v1/workers/${seg(workerId)}/card", body(CardBody(number, approvedOn, term, renewed, right)))
     }
 
     /** What became of the form at the board: `submitted`, or `rejected`. What an approval says goes to [card]. */
@@ -283,6 +283,7 @@ class BocwApi(
 
     suspend fun case(workerId: String): WorkerCase = send("GET", "/v1/workers/${seg(workerId)}/case")
     suspend fun casePerson(workerId: String, person: CasePersonBody) = sendUnit("PUT", "/v1/workers/${seg(workerId)}/case/person", body(person))
+    suspend fun caseStop(workerId: String) = sendUnit("POST", "/v1/workers/${seg(workerId)}/case/stop", body(JsonObject(emptyMap())))
     suspend fun casePhone(workerId: String, phone: CasePhoneBody) = sendUnit("PUT", "/v1/workers/${seg(workerId)}/case/phone", body(phone))
     suspend fun addRelative(workerId: String, relative: CaseRelativeBody) = sendUnit("POST", "/v1/workers/${seg(workerId)}/case/family", body(relative))
     suspend fun removeRelative(workerId: String, relativeId: String) = sendUnit("DELETE", "/v1/workers/${seg(workerId)}/case/family/${seg(relativeId)}", null)
@@ -387,11 +388,6 @@ class BocwApi(
 
     suspend fun endEmulation(sessionId: String) =
         sendUnit("POST", "/v1/admin/emulation/${seg(sessionId)}/end", body(JsonObject(emptyMap())))
-
-    suspend fun adminOverrideWorker(id: String, version: Int, fields: WorkerFields): WorkerWriteResponse {
-        require(fields.reason != null) { "reason is required" }
-        return send("PATCH", "/v1/admin/workers/${seg(id)}", body(fields.copy(version = null)), ifMatch = version)
-    }
 
     suspend fun conflicts(status: String = "open", limit: Int = 50, offset: Int = 0): ConflictPage =
         send("GET", url("/v1/admin/conflicts") {

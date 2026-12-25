@@ -55,6 +55,13 @@ class CaseTest : EnrollmentTestBase() {
         assertEquals("not_eligible", case(id, tech.token).benefit("MATERNITY")["state_chip"].asText())
         assertEquals("worker.age_declared", problemFields(put("/v1/workers/$id/case/person", tech.token, mapOf("age" to 12)).expect(422)).single().first)
         put("/v1/workers/$id/case/person", tech.token, mapOf("gender" to "robot")).expect(422)
+        put("/v1/workers/$id/case/person", tech.token, mapOf("name" to "Fakename Written Right")).expect(204)
+        assertEquals("Fakename Written Right", get("/v1/workers/$id", tech.token).expect(200).body()["full_name"].asText())
+        // they want none of it any more, and somebody at the office writes it down
+        assertFalse(case(id, tech.token)["stopped"].asBoolean())
+        repeat(2) { post("/v1/workers/$id/case/stop", tech.token).expect(204) }
+        assertTrue(case(id, tech.token)["stopped"].asBoolean())
+        post("/v1/workers/$id/case/stop", workerToken(id)).expect(403); post("/v1/workers/$id/case/stop", newTechIn().token).expect(404)
         put("/v1/workers/$id/case/person", tech.token, emptyMap<String, Any>()).expect(422)
         val exact = workerId(createWorker(tech))
         assertEquals("birth_date_known", put("/v1/workers/$exact/case/person", tech.token, mapOf("age" to 40)).expect(409).body()["code"].asText())
@@ -188,6 +195,12 @@ class CaseTest : EnrollmentTestBase() {
         set(id, "phone" to "12").expect(422)
         val new = randomPhone(); set(id, "phone" to new).expect(204)
         assertEquals(0, signedIn(id)); assertEquals(new, get("/v1/workers/$id", tech.token).expect(200).body()["phone"].asText())
+
+        // by the other way too
+        tokens.issueNewSession(AuthenticatedPrincipal(id, Role.WORKER)); fun version() = get("/v1/workers/$id", tech.token).expect(200).body()["version"].asInt()
+        patch("/v1/workers/$id", tech.token, mapOf("version" to version(), "phone" to new)).expect(200); assertEquals(1, signedIn(id), "the same number is no change")
+        val newest = randomPhone(); patch("/v1/workers/$id", tech.token, mapOf("version" to version(), "phone" to newest)).expect(200); assertEquals(0, signedIn(id))
+        set(id, "phone" to new).expect(204)
 
         val brother = workerId(createWorker(tech))
         assertEquals("duplicate_phone", set(brother, "phone" to new).expect(409).body()["code"].asText())

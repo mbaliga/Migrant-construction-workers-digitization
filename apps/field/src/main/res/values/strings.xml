@@ -8,6 +8,7 @@
     <string name="f_tech_sign_in">Sign in with fingerprint</string>
     <string name="f_signed_in_as">Field tech %1$s</string>
     <string name="f_join_title">Join as a field tech</string>
+    <string name="f_join_wrong">This code or this staff number is not right, or the code is too old or used up. Ask the office for a new code.</string>
     <string name="f_join_hint">Enter your employee code and the invite code from the office. This phone creates a key that only your fingerprint can use.</string>
     <string name="f_employee_code">Employee code</string>
     <string name="f_invite_code">Invite code</string>
@@ -22,7 +23,6 @@
     <string name="f_tab_overview">Overview</string>
     <string name="f_tab_team">Team</string>
     <string name="f_tab_conflicts">Conflicts</string>
-    <string name="f_tab_add">Add worker</string>
     <string name="f_today_title">Today</string>
     <string name="f_shift_open">On shift since %1$s</string>
     <string name="f_shift_none">Not checked in</string>
@@ -59,7 +59,6 @@
     <string name="f_worker_schemes">Schemes (needs signal)</string>
     <string name="f_trade">Trade</string>
     <string name="f_district">District</string>
-    <string name="f_move_on_web">In another district now? Open the record on the office page of the website and move it there.</string>
     <string name="f_moved_district">Do they live in another district now? The district office moves the whole record.</string>
     <string name="f_save_offline">Save (sends when there is signal)</string>
     <string name="f_queued">Saved on this phone; waiting to send</string>
@@ -119,6 +118,10 @@
     <string name="f_to_send_more">The first 100 are shown.</string>
     <string name="f_why_listed">Somebody with this name has a record already. Is it the same person?</string>
     <string name="f_why_elsewhere">There may be a record of this worker in another district. Ask them: did they register with Ankita somewhere else before?</string>
+    <string name="f_why_old_mobile">The form says that they have no mobile, but their record has one.</string>
+    <string name="f_form_old_mobile">In their record is a mobile ending in %1$s. Do they still have it? Whoever has it can open their record.</string>
+    <string name="f_form_old_mobile_gone">Not any more: take it out</string>
+    <string name="f_form_old_mobile_keep">They still have it: leave it there</string>
     <string name="f_why_before">The worker may have a record from before, but nobody here fits. Look once more, or make a new record.</string>
     <string name="f_form_before">A second record would keep their card and their money apart. Ask for their card, the mobile they had, or how their name was written then.</string>
     <string name="f_form_before_none">Nobody fits that either. Try something else, or make a new record.</string>
@@ -189,11 +192,6 @@
     <string name="f_conflicts_title">Changes that collided</string>
     <string name="f_conflicts_none">Nothing waits. The office page on the web decides which change stays.</string>
     <string name="f_conflict_line">%1$s · fields: %2$s</string>
-    <string name="f_add_title">Correct a worker</string>
-    <string name="f_override">Correct an existing worker</string>
-    <string name="f_pick_worker">Pick a worker</string>
-    <string name="f_override_note">Leave a box empty to keep what is there.</string>
-    <string name="f_override_saved">Saved as an office correction</string>
     <string name="f_more">More</string>
     <string name="f_load_more">Load more</string>
     <string name="f_find_title">Not on this phone?</string>
@@ -339,7 +337,11 @@
     <string name="f_case_claims">Benefits and claims</string>
     <string name="f_case_person">Person, family and nominee</string>
     <string name="f_case_death">The worker has died</string>
-    <string name="f_case_stopped">The worker has stopped this: no benefits are worked out and no SMS is sent, until they say yes again.</string>
+    <string name="f_case_stop">They want no reminders and no list of benefits</string>
+    <string name="f_case_stop_sure">Yes, stop it: no benefits are shown and no SMS is sent</string>
+    <string name="f_case_stop_done">Written down. They can say yes again in the app, or with a new form.</string>
+    <string name="f_case_name">Name, only if it is written wrongly: the whole name</string>
+    <string name="f_case_stopped">The worker has stopped this: no benefits are worked out and no SMS is sent, until they say yes again, in the app or with a new form.</string>
     <string name="f_case_can">Can be asked for now</string>
     <string name="f_case_not_open">Not open now</string>
     <string name="f_case_why">Which benefits fit depends on this. Leave empty what nobody knows.</string>

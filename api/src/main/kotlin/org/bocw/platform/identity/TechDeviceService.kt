@@ -111,15 +111,17 @@ class TechDeviceService(
 
     fun enroll(body: EnrollDeviceBody): EnrollDeviceResponse {
         val now = clock.instant()
-        class Code(val id: UUID, val hash: ByteArray)
+        class Code(val id: UUID, val hash: ByteArray, val used: java.sql.Timestamp?)
         val (tech, code) = asSystem {
             val tech = techByCode(body.employeeCode)
             val code = tech?.takeIf { it.status in ENROLLABLE }?.let { t ->
                 jdbc.query(
-                    """SELECT id, code_hash FROM tech_enrollment_code
-                       WHERE tech_id = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ? AND failed_attempts < max_attempts
-                       ORDER BY created_at DESC LIMIT 1""",
-                    { rs, _ -> Code(rs.getObject(1, UUID::class.java), rs.getBytes(2)) }, t.id, ts(now),
+                    // the answer can be lost on a weak network: until somebody has signed in with it, the same code works again for ten minutes
+                    """SELECT c.id, c.code_hash, c.used_at FROM tech_enrollment_code c
+                       WHERE c.tech_id = ? AND c.revoked_at IS NULL AND c.expires_at > ? AND c.failed_attempts < c.max_attempts
+                         AND (c.used_at IS NULL OR (c.used_at > ? AND NOT EXISTS (SELECT 1 FROM device d WHERE d.tech_id = c.tech_id AND d.enrolled_at >= c.used_at AND d.last_seen_at IS NOT NULL)))
+                       ORDER BY c.created_at DESC LIMIT 1""",
+                    { rs, _ -> Code(rs.getObject(1, UUID::class.java), rs.getBytes(2), rs.getTimestamp(3)) }, t.id, ts(now), ts(now.minus(AGAIN)),
                 ).firstOrNull()
             }
             tech to code
@@ -133,10 +135,12 @@ class TechDeviceService(
         val deviceId = UUID.fromString(Uuid7.generate())
         var activated = false
         asSystem {
+            val used = jdbc.update("UPDATE tech_enrollment_code SET used_at = ? WHERE id = ? AND used_at IS NOT DISTINCT FROM ?::timestamptz AND revoked_at IS NULL", ts(now), code.id, code.used)
+            if (used != 1) throw UnauthorizedException("Invalid or expired enrolment code", "invalid_enrollment_code")
+            // the key of the try before, whose answer never arrived, opens nothing
+            code.used?.let { jdbc.update("UPDATE device SET revoked_at = ?, version = version + 1 WHERE tech_id = ? AND enrolled_at >= ? AND last_seen_at IS NULL AND revoked_at IS NULL", ts(now), tech.id, it) }
             val dup = jdbc.queryForObject("SELECT count(*) FROM device WHERE public_key = ? AND revoked_at IS NULL", Int::class.java, der)!!
             if (dup > 0) throw ConflictException("This key is already enrolled", "device_key_exists")
-            val used = jdbc.update("UPDATE tech_enrollment_code SET used_at = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL", ts(now), code.id)
-            if (used != 1) throw UnauthorizedException("Invalid or expired enrolment code", "invalid_enrollment_code")
             jdbc.update(
                 "INSERT INTO device (id, tech_id, model, android_version, public_key, enrolled_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 deviceId, tech.id, body.model, body.androidVersion, der, ts(now), tech.id,
@@ -269,6 +273,7 @@ class TechDeviceService(
     companion object {
         /** Statuses that may receive an enrolment code / enrol a device (enrolment flips invited -> active). */
         val ENROLLABLE = setOf("active", "invited")
+        val AGAIN: Duration = Duration.ofMinutes(10)
 
         /** No 0/O/1/I/L: codes are read aloud and typed by hand. */
         const val CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"

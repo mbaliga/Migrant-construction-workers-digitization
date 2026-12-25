@@ -79,8 +79,16 @@ class TechDeviceFlowTest : IdentityTestBase() {
         assertEquals(400, bad.response.status)
         assertEquals("invalid_public_key", json(bad)["code"].asText())
         // lower-case / no hyphen is accepted, then it is spent
-        assertEquals(201, enroll(code.lowercase().replace("-", ""), emp, newEcKeyPair()).response.status)
+        val first = json(enroll(code.lowercase().replace("-", ""), emp, newEcKeyPair()))["device_id"].asText()
+        // the answer never arrived: the same code again within ten minutes, and only the newer key counts; once somebody has signed in, never again
+        val kp = newEcKeyPair(); val second = enroll(code, emp, kp); assertEquals(201, second.response.status)
+        assertNotNull(owner.queryForObject("SELECT revoked_at FROM device WHERE id = ?::uuid", java.sql.Timestamp::class.java, first))
+        assertEquals(200, techLogin(emp, json(second)["device_id"].asText(), kp).response.status)
         assertEquals(401, enroll(code, emp, newEcKeyPair()).response.status)
+        // nobody signed in, but it is long ago
+        val old = json(issueCode(superToken(), techId))["code"].asText(); assertEquals(201, enroll(old, emp, newEcKeyPair()).response.status)
+        owner.update("UPDATE tech_enrollment_code SET used_at = used_at - interval '11 minutes' WHERE tech_id = ? AND used_at IS NOT NULL", techId)
+        assertEquals(401, enroll(old, emp, newEcKeyPair()).response.status)
         // expiry
         val code2 = json(issueCode(superToken(), techId))["code"].asText()
         owner.update("UPDATE tech_enrollment_code SET expires_at = now() - interval '1 minute' WHERE tech_id = ? AND used_at IS NULL", techId)
