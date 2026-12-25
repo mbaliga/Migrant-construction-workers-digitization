@@ -47,6 +47,7 @@ enum APIError: Error, Equatable {
             case (_, "more_digits_needed"): "e_whole"
             case (_, "invalid_code"): "e_staff"
             case (_, "no_worker_record"): "e_no_record"
+            case (_, "too_many_tries"): "e_tries"
             case (401, _): "e_code"
             case (403, _): "e_forbidden"
             case (404, _): "e_missing"

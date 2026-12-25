@@ -31,7 +31,7 @@ data class Problem(
     val statusCode: Int? get() = (status as? JsonPrimitive)?.intOrNull
 }
 
-@Serializable data class ListedPerson(val workerId: String, val village: String? = null, val district: String? = null, val cardEnds: String? = null, val phoneEnds: String? = null)
+@Serializable data class ListedPerson(val workerId: String, val village: String? = null, val district: String? = null, val age: Int? = null, val cardEnds: String? = null, val phoneEnds: String? = null)
 
 @Serializable data class ProblemFieldError(val field: String? = null, val code: String? = null)
 

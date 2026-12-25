@@ -1,6 +1,8 @@
 package support.ankita.field.tech
 
 import android.content.Context
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -159,6 +161,23 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
         sent = Sent.Done(r.workerId, code = r.signIn == "staff_code" || answer.sharedPhone == true, others = r.sharesWith.takeIf { answer.sharedPhone == true }, nothingNew = r.newForm == false)
     }
 
+    fun sign() = work {
+        val yes = if (agreed) WorkerForm.consent(notice, language, played) else old.filterKeys { it.startsWith(WorkerForm.CONSENT) }.toList()
+        val body = seal(app, context, formId, form().fields() + yes)
+        if (body == null) {
+            error = context.getString(R.string.f_location_none)
+            return@work
+        }
+        // stored before it is sent: whatever happens to the connection, the form is on this phone
+        app.outbox.add(OutItem(formId, OutItem.FORM, body, Instant.now().toString(), label = name.trim()))
+        (again as? FormSource.OnPhone)?.let { app.outbox.remove(it.id) }
+        sent = send(app, context, formId, noPhone)
+    }
+    // the form says where it was signed: asked for here, because a tech may enrol before their first check-in
+    val location = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (Locator.allowed(context)) sign() else error = context.getString(R.string.f_location_form)
+    }
+
     // the app was closed while this form was on its way: it is not signed a second time
     LaunchedEffect(Unit) {
         if (sent == null && onServer == null && (app.outbox.find(formId) != null || app.answerTo(formId) != null)) work { sent = send(app, context, formId, noPhone) }
@@ -218,7 +237,7 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
                             c.listed.forEach { p ->
                                 Text(
                                     listOfNotNull(
-                                        stringResource(R.string.f_form_listed, listOfNotNull(p.village, p.district).joinToString(", ").ifEmpty { "–" }),
+                                        stringResource(R.string.f_form_listed, listOfNotNull(p.age?.let { stringResource(R.string.f_form_age, it.toString()) }, p.village, p.district).joinToString(", ").ifEmpty { "–" }),
                                         p.cardEnds?.let { stringResource(R.string.f_form_card_ends, it) }, p.phoneEnds?.let { stringResource(R.string.f_form_phone_ends, it) },
                                     ).joinToString(" · "),
                                     style = MaterialTheme.typography.titleMedium,
@@ -236,18 +255,7 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
                     Text(stringResource(R.string.f_step_sign), style = MaterialTheme.typography.titleMedium)
                     Text(listOf(name.trim(), if (noPhone) stringResource(R.string.f_no_phone) else phone, age).joinToString(" · "), style = MaterialTheme.typography.bodyLarge)
                     BigButton(stringResource(R.string.f_sign_and_send), icon = Icons.Filled.Lock, enabled = !busy, onClick = {
-                        work {
-                            val yes = if (agreed) WorkerForm.consent(notice, language, played) else old.filterKeys { it.startsWith(WorkerForm.CONSENT) }.toList()
-                            val body = seal(app, context, formId, form().fields() + yes)
-                            if (body == null) {
-                                error = context.getString(R.string.f_location_none)
-                                return@work
-                            }
-                            // stored before it is sent: whatever happens to the connection, the form is on this phone
-                            app.outbox.add(OutItem(formId, OutItem.FORM, body, Instant.now().toString(), label = name.trim()))
-                            (again as? FormSource.OnPhone)?.let { app.outbox.remove(it.id) }
-                            sent = send(app, context, formId, noPhone)
-                        }
+                        if (Locator.allowed(context)) sign() else location.launch(Locator.ASK)
                     })
                     QuietButton(stringResource(support.ankita.core.R.string.core_back), { step = DETAILS }, enabled = !busy)
                 }

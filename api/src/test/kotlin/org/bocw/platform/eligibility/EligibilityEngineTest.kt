@@ -116,6 +116,10 @@ class EligibilityEngineTest {
         assertEquals("Registration lapsed on 15 Mar 2027 — renew to restore", lapsed.reason)
         assertEquals("lapsed", lapsed.reasonCode)
         assertEquals(EligibilityState.NOT_ELIGIBLE, one(input("2027-03-15", listOf(rule()))).state)
+        // the new form is with the board: they are not told to renew again. For somebody who has died it changes nothing
+        val waiting = one(input("2027-03-15", listOf(rule()), listOf(enr("2026-03-14"), enr(null, status = "submitted"))))
+        assertEquals(EligibilityState.UNLOCKS_ON, waiting.state); assertEquals("pending_approval", waiting.reasonCode); assertEquals(null, waiting.unlocksOn)
+        assertEquals("lapsed", one(input("2028-01-01", listOf(death), listOf(enr("2026-03-14"), enr(null, status = "submitted")), nominees = listOf(nominee), status = "deceased", deceasedOn = "2027-09-01")).reasonCode)
     }
 
     @Test fun `active death benefit rechecks the day after the registration ends`() {

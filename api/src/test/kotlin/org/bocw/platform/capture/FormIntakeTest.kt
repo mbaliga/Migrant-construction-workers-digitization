@@ -121,6 +121,20 @@ class FormIntakeTest : CaptureTestBase() {
     }
 
     @Test
+    fun `a renewal form of somebody without a mobile does not make a second person`() {
+        val fx = fixture(); val name = "Test Renewer ${UUID.randomUUID().toString().filter { it.isLetter() }.take(6)}"
+        val worker = UUID.fromString(json(createBundle(fx, BundleSpec(fields = typed(null, name))))["bundle"]["worker_id"].asText())
+        owner.update("UPDATE enrollment SET status = 'approved', registration_no = 'TEST/RENEW/4711', enrolled_on = current_date - 400, valid_until = current_date - 35, renewal_due_on = current_date - 65 WHERE worker_id = ?", worker)
+        val again = BundleSpec(fields = typed(null, name))
+        assertEquals("maybe_listed", json(createBundle(fx, again))["bundle"]["record_problem"].asText())
+        val asked = json(record(again.id, techTok(fx)))["listed"].single()
+        assertEquals(worker.toString(), asked["worker_id"].asText()); assertEquals("4711", asked["card_ends"].asText()); assertEquals(34, asked["age"].asInt())
+        assertEquals(worker.toString(), json(record(again.id, techTok(fx), worker))["worker_id"].asText())
+        assertEquals(listOf("approved", "captured"), owner.queryForList("SELECT status FROM enrollment WHERE worker_id = ? ORDER BY created_at", String::class.java, worker))
+        assertEquals(1, workers(fx.region))
+    }
+
+    @Test
     fun `the office finishes a form in its districts under its own name, and only with the right to work on forms`() {
         val fx = fixture(); val taken = phone10(); createBundle(fx, BundleSpec(fields = typed(taken)))
         val spec = BundleSpec(fields = typed(taken)); createBundle(fx, spec)

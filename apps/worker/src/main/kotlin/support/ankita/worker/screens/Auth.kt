@@ -193,6 +193,7 @@ private fun WhichWorker(ticket: String, onBack: () -> Unit, onChosen: suspend ()
                             "wrong_digits" -> R.string.w_last_wrong
                             "more_digits_needed" -> R.string.w_last_whole
                             "invalid_choice_ticket" -> R.string.w_staff_wrong_code
+                            "too_many_tries" -> R.string.w_err_tries
                             else -> ErrorText.of(e)
                         },
                     )

@@ -213,6 +213,9 @@ class EligibilityEngine {
         steps += if (needApproved) EngineStep("registration", "Enrollment", "registration_approved", "met")
         else EngineStep("registration", "Enrollment", "registration_not_required", "not_applicable")
         if (RuleConditions.NOT_LAPSED in cond.requires && m.started) {
+            // the date is over, and the new form is on its way: nobody is told to renew a second time
+            if (m.valid == null && m.pending && !ctx.deceased) return listOf(RR(EligibilityState.UNLOCKS_ON, null, "pending_approval", "Unlocks after board approval of the renewal", rule, recheck,
+                steps + EngineStep("registration_valid", "Enrollment", "pending_approval", "pending")))
             if (m.valid == null) return listOf(notEligible(rule, recheck, "lapsed", "Registration lapsed on ${fmt(m.lapsedOn!!)} — renew to restore",
                 steps + EngineStep("registration_valid", "EnrollmentStatus_lapsed", "lapsed", "not_met")))
             steps += EngineStep("registration_valid", "EnrollmentStatus_approved", "registration_valid", "met")

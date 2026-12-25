@@ -127,8 +127,9 @@ class FormIntake(
     }
 
     /**
-     * People came to the NGO's camps before this app was there, and are on its list with a name, often without a mobile. A second record for one of
-     * them would keep their card and their benefits apart, so somebody has to say that it is not one of those.
+     * People came to the NGO's camps before this app was there, and are on its list with a name, often without a mobile. Others have a record from an
+     * earlier form: a renewal comes in as a new form too. A second record for one of them would keep their card and their benefits apart, so somebody
+     * has to say that it is not one of those.
      */
     private fun onTheList(form: BundleService.Form, sharesPhone: Boolean) {
         val name = form.fields["worker.full_name"]?.let(columns.blind::name) ?: return
@@ -137,17 +138,20 @@ class FormIntake(
         if (phone != null && !sharesPhone && named.queryForObject("SELECT count(*) FROM worker WHERE phone_bidx = :b AND deleted_at IS NULL", mapOf("b" to phone), Int::class.java)!! > 0) return
         val born = form.fields["worker.age_declared"]?.trim()?.toIntOrNull()?.let { Instant.now(clock).atZone(Biz.IST).year - it }
         val same = named.query(
-            """SELECT w.id, r.village_enc, r.registration_no_enc, w.phone_enc, w.present_district, r.id FROM worker w JOIN camp_record r ON r.worker_id = w.id AND r.deleted_at IS NULL
+            """SELECT w.id, r.village_enc, r.registration_no_enc, w.phone_enc, w.present_district, r.id, w.birth_year,
+                      (SELECT e.registration_no FROM enrollment e WHERE e.worker_id = w.id AND e.deleted_at IS NULL AND e.registration_no IS NOT NULL ORDER BY e.enrolled_on DESC NULLS LAST, e.id DESC LIMIT 1)
+                 FROM worker w LEFT JOIN camp_record r ON r.worker_id = w.id AND r.deleted_at IS NULL
                 WHERE w.name_bidx = :n AND w.deleted_at IS NULL AND w.status <> 'deceased' AND (w.birth_year IS NULL OR CAST(:y AS int) IS NULL OR abs(w.birth_year - CAST(:y AS int)) <= $SAME_AGE_YEARS)
                 ORDER BY w.id LIMIT $LISTED""", org.springframework.jdbc.core.namedparam.MapSqlParameterSource().addValue("n", name).addValue("y", born),
         ) { rs, _ ->
             val id = rs.getObject(1, UUID::class.java)
-            val line = columns.forRow("camp_record", rs.getObject(6, UUID::class.java), id)
-            fun plain(column: String, i: Int) = rs.getBytes(i)?.let { runCatching { (if (i == 4) columns.forRow("worker", id, id) else line).dec(column, it) }.getOrNull() }
-            mapOf("worker_id" to id.toString(), "village" to plain("village_enc", 2), "district" to rs.getString(5), "card_ends" to plain("registration_no_enc", 3)?.takeLast(4), "phone_ends" to plain("phone_enc", 4)?.takeLast(3))
+            val line = rs.getObject(6, UUID::class.java)?.let { columns.forRow("camp_record", it, id) }
+            fun plain(column: String, i: Int) = rs.getBytes(i)?.let { runCatching { (if (i == 4) columns.forRow("worker", id, id) else line)?.dec(column, it) }.getOrNull() }
+            val age = (rs.getObject(7) as Number?)?.let { Instant.now(clock).atZone(Biz.IST).year - it.toInt() }
+            mapOf("worker_id" to id.toString(), "village" to plain("village_enc", 2), "district" to rs.getString(5), "age" to age, "card_ends" to (rs.getString(8) ?: plain("registration_no_enc", 3))?.takeLast(4), "phone_ends" to plain("phone_enc", 4)?.takeLast(3))
                 .filterValues { it != null }
         }
-        if (same.isNotEmpty()) throw ConflictException("Somebody with this name is on the NGO's list already", "maybe_listed", mapOf("listed" to same))
+        if (same.isNotEmpty()) throw ConflictException("Somebody with this name has a record already", "maybe_listed", mapOf("listed" to same))
     }
 
     private class Person(val id: UUID, val status: String, val nameEnc: ByteArray, val nameBidx: ByteArray?, val birthYear: Int?)

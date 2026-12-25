@@ -1,7 +1,6 @@
 package support.ankita.field.tech
 
 import android.Manifest
-import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Row
@@ -20,7 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
 import support.ankita.api.http.OfflineException
 import support.ankita.api.signing.ShiftEvent
@@ -55,7 +53,7 @@ fun ShiftScreen(kind: ShiftEvent.Kind, onDone: () -> Unit) {
     var fix by remember { mutableStateOf<Fix?>(null) }
     var locating by remember { mutableStateOf(false) }
     var granted by remember {
-        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
+        mutableStateOf(Locator.allowed(context))
     }
     var error by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<String?>(null) }
@@ -67,7 +65,7 @@ fun ShiftScreen(kind: ShiftEvent.Kind, onDone: () -> Unit) {
         granted = r[Manifest.permission.ACCESS_FINE_LOCATION] == true
     }
     LaunchedEffect(Unit) {
-        if (!granted) permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        if (!granted) permission.launch(Locator.ASK)
     }
     LaunchedEffect(granted) {
         if (granted && fix == null) {

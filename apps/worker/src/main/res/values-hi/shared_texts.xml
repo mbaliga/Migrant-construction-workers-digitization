@@ -37,6 +37,7 @@
     <string name="w_account_now">अभी: आखिरी अंक %1$s। बदला हो तभी यहां लिखें।</string>
     <string name="w_account_again">नया अकाउंट नंबर एक बार फिर</string>
     <string name="w_err_account">दोनों अकाउंट नंबर एक जैसे नहीं हैं, या कोई अंक छूट गया है। अपनी पासबुक देखें।</string>
+    <string name="w_err_tries">आज बहुत बार कोशिश हो गई। हमारे कार्यकर्ता से कोड मांगें।</string>
     <string name="w_consent_ask">हमारे कार्यकर्ता आपका फॉर्म भरते समय आपसे यह पूछेंगे।</string>
     <string name="w_b_marriage">शादी</string>
     <string name="w_b_pension">पेंशन</string>

@@ -1,7 +1,9 @@
 package support.ankita.field.tech
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.os.CancellationSignal
@@ -16,6 +18,10 @@ data class Fix(val lat: Double, val lng: Double, val accuracyM: Double, val mock
 
 /** One fresh fix from the platform LocationManager (no Play services dependency). Null when none within [timeoutMs]. */
 object Locator {
+    val ASK = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+
+    fun allowed(context: Context): Boolean = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
     /** Where the phone was within the last hour: enough for a form filled in inside a building. */
     @SuppressLint("MissingPermission")
     fun last(context: Context): Fix? {
@@ -25,7 +31,7 @@ object Locator {
             ?.let { Fix(it.latitude, it.longitude, if (it.hasAccuracy()) it.accuracy.toDouble() else 9999.0, LocationCompat.isMock(it)) }
     }
 
-    @SuppressLint("MissingPermission") // callers request ACCESS_FINE_LOCATION first
+    @SuppressLint("MissingPermission") // callers ask for it first ([allowed], [ASK])
     suspend fun current(context: Context, timeoutMs: Long = 30_000): Fix? {
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val provider = when {

@@ -109,7 +109,7 @@ fun RecordScreen(onOpen: (String) -> Unit, onSignedOut: () -> Unit) {
             d.worker.fullName,
             d.worker.aadhaarLast4?.let { stringResource(R.string.w_aadhaar_last4, it) },
             (d.enrollment?.registrationNo ?: d.record?.registrationNo)?.let { stringResource(R.string.w_registration_no, it) },
-            d.enrollment?.validUntil?.let { stringResource(R.string.w_valid_until, Dates.day(it)) },
+            d.enrollment?.validUntil?.takeIf { it >= java.time.LocalDate.now().toString() }?.let { stringResource(R.string.w_valid_until, Dates.day(it)) },
             d.record?.let { stringResource(cardWords(it)) },
             when (d.record?.takeIf { it.cardStatus == "approved" }?.cardReceived) {
                 "yes" -> stringResource(R.string.w_card_got)

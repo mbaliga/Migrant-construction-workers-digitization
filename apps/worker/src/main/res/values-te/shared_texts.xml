@@ -37,6 +37,7 @@
     <string name="w_account_now">ఇప్పుడు: చివరి అంకెలు %1$s. మారితేనే ఇక్కడ రాయండి.</string>
     <string name="w_account_again">కొత్త అకౌంట్ నంబర్ మరోసారి</string>
     <string name="w_err_account">రెండు అకౌంట్ నంబర్లు ఒకేలా లేవు, లేదా ఒక అంకె తప్పిపోయింది. మీ పాస్‌బుక్ చూడండి.</string>
+    <string name="w_err_tries">ఈరోజు చాలాసార్లు ప్రయత్నించారు. మా మనిషిని కోడ్ అడగండి.</string>
     <string name="w_consent_ask">మా మనిషి మీ ఫారం నింపేటప్పుడు ఇది మిమ్మల్ని అడుగుతారు.</string>
     <string name="w_b_marriage">పెళ్ళి</string>
     <string name="w_b_pension">పెన్షన్</string>

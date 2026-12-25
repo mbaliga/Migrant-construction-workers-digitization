@@ -32,6 +32,7 @@
 "e_code": "This code is wrong or too old.",
 "e_pin": "The phone number or the PIN is wrong. You can use a code.",
 "e_many": "Too many tries. Wait for 1 hour.",
+"e_tries": "Too many tries today. Ask our staff for a code.",
 "e_net": "There is no internet. Check it and try again.",
 "e_server": "This did not work. Try again in a few minutes.",
 "e_ended": "You were signed out. Sign in again.",

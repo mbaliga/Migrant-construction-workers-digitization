@@ -196,6 +196,7 @@
 "e_conflict": "Someone else changed this. Look at it once more, then save again.",
 "e_check": "Something you typed is not right. Look again.",
 "e_wait": "Too many tries. Wait a little.",
+"e_tries": "Too many tries today. Ask our staff for a code.",
 "e_general": "Something went wrong. Try again.",
 "many_h": "Which card is yours?",
 "many_p": "More than one person uses this phone number. Type the last 4 numbers of your card number or your receipt number. No number yet? Type your PIN.",

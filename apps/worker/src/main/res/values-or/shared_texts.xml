@@ -37,6 +37,7 @@
     <string name="w_account_now">ଏବେ: ଶେଷ ଅଙ୍କ %1$s। ବଦଳିଥିଲେ ହିଁ ଏଠାରେ ଲେଖନ୍ତୁ।</string>
     <string name="w_account_again">ନୂଆ ଆକାଉଣ୍ଟ ନମ୍ବର ଆଉ ଥରେ</string>
     <string name="w_err_account">ଦୁଇଟି ଆକାଉଣ୍ଟ ନମ୍ବର ସମାନ ନୁହେଁ, କିମ୍ବା ଗୋଟିଏ ଅଙ୍କ ଛାଡ଼ିଯାଇଛି। ଆପଣଙ୍କ ପାସବୁକ୍ ଦେଖନ୍ତୁ।</string>
+    <string name="w_err_tries">ଆଜି ବହୁତ ଥର ଚେଷ୍ଟା ହୋଇଗଲା। ଆମ ଲୋକଙ୍କୁ କୋଡ୍ ମାଗନ୍ତୁ।</string>
     <string name="w_consent_ask">ଆମ ଲୋକ ଆପଣଙ୍କ ଫର୍ମ ପୂରଣ କଲାବେଳେ ଆପଣଙ୍କୁ ଏହା ପଚାରିବେ।</string>
     <string name="w_b_marriage">ବାହାଘର</string>
     <string name="w_b_pension">ପେନସନ</string>

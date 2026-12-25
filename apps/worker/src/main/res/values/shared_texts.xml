@@ -37,6 +37,7 @@
     <string name="w_account_now">Now: ends in %1$s. Write here only if it has changed.</string>
     <string name="w_account_again">The new account number once more</string>
     <string name="w_err_account">The two account numbers are not the same, or a digit is missing. Look at your passbook.</string>
+    <string name="w_err_tries">Too many tries today. Ask our staff for a code.</string>
     <string name="w_consent_ask">Our person asks you this when they fill in your form.</string>
     <string name="w_b_marriage">Marriage</string>
     <string name="w_b_pension">Pension</string>

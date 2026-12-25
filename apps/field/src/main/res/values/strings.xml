@@ -46,6 +46,7 @@
     <string name="f_location">Location ±%1$s m</string>
     <string name="f_location_wait">Getting location…</string>
     <string name="f_location_denied">Location permission is needed to check in.</string>
+    <string name="f_location_form">The form needs to know where it was signed. Allow location for this app, then sign again. If the phone does not ask any more: open its Settings, Apps, Ankita Field, Permissions, Location. What you typed stays here.</string>
     <string name="f_location_none">No location fix. Go outside and try again.</string>
     <string name="f_mock_location">Mock location detected: the office will see this.</string>
     <string name="f_sign_and_send">Sign with fingerprint and send</string>
@@ -89,9 +90,10 @@
     <string name="f_form_finish">Save and make the record</string>
     <string name="f_form_same">It is the same person: add this form to their record</string>
     <string name="f_form_same_sure">I have looked twice: it is the same person</string>
-    <string name="f_form_listed">On the NGO\'s list: %1$s</string>
+    <string name="f_form_listed">Has a record: %1$s</string>
     <string name="f_form_card_ends">card number ending in %1$s</string>
     <string name="f_form_phone_ends">mobile ending in %1$s</string>
+    <string name="f_form_age">age %1$s</string>
     <string name="f_form_not_listed">It is none of them: make a new record</string>
     <string name="f_form_shared">It is somebody else who uses the same mobile</string>
     <string name="f_form_whose">In that record: %1$s, age %2$s</string>
@@ -110,7 +112,7 @@
     <string name="f_to_send_count">Forms to send to the board: %1$s</string>
     <string name="f_to_send_note">Send these to the board. Then open the worker and write it down under the card.</string>
     <string name="f_to_send_more">The first 100 are shown.</string>
-    <string name="f_why_listed">Somebody with this name is on the NGO\'s list already. Is it the same person?</string>
+    <string name="f_why_listed">Somebody with this name has a record already. Is it the same person?</string>
     <string name="f_why_phone">Somebody with this mobile has a record already</string>
     <string name="f_why_consent">The worker\'s yes is missing</string>
     <string name="f_why_value">Something in it is wrong or missing</string>

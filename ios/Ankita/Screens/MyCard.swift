@@ -86,7 +86,7 @@ struct CardScreen: View {
         let until = card?.validUntil ?? record?.validUntil
         var all = [worker.fullName]
         if let number { all.append(w("reg_no", number)) } else if let receipt = record?.receiptNo { all.append(w("receipt_no") + " " + receipt) }
-        if let until { all.append(w("valid", w.day(until))) }
+        if let until, until >= Day.today() { all.append(w("valid", w.day(until))) }
         all += CardState.lines(record, hasDate: until != nil).map { w($0) }
         if record == nil && number == nil { all.append(w("r_pending_approval")) }
         if let last = worker.aadhaarLast4 { all.append(w("aadhaar", last)) }

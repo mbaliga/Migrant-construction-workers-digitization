@@ -147,7 +147,7 @@ struct RenewalScreen: View {
             Loaded(load: load, retry: { load = .waiting; tries += 1 }) { papers in
                 SavedNotice(isSaved: papers.isSaved)
                 Row(picture: "calendar", title: status(app.words), detail: {
-                    if let day = papers.value.card?.validUntil { Text(app.words("valid", app.words.day(day))).style(.body).foregroundStyle(Color.ink) }
+                    if let day = papers.value.card?.validUntil, day >= Day.today() { Text(app.words("valid", app.words.day(day))).style(.body).foregroundStyle(Color.ink) }
                 })
                 Row(picture: "field", title: app.words("renew_how"))
                 BigButton(title: app.words("m_help"), symbol: "phone.fill") { app.go(.help) }

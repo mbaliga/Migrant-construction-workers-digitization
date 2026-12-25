@@ -37,6 +37,7 @@
     <string name="w_account_now">ಈಗ: ಕೊನೆಯ ಅಂಕಿಗಳು %1$s. ಬದಲಾಗಿದ್ದರೆ ಮಾತ್ರ ಇಲ್ಲಿ ಬರೆಯಿರಿ.</string>
     <string name="w_account_again">ಹೊಸ ಅಕೌಂಟ್ ನಂಬರ್ ಇನ್ನೊಮ್ಮೆ</string>
     <string name="w_err_account">ಎರಡು ಅಕೌಂಟ್ ನಂಬರ್ ಒಂದೇ ಇಲ್ಲ, ಅಥವಾ ಒಂದು ಅಂಕಿ ಬಿಟ್ಟುಹೋಗಿದೆ. ನಿಮ್ಮ ಪಾಸ್‌ಬುಕ್ ನೋಡಿ.</string>
+    <string name="w_err_tries">ಇವತ್ತು ತುಂಬಾ ಸಲ ಪ್ರಯತ್ನ ಆಯಿತು. ನಮ್ಮವರ ಹತ್ತಿರ ಕೋಡ್ ಕೇಳಿ.</string>
     <string name="w_consent_ask">ನಮ್ಮವರು ನಿಮ್ಮ ಫಾರಂ ತುಂಬುವಾಗ ಇದನ್ನು ಕೇಳುತ್ತಾರೆ.</string>
     <string name="w_b_marriage">ಮದುವೆ</string>
     <string name="w_b_pension">ಪೆನ್ಷನ್</string>

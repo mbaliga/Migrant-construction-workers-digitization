@@ -40,7 +40,7 @@
     return (Date.now() > s.until ? renew().then(go) : go()).catch(function (e) { if (e.status === 401 && e.code !== 'ended') return renew().then(go); throw e; });
   }
   var get = function (path) { return api('GET', path); };
-  var trouble = function (e) { return e.status === 0 ? T.e_net : e.status === 429 ? T.e_many : T.e_server; };
+  var trouble = function (e) { return e.status === 0 ? T.e_net : e.code === 'too_many_tries' ? T.e_tries : e.status === 429 ? T.e_many : T.e_server; };
 
   /* ---------- drawing ---------- */
   function show(html, focus) {

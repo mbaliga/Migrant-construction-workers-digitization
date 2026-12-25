@@ -535,3 +535,6 @@ One line per decision, grouped by module. Newest decisions are appended to their
 - A form that was filled in and is not going can be taken away with a reason. The board has not refused it, and no page says so
 - The figures count everybody, without names, and the privacy page says so. The permission to use details for a better service covers everything beyond counting; nothing uses it yet
 - Claims of a hidden record are not on the work lists
+- Any record in the area with the same name and nearly the same age brings up "is it the same person?", not only the NGO's list, because a renewal comes in as a new form too
+- The Field app asks for the location where a form is signed, not only at a check-in, and keeps what was typed when it is refused
+- With a date that is over and a new form on its way, benefits wait for the board. Nobody is told to renew twice, and "good until" is shown only while it is true

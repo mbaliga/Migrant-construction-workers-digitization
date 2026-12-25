@@ -20,7 +20,7 @@ SAID = {x.get('name'): ''.join(x.itertext()).replace("\\'", "'") for f in ('work
 
 def W(name):
     """What the worker app says in English there, as a pattern: this check follows the words when they change."""
-    return '^' + '.+'.join(re.escape(x) for x in re.split(r'%\d\$s', SAID[name].replace('%%', '%'))) + '$'
+    return '^(⚠ )?' + '.+'.join(re.escape(x) for x in re.split(r'%\d\$s', SAID[name].replace('%%', '%'))) + '$'
 
 
 CHIPS = '|'.join(W('w_chip_' + c) for c in ('active', 'unlocks', 'renewal', 'not_eligible', 'claimed', 'claim', 'unknown')) + '|If you die'
@@ -277,8 +277,6 @@ def tech():
     code = call('POST', f'/v1/admin/techs/{person["id"]}/enrollment-code', token, {})
     code = next(v for k, v in code.items() if k in ('enrollment_code', 'code'))
     fresh('field')
-    shell('pm', 'grant', 'support.ankita.field.debug', 'android.permission.ACCESS_FINE_LOCATION')
-    shell('pm', 'grant', 'support.ankita.field.debug', 'android.permission.ACCESS_COARSE_LOCATION')
     tap('Join with an invite')
     see('Invite code')
     fill(0, person['employee_code'])
@@ -292,7 +290,14 @@ def tech():
     see('Sent \\d+, office review', seconds=60)
     done('field tech: synced')
     see('^Not checked in$')
-    see('^Enroll a worker$', scroll=True)       # also where the office has not written down a work site yet
+    # a form before the first check-in, also where the office has not written down a work site yet: the app asks for the location by itself
+    form('Sample Early', '6000009306', asks=True)
+    see('Done: the worker has a record', seconds=40)
+    done('field tech: enrolled a worker before the first check-in, and was asked for the location then')
+    tap('^Back$', scroll=True)
+    for _ in range(2):
+        shell('input', 'swipe', '540', '700', '540', '1900', '200')      # back to the top of the page
+    see('^Not checked in$')
     check_in()
     shot('field-checked-in')
     done('field tech: signed check-in accepted')
@@ -313,9 +318,12 @@ def check_in():
     see('^Sent$|Sent', seconds=30)
 
 
-def sign():
-    """Signs, once the app has found where the phone is and the phone asks for its PIN."""
+def sign(asks=False):
+    """Signs, once the app has found where the phone is and the phone asks for its PIN. ASKS: it has to ask for the location first."""
     tap('Sign with fingerprint and send', scroll=True)
+    if asks:
+        shot('field-asks-location')
+        tap('^While using the app$')
     end = time.time() + 45
     while 'support.ankita.field' in shell('dumpsys window | grep mCurrentFocus', check=False) and time.time() < end:
         adb('emu', 'geo', 'fix', '78.4867', '17.3850')
@@ -323,7 +331,7 @@ def sign():
     unlock()
 
 
-def form(name, phone):
+def form(name, phone, asks=False):
     """Enrols a made-up worker: the notice in Telugu, the worker's own yes, the details, the signature."""
     te = next(l for l in json.load(open(os.path.dirname(os.path.abspath(__file__)) + '/core-android/src/main/res/raw/consent_notice.json'))['languages'] if l['code'] == 'te')
     tap('^Enroll a worker$', scroll=True)
@@ -342,7 +350,7 @@ def form(name, phone):
     tap('^1 year$', scroll=True)
     shot('field-form')
     tap('^Next$', scroll=True)
-    sign()
+    sign(asks)
 
 
 def can_sign_in(phone):
