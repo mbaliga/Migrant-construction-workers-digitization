@@ -75,8 +75,8 @@ def middle(n):
     return (x1 + x2) // 2, (y1 + y2) // 2
 
 
-def see(text, seconds=25, scroll=False):
-    """Waits until words matching TEXT (a pattern) are on the screen."""
+def see(text, seconds=25, scroll=False, up=False):
+    """Waits until words matching TEXT (a pattern) are on the screen. SCROLL looks further down the page, UP further up."""
     end = time.time() + seconds
     while time.time() < end:
         for n in nodes():
@@ -84,6 +84,8 @@ def see(text, seconds=25, scroll=False):
                 return n
         if scroll:
             shell('input', 'swipe', '540', '1500', '540', '900', '250')
+        if up:
+            shell('input', 'swipe', '540', '900', '540', '1500', '250')
         time.sleep(1)
     fail(f'never saw "{text}"')
 
@@ -529,7 +531,7 @@ def enrol():
     tap('^The board has approved it$', scroll=True)
     see('^Written down. They can sign in with this number', scroll=True)
     shot('field-card-approved')
-    see('^Approved. The card is good until', scroll=True)
+    see('^Approved. The card is good until', up=True)
     see('^Date on the card', scroll=True)
     boxes = sum(b.get('class') == 'android.widget.EditText' for b in nodes())
     fill(boxes - 1, time.strftime('%d-%m-%Y', time.gmtime(time.time() - 86400)), instead=True)
@@ -716,9 +718,9 @@ def claim_from_the_phone():
     see(W('w_setpin_title'))
     tap(W('w_skip'), scroll=True)
     see(W('w_home_title'))
-    tap('^Marriage$', scroll=True)
+    tap('^Hospital$', scroll=True)       # marriage and birth depend on who the worker is, which nobody has written down yet
     tap(W('w_start_claim'), scroll=True)
-    see('^Marriage. Start a claim for this')
+    see('^Hospital. Start a claim for this')
     tap(W('w_start_claim'), scroll=True)
     time.sleep(4)
     shot('worker-claim-started')
