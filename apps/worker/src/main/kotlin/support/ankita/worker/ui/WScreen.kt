@@ -29,6 +29,7 @@ import support.ankita.core.speech.Speaker
 import support.ankita.core.ui.ListenButton
 import support.ankita.core.ui.Picture
 import support.ankita.core.ui.ScreenScaffoldTop
+import support.ankita.core.ui.ScreenTitle
 import support.ankita.core.ui.Tokens
 import support.ankita.worker.R
 import support.ankita.worker.WorkerApp
@@ -101,7 +102,7 @@ fun WScreen(
         containerColor = ground,
         contentColor = Tokens.Ink,
         topBar = {
-            ScreenScaffoldTop(title, onBack) {
+            ScreenScaffoldTop(onBack) {
                 ListenButton(onListen = { listen.toggle("$title. $listenText", schemeCode) }, speaking = listen.speaking)
             }
         },
@@ -110,6 +111,7 @@ fun WScreen(
             Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            ScreenTitle(title)
             if (picture != null) Picture(picture, size = 112.dp)
             content()
         }

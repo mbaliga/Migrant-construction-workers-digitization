@@ -233,6 +233,7 @@ def look(where, button, *entries):
             up = reach(button, top)
             said.append(f'keyboard from {100 * top // HEIGHT}% down, button {up or "HIDDEN, " + place(button)}')
             if up is None:
+                print('     ' + '; '.join(f'{(n.get("class") or "").split(".")[-1]} {n.get("text") or n.get("content-desc") or "-"} {box(n)[1]}..{box(n)[3]}{"" if n.get("enabled") == "true" else " off"}' for n in tree().iter('node') if n.get('text') or n.get('content-desc') or n.get('scrollable') == 'true'), flush=True)
                 wrong.append('the keyboard hides the button and one cannot scroll to it')
         shell('input', 'text', value)
         if closes:
