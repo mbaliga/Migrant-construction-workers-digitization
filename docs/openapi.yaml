@@ -439,6 +439,41 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/sites/{id}:
+    put:
+      tags:
+      - Field operations
+      summary: "Put the name or the kind of a work site right (office staff, audit\
+        \ logged)"
+      operationId: change
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SiteRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/SiteView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/bundles/{id}/worker:
     put:
       tags:
@@ -1459,6 +1494,59 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/sites:
+    get:
+      tags:
+      - Field operations
+      summary: The work sites of the caller's districts (office staff)
+      description: Field techs get theirs with `GET /v1/sync`.
+      operationId: list_3
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SiteView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - Field operations
+      summary: "Write down a work site, so that field techs can check in there (office\
+        \ staff, audit logged)"
+      description: "422 with `errors` for a wrong name, kind or district; 403 `region_not_permitted`.\
+        \ A site without a map outline is not checked against the phone's place."
+      operationId: add_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SiteRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/SiteView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/shifts/check-out:
     post:
       tags:
@@ -1668,7 +1756,7 @@ paths:
         \ waits (draft, filed, under review), longest waiting first. For staff each\
         \ claim says whose it is, by initials. `limit` 1-200 (default 50), `offset`;\
         \ `has_more` tells whether another page exists. Newest first."
-      operationId: list_3
+      operationId: list_4
       parameters:
       - name: status
         in: query
@@ -1835,7 +1923,7 @@ paths:
       - Capture
       summary: "List bundles (a tech's own; admins: their regions). Never contains\
         \ field values."
-      operationId: list_4
+      operationId: list_5
       parameters:
       - name: status
         in: query
@@ -2638,7 +2726,7 @@ paths:
       description: "Filters `status` (invited | active | on_leave | exited), `region_id`.\
         \ `limit` 1-200, `offset`, `has_more`. Region scoped. Audit `tech.list` (count\
         \ only)."
-      operationId: list_5
+      operationId: list_6
       parameters:
       - name: status
         in: query
@@ -2827,7 +2915,7 @@ paths:
       - Eligibility
       summary: List the scheme rules (admins)
       description: "Optional `scheme_code` filter. Conditions schema: see docs/eligibility.md."
-      operationId: list_6
+      operationId: list_7
       parameters:
       - name: scheme_code
         in: query
@@ -2889,7 +2977,7 @@ paths:
       description: "The caller's sessions plus sessions about techs in their regions\
         \ (super admin: all). Filters `tech_id`, `open` (true | false). `limit` 1-200,\
         \ `offset`, `has_more`. Audit `emulation.list`."
-      operationId: list_7
+      operationId: list_8
       parameters:
       - name: tech_id
         in: query
@@ -4671,10 +4759,11 @@ paths:
       - Records
       summary: "List records, for staff (initials only, audit logged)"
       description: "Only the caller's districts. Exact lookups: `phone`, `registration_no`,\
-        \ `name` (a field tech must use one: 422 `search.required`). Filters: `district`,\
-        \ `card_status`, `card_received`, `needs_check=true`. Follow `next_after`\
-        \ (send it as `after`) while `has_more`."
-      operationId: list_8
+        \ `name` (a field tech must use one: 422 `search.required`, except with `card_status=filled`).\
+        \ Filters: `district`, `card_status` (`filled` and `waiting` also find a renewal\
+        \ form on its way beside a card that is still good), `card_received`, `needs_check=true`.\
+        \ Follow `next_after` (send it as `after`) while `has_more`."
+      operationId: list_9
       parameters:
       - name: district
         in: query
@@ -5010,7 +5099,7 @@ paths:
       - Deleting a record
       summary: "Open requests in the caller's districts (field techs with `confirm_erase`,\
         \ and admins)"
-      operationId: list_9
+      operationId: list_10
       responses:
         "200":
           description: OK
@@ -5266,7 +5355,7 @@ paths:
         \ only shifts whose region is in their token. `from`/`to` filter on server\
         \ check-in time (from inclusive, to exclusive). `flagged=true` = at least\
         \ one integrity flag. Every call is audit logged."
-      operationId: list_10
+      operationId: list_11
       parameters:
       - name: tech_id
         in: query
@@ -5535,7 +5624,7 @@ paths:
         \ a stale `version`. Filters `status` (open | resolved), `entity`. The list\
         \ holds field NAMES of the rejected patch, never values. `limit` 1-200, `offset`,\
         \ `has_more`."
-      operationId: list_11
+      operationId: list_12
       parameters:
       - name: status
         in: query
@@ -6022,6 +6111,46 @@ components:
           type: string
       required:
       - registration_no
+    SiteRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        site_type:
+          type: string
+        region_id:
+          type: string
+          format: uuid
+          description: The district. Only when the site is new; a site stays in its
+            district
+      required:
+      - name
+      - site_type
+    SiteView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        site_type:
+          type: string
+          enum:
+          - construction site
+          - labour camp
+          - naka
+        region_id:
+          type: string
+          format: uuid
+        district:
+          type:
+          - string
+          - "null"
+      required:
+      - id
+      - name
+      - region_id
     AttachWorkerRequest:
       type: object
       properties:
@@ -10174,6 +10303,13 @@ components:
           type: array
           items:
             type: string
+        form_on_its_way:
+          type: string
+          description: "A form that is on its way, whatever the card says: `filled`\
+            \ when nobody has sent it to the board yet, `waiting` when it is there"
+          enum:
+          - filled
+          - waiting
       required:
       - card_received
       - card_status
@@ -10205,10 +10341,16 @@ components:
         without_phone:
           type: integer
           format: int32
+        to_send:
+          type: integer
+          format: int32
+          description: "Forms that are filled in and not sent to the board yet, renewals\
+            \ too"
       required:
       - approved
       - card_received
       - needs_check
+      - to_send
       - waiting
       - without_phone
       - workers
