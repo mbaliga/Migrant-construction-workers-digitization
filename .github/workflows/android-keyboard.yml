@@ -51,9 +51,12 @@ jobs:
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"; image="system-images;android-${{ matrix.phone.android }};google_apis;x86_64"
           (yes || true) | "$sdk/sdkmanager" --install emulator platform-tools "$image" > /dev/null
           echo no | "$sdk/avdmanager" create avd -n t -k "$image" --device pixel_5 > /dev/null
+          # Unless told, the emulator gives each program 16 MB, which is not enough for Android 10 itself: its system stops, and no app opens after that.
+          conf="$ANDROID_AVD_HOME/t.avd/config.ini"; grep -i heap "$conf" || echo "no heap size was set"; sed -i '/^vm.heapSize/d' "$conf"; echo 'vm.heapSize=256' >> "$conf"
           nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
           timeout 200 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' \
             || { tail -40 emulator.log; exit 1; }
+          "$ANDROID_HOME/platform-tools/adb" shell getprop | grep heap
       - name: Look for the button behind the keyboard
         run: python3 -u apps/keyboard-check.py apks ${{ matrix.phone.is }} ${{ matrix.part }}
       - uses: actions/upload-artifact@v4
