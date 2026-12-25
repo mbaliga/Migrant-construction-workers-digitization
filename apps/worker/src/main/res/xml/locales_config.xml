@@ -3,4 +3,9 @@
     <locale android:name="en" />
     <locale android:name="te" />
     <locale android:name="hi" />
+    <locale android:name="ur" />
+    <locale android:name="or" />
+    <locale android:name="bho" />
+    <locale android:name="kn" />
+    <locale android:name="ta" />
 </locale-config>

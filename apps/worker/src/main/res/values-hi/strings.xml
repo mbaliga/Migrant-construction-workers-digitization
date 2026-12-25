@@ -3,7 +3,6 @@
 <resources>
     <string name="app_name">अंकिता</string>
     <string name="w_lang_title">अपनी भाषा चुनें</string>
-    <string name="w_lang_listen">अपनी भाषा चुनें। अंग्रेज़ी, तेलुगु या हिंदी।</string>
     <string name="w_phone_title">आपका मोबाइल नंबर</string>
     <string name="w_phone_hint">हम SMS से कोड भेजेंगे</string>
     <string name="w_phone_label">मोबाइल नंबर</string>
@@ -132,10 +131,6 @@
     <string name="w_help_title">मदद</string>
     <string name="w_help_call">हमें फ़ोन करें</string>
     <string name="w_help_whatsapp">व्हाट्सऐप करें</string>
-    <string name="w_help_grievance">शिकायत अधिकारी</string>
-    <string name="w_help_grievance_call">शिकायत अधिकारी को फ़ोन करें</string>
-    <string name="w_help_grievance_email">शिकायत अधिकारी को ईमेल</string>
-    <string name="w_help_listen">हमें फ़ोन करें या व्हाट्सऐप भेजें। शिकायत के लिए शिकायत अधिकारी से संपर्क करें।</string>
     <string name="w_ask_title">सवाल पूछें</string>
     <string name="w_ask_hint">माइक दबाकर बोलें, जैसे: मेरी छात्रवृत्ति कब शुरू होगी?</string>
     <string name="w_ask_speak">बोलें</string>
@@ -143,7 +138,6 @@
     <string name="w_ask_not_understood">माफ़ करें, समझ नहीं आया। बटन इस्तेमाल करें या हमें फ़ोन करें।</string>
     <string name="w_ask_no_mic">आवाज़ से पूछने के लिए माइक्रोफ़ोन की अनुमति चाहिए</string>
     <string name="w_voice_unavailable">इस फ़ोन में आपकी भाषा की आवाज़ अभी नहीं है</string>
-    <string name="w_listen_home">आपकी %1$d योजनाएँ हैं।</string>
     <string name="w_staff_wrong_code">यह कोड गलत है या पुराना हो गया है।</string>
     <string name="w_many_title">आपका कार्ड कौन सा है?</string>
     <string name="w_many_hint">यह फोन नंबर एक से ज़्यादा लोगों का है। अपने कार्ड नंबर या रसीद नंबर के आखिरी 4 अंक लिखें।</string>

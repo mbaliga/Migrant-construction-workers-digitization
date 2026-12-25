@@ -413,7 +413,7 @@ fun WorkerDetailScreen(id: String, onBack: () -> Unit) {
 }
 
 private fun glyphOf(k: ChipKind): StateGlyph = when (k) {
-    ChipKind.ACTIVE, ChipKind.CLAIMED -> StateGlyph.FULL
+    ChipKind.ACTIVE, ChipKind.FAMILY, ChipKind.CLAIMED -> StateGlyph.FULL
     ChipKind.CLAIM_IN_PROGRESS, ChipKind.UNLOCKS_ON -> StateGlyph.HALF
     ChipKind.RENEWAL_DUE -> StateGlyph.ALERT
     ChipKind.NOT_ELIGIBLE, ChipKind.UNKNOWN -> StateGlyph.EMPTY

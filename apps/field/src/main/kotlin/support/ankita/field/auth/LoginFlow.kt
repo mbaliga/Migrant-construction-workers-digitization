@@ -28,7 +28,6 @@ import kotlinx.coroutines.launch
 import support.ankita.api.http.ApiException
 import support.ankita.api.model.StaffTicket
 import support.ankita.api.validation.FormRules
-import support.ankita.core.Settings
 import support.ankita.core.ui.BigButton
 import support.ankita.core.ui.ErrorText
 import support.ankita.core.ui.InputField
@@ -102,7 +101,7 @@ private fun Welcome(app: FieldApp, onPhone: () -> Unit, onJoin: () -> Unit, onSt
         error?.let { Text("⚠ $it", color = MaterialTheme.colorScheme.error) }
         HorizontalDivider()
         Text(stringResource(R.string.f_language), style = MaterialTheme.typography.titleMedium)
-        Settings.LANGUAGES.forEach { lang ->
+        LANG_NAMES.keys.forEach { lang ->
             TextButton(onClick = {
                 app.core.settings.language = lang
                 onLanguageChanged()

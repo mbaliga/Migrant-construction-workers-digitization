@@ -79,6 +79,21 @@ class RoutingAndRulesTest {
     }
 
     @Test
+    fun `money after the worker's death is the family's, and never offered to the worker to claim`() {
+        val home = SchemeChips.forHome(listOf(chip("DEATH_NATURAL", "active"), chip("FUNERAL_EXPENSES", "active"), chip("PENSION", "active"), chip("DEATH_ACCIDENTAL", "renewal_due", renewal = "2027-01-01")))
+        assertEquals(listOf(ChipKind.RENEWAL_DUE, ChipKind.ACTIVE, ChipKind.FAMILY, ChipKind.FAMILY), home.map { it.kind })
+        assertEquals(listOf("PENSION"), home.filter { it.kind == ChipKind.ACTIVE }.map { it.chip.schemeCode })
+    }
+
+    @Test
+    fun `a spoken question is understood in every language of the app`() {
+        val claim = listOf("claim", "क्लेम", "క్లెయిమ్", "درخواست", "ଦରଖାସ୍ତ", "ಅರ್ಜಿ", "மனு")
+        assertTrue(claim.all { VoiceIntents.match(it) == VoiceIntent.CLAIM_STATUS })
+        val school = listOf("school", "स्कूल", "స్కూల్", "اسکول", "ସ୍କୁଲ", "ಶಾಲೆ", "பள்ளி")
+        assertTrue(school.all { VoiceIntents.match(it) == VoiceIntent.SCHOLARSHIP })
+    }
+
+    @Test
     fun `nominee shares must total exactly 100 using shared-model rules`() {
         val ok = FormRules.nominees(listOf(NomineeDraft("A", "spouse", "33.33"), NomineeDraft("B", "son", "33.33"), NomineeDraft("C", "daughter", "33.34")))
         assertTrue(ok.ok, ok.errors.toString())

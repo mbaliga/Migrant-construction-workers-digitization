@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by apps/tools/worker_texts.py from the words of the iPhone app and the website. Change them there, then run it. -->
+<resources>
+    <string name="w_st_family">మీరు చనిపోతే, మీ కుటుంబం ఇది అడగవచ్చు</string>
+    <string name="w_checking">ఈ పేజీలో రాసినవి మేము ఇంకా చెక్ చేస్తున్నాం. పైసలు కట్టే ముందు లేబర్ వెల్ఫేర్ బోర్డుని అడగండి.</string>
+    <string name="w_notgov">అంకిత అనేది ఒక స్వచ్ఛంద సంస్థ (NGO) నడిపే సర్వీస్. ఇది గవర్నమెంట్ ఆఫీసు కాదు.</string>
+    <string name="w_help_soon">మా ఫోన్ నంబర్ త్వరలో ఇక్కడ ఉంటుంది.</string>
+    <string name="w_help_board">లేబర్ వెల్ఫేర్ బోర్డు</string>
+    <string name="w_help_board_p">మీ కార్డు, మీ బెనిఫిట్ అప్లికేషన్, మీ పైసల గురించి.</string>
+    <string name="w_help_office">బోర్డు ఆఫీసు</string>
+    <string name="w_help_free">ఫ్రీ కాల్</string>
+    <string name="w_help_112">ఎమర్జెన్సీ</string>
+    <string name="w_help_181">ఆడవాళ్ళ హెల్ప్‌లైన్</string>
+    <string name="w_help_1930">ఫోన్‌లో లేదా ఆన్‌లైన్‌లో ఎవరైనా మిమ్మల్ని మోసం చేస్తే</string>
+    <string name="w_help_cheat">ఎవరైనా అంకిత పేరు చెప్పి మిమ్మల్ని కోడ్ అడిగితే, ఇవ్వకండి.</string>
+    <string name="w_q_benefits">నాకు ఏం రావొచ్చు?</string>
+    <string name="w_q_claim">నా అప్లికేషన్ ఎంతవరకు వచ్చింది?</string>
+    <string name="w_q_renew">కార్డ్ రెన్యూవల్ ఎలా చేయించాలి?</string>
+    <string name="w_q_nominee">నా తర్వాత పైసలు ఎవరికి వస్తాయి?</string>
+    <string name="w_q_school">పిల్లల స్కూల్ కోసం పైసలు</string>
+    <string name="w_q_help">నేను ఎవరితోనైనా మాట్లాడాలి</string>
+    <string name="w_help_complaint">అంకిత మీద కంప్లైంట్</string>
+    <string name="w_help_complaint_soon">మా కంప్లైంట్ ఆఫీసర్ పేరు, నంబర్ త్వరలో ఇక్కడ ఉంటాయి.</string>
+    <string name="w_b_death_natural">మామూలు మరణం</string>
+    <string name="w_b_death_accidental">యాక్సిడెంట్‌లో మరణం</string>
+    <string name="w_b_funeral">అంత్యక్రియలు</string>
+    <string name="w_b_school">పిల్లల స్కూల్</string>
+    <string name="w_b_birth">కాన్పు</string>
+    <string name="w_b_marriage">పెళ్ళి</string>
+    <string name="w_b_pension">పెన్షన్</string>
+    <string name="w_r_active">మీరు దీన్ని అడగొచ్చు. నిర్ణయం బోర్డుది.</string>
+    <string name="w_r_active_unlocked">ఆగాల్సిన సమయం అయిపోయింది. నిర్ణయం బోర్డుది.</string>
+    <string name="w_r_unlock_wait">కార్డ్ వచ్చాక కొంత కాలం ఆగాలి.</string>
+    <string name="w_r_unlock_member">ముందు కొన్ని ఏళ్ళు కార్డ్ ఉండాలి.</string>
+    <string name="w_r_unlock_age">సరైన వయసు వచ్చాక ఇది వస్తుంది.</string>
+    <string name="w_r_pending_approval">బోర్డు మీ కార్డ్ ఓకే చేశాక ఇది తెరుచుకుంటుంది.</string>
+    <string name="w_r_no_registration">ముందు మీకు కార్డ్ కావాలి.</string>
+    <string name="w_r_lapsed">మీ కార్డ్ తేదీ అయిపోయింది. రెన్యూవల్ చేయించండి.</string>
+    <string name="w_r_age_exceeded">మీ వయసు పరిమితి దాటింది.</string>
+    <string name="w_r_age_unknown">మీ వయసు మా దగ్గర లేదు. మాకు ఫోన్ చేయండి.</string>
+    <string name="w_r_no_nominee">ముందు మీ నామినీని ఎంచుకోండి.</string>
+    <string name="w_r_no_dependant">మీ కార్డ్ మీద ఉన్న కుటుంబంలో ఎవరికీ ఇది వర్తించదు.</string>
+    <string name="w_r_condition_not_met">దీని షరతులు ఇప్పుడు మీకు సరిపోవు.</string>
+    <string name="w_r_no_rule">ఇది ఇంకా మొదలవలేదు.</string>
+    <string name="w_r_claimed">మీరు దీన్ని ఇప్పటికే వాడుకున్నారు.</string>
+</resources>

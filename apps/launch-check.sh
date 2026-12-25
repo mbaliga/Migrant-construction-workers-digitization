@@ -21,8 +21,13 @@ for app in worker field; do
   if [ "$app" = worker ]; then
     tap తెలుగు shots/worker.xml; sleep 2; shot worker-te
     "$adb" shell am force-stop "$id"; "$adb" shell pm clear "$id" > /dev/null; "$adb" shell am start -W -n "$id/support.ankita.$app.MainActivity" > /dev/null; sleep 3
-    tap हिंदी shots/worker.xml; sleep 2; shot worker-hi
+    tap हिन्दी shots/worker.xml; sleep 2; shot worker-hi
     "$adb" shell am force-stop "$id"; "$adb" shell pm clear "$id" > /dev/null; "$adb" shell am start -W -n "$id/support.ankita.$app.MainActivity" > /dev/null; sleep 3
+    for one in اردو ଓଡ଼ିଆ भोजपुरी ಕನ್ನಡ தமிழ்; do   # every language is in the shrunk build, too
+      tap "$one" shots/worker.xml; sleep 2; shot "worker-$one"
+      grep -q 'Your mobile number' "shots/worker-$one.xml" && { echo "::error::$one: the words are English"; bad=1; }
+      "$adb" shell am force-stop "$id"; "$adb" shell pm clear "$id" > /dev/null; "$adb" shell am start -W -n "$id/support.ankita.$app.MainActivity" > /dev/null; sleep 3
+    done
     tap English shots/worker.xml; sleep 2; shot worker-phone
     tap 'New SIM? Sign in with your PIN' shots/worker-phone.xml; sleep 1; shot worker-pin
   else

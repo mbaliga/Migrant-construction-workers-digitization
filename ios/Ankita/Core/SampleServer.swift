@@ -169,6 +169,7 @@ actor SampleServer: Transport {
         case ("GET", "claims"): return ok(ClaimPage(items: state.claims))
         case ("POST", "claims"):
             guard let c: ClaimInput = body(r), let s = schemesNow().first(where: { $0.schemeCode == c.schemeCode }), s.stateChip == "active" else { return no(422, "scheme_not_active") }
+            guard !SchemeLook.isForFamily(c.schemeCode) else { return no(422, "death_benefit_requires_nominee_of_deceased") }
             let new = Claim(id: UUID().uuidString, schemeCode: c.schemeCode, status: "draft")
             state.claims.insert(new, at: 0)
             return ok(new, 201)

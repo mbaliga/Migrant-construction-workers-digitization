@@ -100,6 +100,11 @@ jobs:
             exit 1
           fi
 
+      - name: Check the help numbers (worker app)
+        # The internal track is the beta; everybody else needs a number that somebody answers and a complaint officer.
+        if: inputs.app == 'worker' && inputs.track != 'internal'
+        run: python3 apps/tools/contacts.py --release
+
       - name: Check the admin sign-in settings (field app)
         # Not secrets: repository VARIABLES (Settings > Secrets and variables > Actions > Variables). Without an issuer the release
         # build has no admin sign-in at all (the dev password login exists in debug builds only).

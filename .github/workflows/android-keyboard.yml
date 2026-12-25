@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [field, en, te, hi]
+        part: [field, en, te, hi, ur, or, bho, kn, ta]
         # Android, then width x height in pixels, dots per inch, size of the text: 320 x 569 dp with large text, 360 x 640 dp with the largest
         phone: [{ android: 29, is: "480x854 240 1.3" }, { android: 34, is: "720x1280 320 2.0" }]
     steps:

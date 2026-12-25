@@ -114,6 +114,7 @@ struct SchemeScreen: View {
                         Row(picture: "nominee", title: app.words("paid_to", n.name, Rules.shareText(n.sharePercent)))
                     }
                     if state == .active { BigButton(title: app.words("claim_start"), symbol: "square.and.pencil") { app.open(.startClaim(code)) }.accessibilityIdentifier("start-claim") }
+                    if state == .family { BigButton(title: app.words("nominee"), symbol: "person.fill") { app.open(.nominee) }.accessibilityIdentifier("nominee") }
                     if state == .renewalDue { BigButton(title: app.words("renew_how_btn"), symbol: "calendar") { app.open(.renewal) } }
                     if state == .claimInProgress { BigButton(title: app.words("tab_claims"), symbol: "list.bullet") { app.go(.claims) } }
                     if found.reasonCode == "no_nominee" { BigButton(title: app.words("nominee"), symbol: "person.fill") { app.open(.nominee) } }

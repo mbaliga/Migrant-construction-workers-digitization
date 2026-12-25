@@ -180,7 +180,7 @@ fun WorkerRoot(app: WorkerApp, onLanguageChanged: () -> Unit) {
                 }
                 composable(Routes.SCHEME) { entry ->
                     val code = entry.arguments?.getString("code").orEmpty()
-                    SchemeDetailScreen(code, onBack = { nav.popBackStack() }, onStartClaim = { nav.navigate(Routes.claimStart(code)) }, onRenewal = { nav.navigate(Routes.RENEWAL) })
+                    SchemeDetailScreen(code, onBack = { nav.popBackStack() }, onStartClaim = { nav.navigate(Routes.claimStart(code)) }, onRenewal = { nav.navigate(Routes.RENEWAL) }, onNominee = { nav.navigate(Routes.NOMINEE) })
                 }
                 composable(Routes.RECORD) {
                     RecordScreen(

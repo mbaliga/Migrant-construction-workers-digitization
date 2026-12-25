@@ -122,7 +122,8 @@ final class ScreensTests: XCTestCase {
         signIn("en", shots: true)
         see("listen")
         shot("05 benefits")
-        tap("scheme-FUNERAL_EXPENSES"); see("start-claim"); shot("06 one benefit")
+        tap("scheme-FUNERAL_EXPENSES"); see("nominee"); XCTAssertFalse(app.buttons["start-claim"].exists, "a living worker is offered the money for their own funeral"); shot("05 for the family"); tap("back")
+        tap("scheme-EDU_SCHOLARSHIP"); see("start-claim"); shot("06 one benefit")
         tap("start-claim"); see("yes"); shot("07 start a claim")
         tap("yes"); see("back"); sleep(1); shot("08 one claim")
         tap("back"); see("start-claim"); sleep(1); shot("09 claims")
@@ -223,7 +224,7 @@ final class ScreensTests: XCTestCase {
         tap("tab-card"); see("card"); shot("\(l) 2 card")
         tap("permissions"); see("stop-benefit_tracking"); shot("\(l) 3 permissions"); tap("back")
         tap("tab-help"); see("call-112"); shot("\(l) 4 help")
-        tap("tab-benefits"); see("scheme-PENSION"); tap("scheme-DEATH_NATURAL"); see("start-claim"); shot("\(l) 5 one benefit")
+        tap("tab-benefits"); see("scheme-PENSION"); tap("scheme-DEATH_NATURAL"); see("nominee"); shot("\(l) 5 one benefit")
     }
 
     func testTelugu() { walk("te") }

@@ -4,15 +4,19 @@ import support.ankita.api.model.SchemeChip
 import java.time.LocalDate
 
 /** The home-screen chip of one scheme. The app shows it as glyph + word (never colour alone) in the worker's language. */
-enum class ChipKind { RENEWAL_DUE, CLAIM_IN_PROGRESS, ACTIVE, UNLOCKS_ON, CLAIMED, NOT_ELIGIBLE, UNKNOWN }
+enum class ChipKind { RENEWAL_DUE, CLAIM_IN_PROGRESS, ACTIVE, FAMILY, UNLOCKS_ON, CLAIMED, NOT_ELIGIBLE, UNKNOWN }
 
 data class HomeChip(val chip: SchemeChip, val kind: ChipKind, val date: LocalDate?)
 
 object SchemeChips {
+    /** Money after the worker's death. The website and the iPhone app sort by the same codes. */
+    fun isForFamily(schemeCode: String): Boolean = schemeCode.startsWith("DEATH_") || schemeCode.startsWith("FUNERAL_")
+
     fun kindOf(c: SchemeChip): ChipKind = when (c.stateChip) {
         "renewal_due" -> ChipKind.RENEWAL_DUE
         "claim_in_progress" -> ChipKind.CLAIM_IN_PROGRESS
-        "active" -> ChipKind.ACTIVE
+        // the worker is covered, but it is not theirs to ask for: the server takes this claim only from the nominee of a worker who has died
+        "active" -> if (isForFamily(c.schemeCode)) ChipKind.FAMILY else ChipKind.ACTIVE
         "unlocks_on" -> ChipKind.UNLOCKS_ON
         "claimed" -> ChipKind.CLAIMED
         "not_eligible" -> ChipKind.NOT_ELIGIBLE

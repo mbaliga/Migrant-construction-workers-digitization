@@ -61,6 +61,7 @@
 "tab_card": "My card",
 "home_none": "Nothing here yet. Our field worker will add your card.",
 "st_active": "You can ask for this now",
+"st_family": "If you die, your family can ask for this",
 "st_unlocks": "Opens on {0}",
 "st_claim": "You have asked for this",
 "st_renewal": "Renew your card",

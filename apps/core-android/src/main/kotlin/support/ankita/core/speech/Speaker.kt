@@ -53,6 +53,12 @@ class Speaker(context: Context) {
     /** The first of [langs] this phone has a voice for (a language can be read by the voice of a near one: Bhojpuri by the Hindi voice). */
     suspend fun voiceFor(langs: List<String>): String? = langs.firstOrNull { canSpeak(it) }
 
+    /** Speaks [text] in the app language [lang] with the best voice this phone has for it. */
+    suspend fun read(text: String, lang: String): Outcome {
+        if (!ready.await()) return Outcome.ENGINE_UNAVAILABLE
+        return speak(text, voiceFor(voicesOf(lang)) ?: return Outcome.LANGUAGE_UNAVAILABLE)
+    }
+
     suspend fun speak(text: String, lang: String): Outcome {
         if (!ready.await()) return Outcome.ENGINE_UNAVAILABLE
         if (!canSpeak(lang)) return Outcome.LANGUAGE_UNAVAILABLE
@@ -80,6 +86,13 @@ class Speaker(context: Context) {
     }
 
     companion object {
+        /** A near voice is better than none: Hindi reads Bhojpuri, and Urdu where the words are the same (the website does this too). */
+        fun voicesOf(lang: String): List<String> = when (lang) {
+            "bho" -> listOf("bho", "hi")
+            "ur" -> listOf("ur", "hi")
+            else -> listOf(lang)
+        }
+
         fun localeOf(lang: String): Locale = Locale.forLanguageTag(lang.substringBefore('-') + "-IN")
     }
 }

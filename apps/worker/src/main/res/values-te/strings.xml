@@ -3,7 +3,6 @@
 <resources>
     <string name="app_name">అంకిత</string>
     <string name="w_lang_title">మీ భాషను ఎంచుకోండి</string>
-    <string name="w_lang_listen">మీ భాషను ఎంచుకోండి. ఇంగ్లీష్, తెలుగు లేదా హిందీ.</string>
     <string name="w_phone_title">మీ మొబైల్ నంబర్</string>
     <string name="w_phone_hint">మేము SMS ద్వారా కోడ్ పంపుతాము</string>
     <string name="w_phone_label">మొబైల్ నంబర్</string>
@@ -132,10 +131,6 @@
     <string name="w_help_title">సహాయం</string>
     <string name="w_help_call">మాకు ఫోన్ చేయండి</string>
     <string name="w_help_whatsapp">వాట్సాప్ చేయండి</string>
-    <string name="w_help_grievance">ఫిర్యాదు అధికారి</string>
-    <string name="w_help_grievance_call">ఫిర్యాదు అధికారికి ఫోన్ చేయండి</string>
-    <string name="w_help_grievance_email">ఫిర్యాదు అధికారికి ఈమెయిల్</string>
-    <string name="w_help_listen">మాకు ఫోన్ చేయండి లేదా వాట్సాప్ పంపండి. ఫిర్యాదు కోసం ఫిర్యాదు అధికారిని సంప్రదించండి.</string>
     <string name="w_ask_title">ప్రశ్న అడగండి</string>
     <string name="w_ask_hint">మైక్‌ను నొక్కి మాట్లాడండి, ఉదాహరణకు: నా స్కాలర్‌షిప్ ఎప్పుడు మొదలవుతుంది?</string>
     <string name="w_ask_speak">మాట్లాడండి</string>
@@ -143,7 +138,6 @@
     <string name="w_ask_not_understood">క్షమించండి, అర్థం కాలేదు. బటన్లు వాడండి లేదా మాకు ఫోన్ చేయండి.</string>
     <string name="w_ask_no_mic">వాయిస్‌తో అడగడానికి మైక్రోఫోన్ అనుమతి అవసరం</string>
     <string name="w_voice_unavailable">ఈ ఫోన్‌లో మీ భాషకు వాయిస్ ఇంకా లేదు</string>
-    <string name="w_listen_home">మీకు %1$d పథకాలు ఉన్నాయి.</string>
     <string name="w_staff_wrong_code">ఈ కోడ్ తప్పు లేదా పాతది.</string>
     <string name="w_many_title">మీ కార్డు ఏది?</string>
     <string name="w_many_hint">ఈ ఫోన్ నంబర్‌ను ఒకరి కంటే ఎక్కువ మంది వాడుతున్నారు. మీ కార్డు నంబర్ లేదా రసీదు నంబర్‌లో చివరి 4 అంకెలు రాయండి.</string>

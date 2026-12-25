@@ -143,13 +143,14 @@ extension Camp {
 
 /// What a scheme's state means for the worker, in the order the first screen shows them.
 enum SchemeState: Int, CaseIterable {
-    case renewalDue, claimInProgress, active, unlocksOn, claimed, notEligible, unknown
+    case renewalDue, claimInProgress, active, family, unlocksOn, claimed, notEligible, unknown
 
     init(_ chip: SchemeChip) {
         switch chip.stateChip {
         case "renewal_due": self = .renewalDue
         case "claim_in_progress": self = .claimInProgress
-        case "active": self = .active
+        // the worker is covered, but it is not theirs to ask for: the server takes this claim only from the nominee of a worker who has died
+        case "active": self = SchemeLook.isForFamily(chip.schemeCode) ? .family : .active
         case "unlocks_on": self = .unlocksOn
         case "claimed": self = .claimed
         case "not_eligible": self = .notEligible
@@ -180,6 +181,7 @@ enum SchemeState: Int, CaseIterable {
         case .renewalDue: words("st_renewal")
         case .claimInProgress: words("st_claim")
         case .active: words("st_active")
+        case .family: words("st_family")
         case .unlocksOn: chip.unlocksOn.map { words("st_unlocks", words.day($0)) } ?? words("st_no")
         case .claimed: words("st_claimed")
         case .notEligible: words("st_no")
@@ -190,6 +192,9 @@ enum SchemeState: Int, CaseIterable {
 
 /// One picture and one short name for each scheme the server knows, in every language. The server has names in three languages only.
 enum SchemeLook {
+    /// Money after the worker's death. The website and the Android app sort by the same codes.
+    static func isForFamily(_ code: String) -> Bool { code.hasPrefix("DEATH_") || code.hasPrefix("FUNERAL_") }
+
     static func picture(_ code: String) -> String {
         switch code {
         case "DEATH_NATURAL": "death"
@@ -214,6 +219,7 @@ enum SchemeLook {
 
     /// The reason in the worker's language when the server's code is known, otherwise the server's own sentence.
     static func reason(_ chip: SchemeChip, _ words: Words) -> String? {
+        if SchemeState(chip) == .family { return nil } // "you can ask for this" is not true of the family's money
         if let code = chip.reasonCode, words.has("r_" + code) { return words("r_" + code) }
         return chip.reason
     }

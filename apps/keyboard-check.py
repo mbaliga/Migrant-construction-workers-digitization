@@ -6,9 +6,9 @@ running emulator, in every language the app has, puts the keyboard up and looks 
   - when a phone number, code or PIN is complete, the keyboard goes away and the button is in sight, without scrolling.
 
 The answers come from a small stand-in for the server in this file, so no server is needed and nothing real is typed in.
-Usage: keyboard-check.py DIR_WITH_DEBUG_APKS WIDTHxHEIGHT DENSITY FONT_SCALE field|en|te|hi   (the field app, or the worker app in that language)
+Usage: keyboard-check.py DIR_WITH_DEBUG_APKS WIDTHxHEIGHT DENSITY FONT_SCALE field|en|te|hi|ur|or|bho|kn|ta   (the field app, or the worker app in that language)
 """
-import functools, json, os, re, subprocess, sys, threading, time
+import functools, glob, json, os, re, subprocess, sys, threading, time
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -66,9 +66,8 @@ def shell(*a):
 def texts(app, lang):
     """The app's own words, read from its files, so that this check follows them when they change."""
     out = {}
-    for folder in ('values', f'values-{lang}'):
-        path = f'{HERE}/{app}/src/main/res/{folder}/strings.xml'
-        if os.path.exists(path):
+    for folder in ('values', 'values-b+bho' if lang == 'bho' else f'values-{lang}'):
+        for path in glob.glob(f'{HERE}/{app}/src/main/res/{folder}/*s.xml'):
             for s in ET.parse(path).getroot().iter('string'):
                 out[s.get('name')] = ''.join(s.itertext()).replace("\\'", "'").replace('\\"', '"').strip('"')
     return out
@@ -343,7 +342,7 @@ def main():
     if PART == 'field':
         field()
     else:
-        worker(PART, {'en': 'English', 'te': 'తెలుగు', 'hi': 'हिंदी'}[PART])
+        worker(PART, {'en': 'English', 'te': 'తెలుగు', 'hi': 'हिन्दी', 'ur': 'اردو', 'or': 'ଓଡ଼ିଆ', 'bho': 'भोजपुरी', 'kn': 'ಕನ್ನಡ', 'ta': 'தமிழ்'}[PART])
     crash = adb('logcat', '-d', '-b', 'crash').decode(errors='replace')
     if 'support.ankita' in crash:
         raise SystemExit(crash[:3000] + '\nFAIL: an app crashed')

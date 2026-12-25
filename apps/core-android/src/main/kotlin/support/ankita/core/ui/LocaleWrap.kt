@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import java.util.Locale
 
-/** Applies the in-app language pick (en/te/hi) to an Activity: call from attachBaseContext, then recreate() on change. */
+/** Applies the in-app language pick to an Activity: call from attachBaseContext, then recreate() on change. */
 object LocaleWrap {
     fun wrap(base: Context, lang: String?): Context {
         if (lang == null) return base

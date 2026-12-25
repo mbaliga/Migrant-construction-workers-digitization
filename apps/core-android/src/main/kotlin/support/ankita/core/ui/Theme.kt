@@ -89,12 +89,28 @@ private fun anek(file: Int) = FontFamily(
 private val AnekTelugu = anek(R.font.anek_telugu)
 private val AnekDevanagari = anek(R.font.anek_devanagari)
 
-/** The type family for a language code. */
-fun typeFor(language: String?): FontFamily = if (language == "hi") AnekDevanagari else AnekTelugu
+/** These come in two cuts, the same files as in the iPhone app. */
+private fun twoCuts(medium: Int, bold: Int) = FontFamily(Font(medium, FontWeight.Normal), Font(medium, FontWeight.Medium), Font(bold, FontWeight.SemiBold), Font(bold, FontWeight.Bold))
+private val AnekKannada = twoCuts(R.font.anek_kannada, R.font.anek_kannada_bold)
+private val AnekTamil = twoCuts(R.font.anek_tamil, R.font.anek_tamil_bold)
+private val AnekOdia = twoCuts(R.font.anek_odia, R.font.anek_odia_bold)
 
-/** Nothing under 15 sp. Lines are tall enough for the marks above and below Telugu and Hindi letters. */
-private fun typography(family: FontFamily): Typography {
-    fun style(size: TextUnit, line: TextUnit, weight: FontWeight = FontWeight.Normal) = TextStyle(fontFamily = family, fontWeight = weight, fontSize = size, lineHeight = line)
+/** One cut: bold smears the joined Urdu letters. */
+private val Nastaliq = FontFamily(listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { Font(R.font.ankita_nastaliq, it) })
+
+/** The type family for a language code. */
+fun typeFor(language: String?): FontFamily = when (language) {
+    "hi", "bho" -> AnekDevanagari
+    "kn" -> AnekKannada
+    "ta" -> AnekTamil
+    "or" -> AnekOdia
+    "ur" -> Nastaliq
+    else -> AnekTelugu
+}
+
+/** Nothing under 15 sp. Lines are tall enough for the marks above and below the letters; Urdu runs downhill and needs [tall] ones. */
+private fun typography(family: FontFamily, tall: Float = 1f): Typography {
+    fun style(size: TextUnit, line: TextUnit, weight: FontWeight = FontWeight.Normal) = TextStyle(fontFamily = family, fontWeight = weight, fontSize = size, lineHeight = line * tall)
     return Typography(
         headlineMedium = style(28.sp, 36.sp, FontWeight.Bold),
         headlineSmall = style(24.sp, 32.sp, FontWeight.Bold),
@@ -110,8 +126,8 @@ private fun typography(family: FontFamily): Typography {
     )
 }
 
-private val TeluguType = typography(AnekTelugu)
-private val HindiType = typography(AnekDevanagari)
+private val Types = mutableMapOf<FontFamily, Typography>()
+private fun typographyFor(language: String?): Typography = typeFor(language).let { f -> Types.getOrPut(f) { typography(f, if (f == Nastaliq) 1.55f else 1f) } }
 
 private val Corners = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
@@ -123,6 +139,6 @@ private val Corners = Shapes(
 
 @Composable
 fun AnkitaTheme(content: @Composable () -> Unit) {
-    val hindi = LocalConfiguration.current.locales[0].language == "hi"
-    MaterialTheme(colorScheme = Colours, typography = if (hindi) HindiType else TeluguType, shapes = Corners, content = content)
+    val language = LocalConfiguration.current.locales[0].language
+    MaterialTheme(colorScheme = Colours, typography = typographyFor(language), shapes = Corners, content = content)
 }

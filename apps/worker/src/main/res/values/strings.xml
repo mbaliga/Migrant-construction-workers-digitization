@@ -2,7 +2,6 @@
 <resources>
     <string name="app_name">Ankita</string>
     <string name="w_lang_title">Choose your language</string>
-    <string name="w_lang_listen">Choose your language. English, Telugu or Hindi.</string>
     <string name="w_phone_title">Your mobile number</string>
     <string name="w_phone_hint">We will send a code by SMS</string>
     <string name="w_phone_label">Mobile number</string>
@@ -131,10 +130,6 @@
     <string name="w_help_title">Help</string>
     <string name="w_help_call">Call us</string>
     <string name="w_help_whatsapp">WhatsApp us</string>
-    <string name="w_help_grievance">Complaint officer</string>
-    <string name="w_help_grievance_call">Call the complaint officer</string>
-    <string name="w_help_grievance_email">Email the complaint officer</string>
-    <string name="w_help_listen">Call us or send a WhatsApp message. For a complaint, contact the complaint officer.</string>
     <string name="w_ask_title">Ask a question</string>
     <string name="w_ask_hint">Tap the microphone and speak, for example: when does my scholarship start?</string>
     <string name="w_ask_speak">Speak</string>
@@ -142,7 +137,6 @@
     <string name="w_ask_not_understood">Sorry, I did not understand. Please use the buttons or call us.</string>
     <string name="w_ask_no_mic">Microphone permission is needed to ask by voice</string>
     <string name="w_voice_unavailable">This phone has no voice for your language yet</string>
-    <string name="w_listen_home">You have %1$d schemes.</string>
     <string name="w_staff_wrong_code">This code is wrong or too old.</string>
     <string name="w_many_title">Which card is yours?</string>
     <string name="w_many_hint">More than one person uses this phone number. Type the last 4 numbers of your card number or your receipt number.</string>

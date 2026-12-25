@@ -55,6 +55,14 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(sorted.map(\.schemeCode), ["e", "c", "g", "d", "b", "a", "f"])
     }
 
+    func testMoneyAfterDeathIsForTheFamily() {
+        func s(_ code: String, _ chip: String) -> SchemeChip { SchemeChip(schemeCode: code, name: code, stateChip: chip, reasonCode: "active") }
+        XCTAssertEqual(["DEATH_NATURAL", "DEATH_ACCIDENTAL", "FUNERAL_EXPENSES", "PENSION"].map { SchemeState(s($0, "active")) }, [.family, .family, .family, .active])
+        XCTAssertEqual(SchemeState(s("DEATH_NATURAL", "renewal_due")), .renewalDue)
+        XCTAssertNil(SchemeLook.reason(s("DEATH_NATURAL", "active"), Words(.en)))
+        XCTAssertEqual(SchemeState.forHome([s("DEATH_NATURAL", "active"), s("PENSION", "active")]).map(\.schemeCode), ["PENSION", "DEATH_NATURAL"])
+    }
+
     func testAmountOnlyWhenTheNGOHasCheckedIt() {
         var c = SchemeChip(schemeCode: "PENSION", name: "", amountInr: 5000, amountIsPlaceholder: true, needsVerification: true, stateChip: "active")
         XCTAssertNil(c.checkedAmount)

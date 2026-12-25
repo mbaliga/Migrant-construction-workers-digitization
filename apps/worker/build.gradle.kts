@@ -32,9 +32,9 @@ android {
         targetSdk = 36
         versionCode = (providers.gradleProperty("versionCode").orNull ?: System.getenv("VERSION_CODE") ?: "1").toInt()
         versionName = providers.gradleProperty("versionName").orNull ?: "0.1.0"
-        // Only the three app languages; drops other locales pulled in by libraries (smaller APK).
+        // Only the eight app languages; drops other locales pulled in by libraries (smaller APK).
         @Suppress("DEPRECATION")
-        resourceConfigurations += listOf("en", "te", "hi")
+        resourceConfigurations += listOf("en", "te", "hi", "ur", "or", "ta", "kn", "b+bho")
     }
 
     signingConfigs {

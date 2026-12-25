@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by apps/tools/worker_texts.py from the words of the iPhone app and the website. Change them there, then run it. -->
+<resources>
+    <string name="w_st_family">अगर आपकी मौत हो जाए, तो परिवार यह मांग सकता है</string>
+    <string name="w_checking">हम इस पेज पर लिखी बातें अभी जांच रहे हैं। कोई भी पैसा देने से पहले लेबर वेलफेयर बोर्ड से पूछ लें।</string>
+    <string name="w_notgov">अंकिता एक सेवा है, जिसे एक एनजीओ (समाज सेवा की संस्था) चलाता है। यह सरकारी दफ्तर नहीं है।</string>
+    <string name="w_help_soon">हमारा फोन नंबर जल्दी ही यहां आएगा।</string>
+    <string name="w_help_board">लेबर वेलफेयर बोर्ड</string>
+    <string name="w_help_board_p">अपने कार्ड, अपनी अर्जी और अपने पैसे के लिए।</string>
+    <string name="w_help_office">बोर्ड का ऑफिस</string>
+    <string name="w_help_free">फ्री कॉल</string>
+    <string name="w_help_112">इमरजेंसी</string>
+    <string name="w_help_181">महिला हेल्पलाइन</string>
+    <string name="w_help_1930">किसी ने आपको फोन पर या ऑनलाइन ठगा है</string>
+    <string name="w_help_cheat">अगर कोई अंकिता के नाम पर आपसे कोड मांगे, तो मत दें।</string>
+    <string name="w_q_benefits">मुझे क्या मिल सकता है?</string>
+    <string name="w_q_claim">मेरी अर्जी का क्या हुआ?</string>
+    <string name="w_q_renew">कार्ड रिन्यू कैसे कराऊं?</string>
+    <string name="w_q_nominee">मेरे बाद पैसा किसे मिलेगा?</string>
+    <string name="w_q_school">बच्चे के स्कूल के लिए पैसा</string>
+    <string name="w_q_help">मुझे किसी से बात करनी है</string>
+    <string name="w_help_complaint">अंकिता के बारे में शिकायत</string>
+    <string name="w_help_complaint_soon">शिकायत सुनने वाले हमारे अफसर का नाम और नंबर जल्दी ही यहां आएगा।</string>
+    <string name="w_b_death_natural">कुदरती मौत</string>
+    <string name="w_b_death_accidental">हादसे में मौत</string>
+    <string name="w_b_funeral">अंतिम संस्कार</string>
+    <string name="w_b_school">बच्चे का स्कूल</string>
+    <string name="w_b_birth">बच्चे का जन्म</string>
+    <string name="w_b_marriage">शादी</string>
+    <string name="w_b_pension">पेंशन</string>
+    <string name="w_r_active">आप यह मांग सकते हैं। फैसला बोर्ड करता है।</string>
+    <string name="w_r_active_unlocked">इंतजार का समय पूरा हो गया। फैसला बोर्ड करता है।</string>
+    <string name="w_r_unlock_wait">कार्ड बनने के बाद कुछ समय रुकना पड़ता है।</string>
+    <string name="w_r_unlock_member">पहले कुछ साल तक कार्ड होना जरूरी है।</string>
+    <string name="w_r_unlock_age">सही उम्र होने पर यह खुलेगा।</string>
+    <string name="w_r_pending_approval">बोर्ड कार्ड पास करेगा, तब यह खुलेगा।</string>
+    <string name="w_r_no_registration">पहले कार्ड बनवाना होगा।</string>
+    <string name="w_r_lapsed">कार्ड की तारीख निकल चुकी है। रिन्यू कराएं।</string>
+    <string name="w_r_age_exceeded">आपकी उम्र तय सीमा से ज्यादा है।</string>
+    <string name="w_r_age_unknown">हमारे पास आपकी उम्र नहीं है। हमें फोन करें।</string>
+    <string name="w_r_no_nominee">पहले अपना नॉमिनी चुनें।</string>
+    <string name="w_r_no_dependant">कार्ड पर लिखे परिवार में से किसी पर यह लागू नहीं होता।</string>
+    <string name="w_r_condition_not_met">इसकी शर्तें अभी आप पर लागू नहीं होतीं।</string>
+    <string name="w_r_no_rule">यह अभी शुरू नहीं हुआ है।</string>
+    <string name="w_r_claimed">आप यह पहले ही ले चुके हैं।</string>
+</resources>

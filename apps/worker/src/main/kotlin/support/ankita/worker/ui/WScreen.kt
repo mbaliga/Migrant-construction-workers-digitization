@@ -53,7 +53,7 @@ class ListenController(private val app: WorkerApp, private val scope: CoroutineS
         speaking = true
         job = scope.launch {
             try {
-                val outcome = app.speaker.speak(text, lang)
+                val outcome = app.speaker.read(text, lang)
                 if (outcome == Speaker.Outcome.LANGUAGE_UNAVAILABLE || outcome == Speaker.Outcome.ENGINE_UNAVAILABLE) {
                     val played = schemeCode != null && runCatching {
                         val urls = app.core.api.listen(schemeCode, lang).playableUrls()

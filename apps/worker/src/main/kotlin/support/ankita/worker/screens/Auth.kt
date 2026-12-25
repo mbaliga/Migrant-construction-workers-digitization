@@ -10,6 +10,9 @@ import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,14 +38,15 @@ import support.ankita.worker.finishLogin
 import support.ankita.worker.ui.LocalWorkerApp
 import support.ankita.worker.ui.WScreen
 
-private val LANG_NAMES = mapOf("en" to "English", "te" to "తెలుగు", "hi" to "हिंदी")
-
 /** W1: first-run language pick; each button is labelled in its own script so no reading of English is needed. */
 @Composable
 fun LanguageScreen(onPicked: (String) -> Unit) {
-    WScreen(stringResource(R.string.w_lang_title), stringResource(R.string.w_lang_listen), onBack = null, picture = support.ankita.core.R.drawable.pic_workerclear, ground = Tokens.Marigold) {
-        Settings.LANGUAGES.forEach { lang ->
-            BigButton(LANG_NAMES.getValue(lang), onClick = { onPicked(lang) })
+    WScreen(stringResource(R.string.w_lang_title), "", onBack = null, picture = support.ankita.core.R.drawable.pic_workerclear, ground = Tokens.Marigold) {
+        // two in a row, so that all eight are in sight on a small phone: nobody should have to guess that their language is further down
+        Settings.LANGUAGES.entries.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                pair.forEach { (lang, name) -> BigButton(name, onClick = { onPicked(lang) }, modifier = Modifier.weight(1f)) }
+            }
         }
     }
 }
