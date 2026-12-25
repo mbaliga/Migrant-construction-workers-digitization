@@ -339,7 +339,7 @@ window.AnkitaOffice = function (app) {
   }
 
   /* ---------- the way round the office page ---------- */
-  var may = function (c) { return app.me.capabilities.indexOf(c) >= 0; }, VIEWS = [['figures', 'Figures and workers', true], ['forms', 'Forms to finish', may('work_cases')], ['people', 'People and roles', may('manage_users')], ['deleting', 'Hidden and deleted records', may('hide_worker') || may('erase_worker')]].filter(function (v) { return v[2]; });
+  var may = function (c) { return app.me.capabilities.indexOf(c) >= 0; }, VIEWS = [['figures', 'Figures and workers', true], ['forms', 'Forms to finish', may('manage_claims')], ['people', 'People and roles', may('manage_users')], ['deleting', 'Hidden and deleted records', may('hide_worker') || may('erase_worker')]].filter(function (v) { return v[2]; });
   var frame = function (view, title, text) {
     return '<div class="office" lang="en" dir="ltr"><section class="office-head"><div class="wrap"><div><h1>' + title + '</h1>' + text + '</div>' + app.leave + '</div>' +
       (VIEWS.length > 1 ? '<nav class="views wrap" aria-label="Office pages">' + VIEWS.map(function (v) { return '<button type="button" data-view="' + v[0] + '"' + (v[0] === view ? ' aria-current="page"' : '') + '>' + v[1] + '</button>'; }).join('') + '</nav>' : '') + '</section><div id="note" class="wrap" role="status"></div>';
