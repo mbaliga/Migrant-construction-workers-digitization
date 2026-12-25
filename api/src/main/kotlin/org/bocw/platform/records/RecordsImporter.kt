@@ -445,9 +445,8 @@ class CampRecordErasure(private val jdbc: JdbcTemplate, private val columns: Enc
                     val districts = listOf(rs.getString(3), rs.getString(4)) + camps
                     listOfNotNull(RemovedPerson.withMobile(blind, name, phone), RemovedPerson.mobile(blind, phone)) + districts.mapNotNull { RemovedPerson.inDistrict(blind, name, it) }
                 } catch (e: org.bocw.platform.crypto.CryptoException) {
-                    // anything else stops the deletion, which is tried again: without the marks they could come back
-                    if (e !is org.bocw.platform.crypto.KeyDestroyedException && e !is org.bocw.platform.crypto.KeyNotFoundException) throw e
-                    log.info("erased before, no new marks worker={} type={}", workerId, e.javaClass.simpleName)
+                    // nobody can read it any more, and that must not keep the record. Anything else, like a database that is away, stops the deletion until it is tried again
+                    log.info("cannot be read, no new marks worker={} type={}", workerId, e.javaClass.simpleName)
                     emptyList()
                 }
             }, workerId,
