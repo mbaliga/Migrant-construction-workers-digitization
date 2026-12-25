@@ -365,6 +365,39 @@ class RecordsApiTest : EnrollmentTestBase() {
     }
 
     @Test
+    fun `somebody without a card number stays one person when the mobile is filled in, changed, or put right by staff first`() {
+        val s = sheet(); val tech = newTechIn(hydRegion())
+        fun line(phone: String?, village: String = "Village ${s.n}") = mapOf(8 to "Chandraiah ${s.letters}", 9 to phone, 10 to village, 12 to "Pending")
+        fun with(phone: String) = get("/v1/records", superToken(), "phone" to phone).expect(200).body()["items"].map { UUID.fromString(it["worker_id"].asText()) }
+        assertEquals(1, load(s, s.tab("HYD", line(null))).added)
+        load(s, s.tab("HYD", line(s.phone(6)))).let { assertEquals(0, it.added); assertEquals(1, it.changed) }
+        val id = with(s.phone(6)).single()
+        tokens.issueNewSession(org.bocw.platform.common.AuthenticatedPrincipal(id, org.bocw.platform.common.Role.WORKER))
+        load(s, s.tab("HYD", line(s.phone(7)))).let { assertEquals(0, it.added); assertEquals(1, it.changed) }
+        assertEquals(listOf(id), with(s.phone(7))); assertEquals(0, owner.queryForObject("SELECT count(*) FROM refresh_token WHERE subject_id = ? AND revoked_at IS NULL", Int::class.java, id), "the old phone is out")
+        // staff first, then the list; and in the list the village is written in another way
+        put("/v1/workers/$id/case/phone", tech.token, mapOf("phone" to s.phone(8))).expect(204)
+        load(s, s.tab("HYD", line(s.phone(8), village = "V. ${s.n}"))).let { assertEquals(0, it.added); assertEquals(1, it.changed) }
+        assertEquals(listOf(id), with(s.phone(8)))
+        // another person of that name at that camp, each with a mobile of their own, is another person, and stays one
+        val two = s.tab("HYD", line(s.phone(8)), line(s.phone(9)))
+        assertEquals(1, load(s, two).added); load(s, two).let { assertEquals(0, it.added); assertEquals(2, it.unchanged) }
+        // both have a new mobile: nobody can tell who is who, so the report says it
+        load(s, s.tab("HYD", line(s.phone(1)), line(s.phone(2)))).let { r -> assertEquals(2, r.added); assertEquals(2, r.findings.count { it.code == "maybe_here_already" }) }
+    }
+
+    @Test
+    fun `an erased worker does not come back with a new mobile either`() {
+        val s = sheet()
+        fun line(phone: String) = s.tab("HYD", mapOf(8 to "Chandraiah ${s.letters}", 9 to phone, 12 to "Pending"))
+        load(s, line(s.phone(6)))
+        val id = UUID.fromString(get("/v1/records", superToken(), "phone" to s.phone(6)).expect(200).body()["items"].single()["worker_id"].asText())
+        twoChecks(id); post("/v1/admin/workers/$id/erase", superToken(), mapOf("reason" to "asked to be removed")).expect(200)
+        assertEquals("{}", owner.queryForObject("SELECT person_keys::text FROM camp_record WHERE worker_id = ?", String::class.java, id))
+        for (phone in listOf(6, 7)) load(s, line(s.phone(phone))).let { assertEquals(0, it.added); assertEquals(1, it.skipped) }
+    }
+
+    @Test
     fun `the report says where, never who`() {
         val s = sheet()
         val report = load(s, s.hyd(), s.tab("RR", mapOf(8 to "Anjaiah ${s.letters}", 9 to "12345", 1 to "some day", 13 to s.reg(5))))

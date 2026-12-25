@@ -147,10 +147,21 @@ object EligibilityMessages {
         "or" to "Ankita: ଆପଣଙ୍କ ଲେବର କାର୍ଡର ତାରିଖ {date} ରେ ସରିବ। ତା ଆଗରୁ ନବୀକରଣ କରନ୍ତୁ। ଆମ ଫିଲ୍ଡ କର୍ମୀ ଆପଣଙ୍କୁ ସାହାଯ୍ୟ କରିବେ।",
         "ur" to "Ankita: آپ کے لیبر کارڈ کی تاریخ {date} کو ختم ہوگی۔ اس سے پہلے اسے رینیو کرائیے۔ ہمارے فیلڈ ورکر آپ کی مدد کریں گے۔",
     )
+    /** Nobody of 60 or more gets a new card, so "renew it" would send them for nothing: the pension needs the card they still have. */
+    private val PENSION = mapOf(
+        "en" to "Ankita: the date on your labour card ends on {date}. From 60 on there is a pension instead of a new card. Ask our field worker about it before that day.",
+        "te" to "Ankita: మీ లేబర్ కార్డు గడువు {date} న ముగుస్తుంది. 60 ఏళ్ళ తర్వాత కొత్త కార్డు బదులు పెన్షన్ ఉంటుంది. ఆ రోజు కంటే ముందే మా ఫీల్డ్ వర్కర్‌ను అడగండి.",
+        "hi" to "Ankita: आपके लेबर कार्ड की तारीख {date} को खत्म होगी। 60 साल के बाद नए कार्ड की जगह पेंशन होती है। उससे पहले हमारे फ़ील्ड वर्कर से पूछिए।",
+        "bho" to "Ankita: रउआ लेबर कार्ड के तारीख {date} के खतम होई। 60 साल के बाद नया कार्ड के जगह पेंशन होला। ओकरा से पहिले हमनी के फील्ड वर्कर से पूछीं।",
+        "kn" to "Ankita: ನಿಮ್ಮ ಲೇಬರ್ ಕಾರ್ಡ್ ಅವಧಿ {date} ರಂದು ಮುಗಿಯುತ್ತದೆ. 60 ವರ್ಷದ ನಂತರ ಹೊಸ ಕಾರ್ಡ್ ಬದಲು ಪಿಂಚಣಿ ಇರುತ್ತದೆ. ಅದಕ್ಕೂ ಮೊದಲು ನಮ್ಮ ಫೀಲ್ಡ್ ವರ್ಕರ್ ಅವರನ್ನು ಕೇಳಿ.",
+        "ta" to "Ankita: உங்கள் தொழிலாளர் அட்டையின் தேதி {date} அன்று முடிகிறது. 60 வயதுக்குப் பிறகு புதிய அட்டைக்குப் பதில் ஓய்வூதியம் உண்டு. அதற்கு முன் எங்கள் களப் பணியாளரிடம் கேளுங்கள்.",
+        "or" to "Ankita: ଆପଣଙ୍କ ଲେବର କାର୍ଡର ତାରିଖ {date} ରେ ସରିବ। 60 ବର୍ଷ ପରେ ନୂଆ କାର୍ଡ ବଦଳରେ ପେନସନ ଥାଏ। ତା ଆଗରୁ ଆମ ଫିଲ୍ଡ କର୍ମୀଙ୍କୁ ପଚାରନ୍ତୁ।",
+        "ur" to "Ankita: آپ کے لیبر کارڈ کی تاریخ {date} کو ختم ہوگی۔ 60 سال کے بعد نئے کارڈ کی جگہ پنشن ہوتی ہے۔ اس سے پہلے ہمارے فیلڈ ورکر سے پوچھیے۔",
+    )
     private val DATE = java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy")
 
     fun unlocked(language: String) = UNLOCKED.getValue(language)
-    fun renewal(language: String, validUntil: LocalDate) = RENEWAL.getValue(language).replace("{date}", DATE.format(validUntil))
+    fun renewal(language: String, validUntil: LocalDate, birthYear: Int? = null) = (if (birthYear != null && validUntil.year - birthYear >= 60) PENSION else RENEWAL).getValue(language).replace("{date}", DATE.format(validUntil))
 }
 
 /** Sends the notification jobs queued by the nightly job (dispatched by type from the shared `notification` handler). */
@@ -165,15 +176,15 @@ class EligibilityNotifications(
 
     override fun deliver(job: ClaimedJob) = handle(job)
 
-    private class Target(val phoneEnc: ByteArray?, val language: String?, val status: String, val tracked: Boolean)
+    private class Target(val phoneEnc: ByteArray?, val language: String?, val status: String, val tracked: Boolean, val birthYear: Int?)
 
     fun handle(job: ClaimedJob) {
         val type = job.payload.path("type").asText("")
         val workerId = job.payload.path("worker_id").asText(null)?.let { runCatching { UUID.fromString(it) }.getOrNull() } ?: throw JobFailure("invalid payload", retryable = false)
         if (type != "scheme_unlocked" && type != "renewal_due") throw JobFailure("unknown notification type", retryable = false)
         val prepared = tx.run(RlsContext.system()) {
-            val t = named.query("SELECT phone_enc, preferred_language, status, ${EligibilityRecomputeService.TRACKED} FROM worker WHERE id = :w AND deleted_at IS NULL", mapOf("w" to workerId)) { rs, _ ->
-                Target(rs.getBytes(1), rs.getString(2), rs.getString(3), rs.getBoolean(4))
+            val t = named.query("SELECT phone_enc, preferred_language, status, ${EligibilityRecomputeService.TRACKED}, birth_year FROM worker WHERE id = :w AND deleted_at IS NULL", mapOf("w" to workerId)) { rs, _ ->
+                Target(rs.getBytes(1), rs.getString(2), rs.getString(3), rs.getBoolean(4), (rs.getObject(5) as Number?)?.toInt())
             }.firstOrNull()
             if (t == null || t.phoneEnc == null || t.status == "deceased" || !t.tracked) return@run null
             val language = ReceiptTemplates.languageFor(t.language)
@@ -182,7 +193,7 @@ class EligibilityNotifications(
                 EligibilityMessages.unlocked(language)
             } else {
                 val until = job.payload.path("valid_until").asText(null)?.let { LocalDate.parse(it) } ?: throw JobFailure("invalid payload", retryable = false)
-                EligibilityMessages.renewal(language, until)
+                EligibilityMessages.renewal(language, until, t.birthYear)
             }
             phone to text
         } ?: return

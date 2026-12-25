@@ -122,6 +122,7 @@ class AccessAndDeletionTest : EnrollmentTestBase() {
     fun `a lost phone is signed out and its key opens nothing, and the same person goes on with another one`() {
         val phone = randomPhone(); val id = addPerson(phone, roleId("Field tech"), newRegion())
         val s = login(phone, "field").expect(200).body(); val old = UUID.fromString(s["device_id"].asText())
+        assertNotNull(owner.queryForObject("SELECT last_seen_at FROM device WHERE id = ?", java.sql.Timestamp::class.java, old), "the page says when they were here")
         assertEquals(403, post("/v1/admin/access/people/field/$id/lost-phone", s["access_token"].asText()).status())
         post("/v1/admin/access/people/field/$id/lost-phone", superToken()).expect(200)
         assertNotNull(owner.queryForObject("SELECT revoked_at FROM device WHERE id = ?", java.sql.Timestamp::class.java, old))

@@ -165,6 +165,7 @@ class WorkerRepository(private val named: NamedParameterJdbcTemplate, private va
         add("w.current_site_id = :site", "site", f.siteId)
         add("(w.created_by = :tech OR EXISTS (SELECT 1 FROM enrollment ex WHERE ex.worker_id = w.id AND ex.created_by = :tech AND ex.deleted_at IS NULL))", "tech", f.enrolledBy)
         add("r.renewal_due_on < :due", "due", f.renewalDueBefore?.let(java.sql.Date::valueOf))
+        if (f.renewalDueBefore != null || sort == "renewal_due_on") where += RENEWAL_OPEN      // nobody calls on a family in mourning about a renewal, or twice about one
         val order = if (sort == "renewal_due_on") {
             where += "r.renewal_due_on IS NOT NULL"
             if (after != null) { where += "(r.renewal_due_on, w.id) > (:k_date, :k_id)"; p.addValue("k_date", java.sql.Date.valueOf(after.first)).addValue("k_id", after.second) }
@@ -204,3 +205,6 @@ object ListCursor {
         throw org.bocw.platform.common.BadRequestException("The cursor is not valid for this sort order; start again without `cursor`", "invalid_cursor")
     }
 }
+
+/** SQL: this worker (`w`) can still be asked to renew: alive, and no form of theirs is on its way. The same groups get no SMS (NightlyEligibilityJob). */
+const val RENEWAL_OPEN = """w.status <> 'deceased' AND NOT EXISTS (SELECT 1 FROM enrollment way WHERE way.worker_id = w.id AND way.deleted_at IS NULL AND way.status IN ('captured', 'submitted'))"""

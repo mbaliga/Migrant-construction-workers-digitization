@@ -21,7 +21,8 @@ rm workbook.xlsx
 
 It prints counts, and writes a list such as `HYD!120,mobile.unusable` (tab, line, what is wrong) into `/opt/ankita/imports`. Neither says who anybody is.
 Run it again with a newer copy at any time: unchanged people are left alone, and what staff typed in since is not overwritten, the number of the card
-included. Somebody enrolled in the Field app is found by that number too. `mobile.now_shared` means that a mobile somebody here had alone is shared from
+included. Somebody enrolled in the Field app is found by that number too. A mobile or a receipt that is new or changed does not make a second person: the
+same name, village and camp are enough when nobody else in the copy fits. Where they are not, the line is added and the report says `maybe_here_already`. `mobile.now_shared` means that a mobile somebody here had alone is shared from
 now on: look them up, because without a PIN and a card number they need a sign-in code from staff.
 
 ## What it does with a line
@@ -35,7 +36,7 @@ now on: look them up, because without a PIN and a card number they need a sign-i
 | Same card number, different names | Nobody keeps it as a way in, and both are marked `registration_clash` for the office. If staff read the number off somebody's card here, that person keeps it, only the new line is marked, and the report says `registration.kept_by_staff`. |
 | A card number that does not fit the board's pattern | Marked `registration_odd`. It still opens the record with the PIN, unless two people have it. It never joins two lines. |
 | Similar names on one mobile | Left apart and marked `maybe_twice`: a brother looks like this too. |
-| Names, mobiles, villages, card and receipt numbers | Encrypted under each worker's own key, with keyed hashes for searching. Erasing a worker destroys the key, and the hash stops the next import from bringing them back. |
+| Names, mobiles, villages, card and receipt numbers | Encrypted under each worker's own key, with keyed hashes for searching. Erasing a worker destroys the key, and the hashes of everything the list ever said about them stop the next import from bringing them back. |
 | Field techs' phones | Not filled with imported people. A tech looks one person up, and that look is logged. |
 
 ## Who sees what

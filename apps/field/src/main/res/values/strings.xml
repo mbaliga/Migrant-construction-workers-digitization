@@ -79,7 +79,7 @@
     <string name="f_consent_read">I have read all of it out to the worker, or they have read it themselves</string>
     <string name="f_consent_no">The worker said no. Nothing was written down.</string>
     <string name="f_no_phone">The worker has no mobile of their own</string>
-    <string name="f_age_wrong">The board takes workers from 18 to 59</string>
+    <string name="f_age_wrong">The board takes workers from 18 to 59. Somebody who is 60 can ask for the pension while their card is good: look under “Benefits and claims”.</string>
     <string name="f_term">How long should the card run?</string>
     <string name="f_term_1">1 year</string>
     <string name="f_term_5">5 years</string>

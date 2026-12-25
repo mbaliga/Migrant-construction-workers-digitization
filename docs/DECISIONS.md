@@ -560,3 +560,6 @@ One line per decision, grouped by module. Newest decisions are appended to their
 - Whoever comes in with the NGO's list has their benefits worked out during the import, and the nightly run finds everybody who has no answer for a benefit yet. An update that changes a benefit ends with `UPDATE eligibility SET recheck_on = current_date`
 - A newer copy of the list that changes a mobile signs the old phone out too
 - Whoever may work on forms and claims may put a worker's name, age, mobile and card right: the page has one tick for all of it, and every change is logged
+- Somebody from the list is found again by name with mobile, receipt or camp, by every one the list ever had. Two people who have only the name and the camp in common stay two, and the report names the line
+- Somebody whose card ends when they are 60 or more gets no "renew it", but a word about the pension. Whether the board renews at that age is a question for the board
+- The list "Cards to renew soon" leaves out whoever gets no SMS about it: a worker who has died, and one whose form is on its way

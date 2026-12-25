@@ -161,7 +161,7 @@ class MeService(
             )
             val renewals = int(
                 """SELECT count(DISTINCT e.worker_id) FROM enrollment e JOIN worker w ON w.id = e.worker_id
-                    WHERE e.status = 'approved' AND e.deleted_at IS NULL AND w.deleted_at IS NULL AND e.renewal_due_on BETWEEN :today AND :in30""",
+                    WHERE e.status = 'approved' AND e.deleted_at IS NULL AND w.deleted_at IS NULL AND ${org.bocw.platform.enrollment.RENEWAL_OPEN} AND e.renewal_due_on BETWEEN :today AND :in30""",
             )
             val conflicts = int("SELECT count(*) FROM conflict_review WHERE tech_id = :t AND status = 'open'")
             TechSummary(

@@ -176,10 +176,10 @@ class TechDeviceService(
             if (e != null && e.tech != techId) throw ConflictException("This key is already enrolled", "device_key_exists")
             if (e == null) {
                 jdbc.update(
-                    "INSERT INTO device (id, tech_id, model, android_version, public_key, enrolled_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    deviceId, techId, model, osVersion, der, ts(now), techId,
+                    "INSERT INTO device (id, tech_id, model, android_version, public_key, enrolled_at, last_seen_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    deviceId, techId, model, osVersion, der, ts(now), ts(now), techId,
                 )
-            }
+            } else jdbc.update("UPDATE device SET last_seen_at = ? WHERE id = ?", ts(now), e.id)
             activated = jdbc.update("UPDATE field_tech SET status = 'active', version = version + 1, updated_at = ? WHERE id = ? AND status = 'invited'", ts(now), techId) == 1
             e?.id
         }

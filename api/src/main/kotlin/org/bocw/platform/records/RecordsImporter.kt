@@ -101,6 +101,7 @@ class RecordsImporter(
 
         val regions = rls.run(RlsContext.system()) { merged.workers.map { it.district }.distinct().associateWith(::region) }
         val used = HashSet<UUID>()
+        val claimed = claimed(merged.workers, twice)
         val joined = ArrayList<Finding>()
         val done = HashMap<Outcome, Int>()
         for (chunk in merged.workers.chunked(CHUNK)) {
@@ -108,8 +109,7 @@ class RecordsImporter(
             val part = rls.run(RlsContext.system()) {
                 jdbc.queryForList("SELECT set_config('app.quiet_changes', 'on', true)")
                 chunk.map { w ->
-                    val checks = (w.checks + if (w.refs.any { it in twice }) setOf("maybe_twice") else emptySet()).sorted()
-                    one(w, regions.getValue(w.district), checks, used, joined).also { if (it == Outcome.SKIPPED) findings += Finding(w.refs.first(), "removed_earlier") }
+                    one(w, regions.getValue(w.district), checksOf(w, twice), used, claimed, joined).also { if (it == Outcome.SKIPPED) findings += Finding(w.refs.first(), "removed_earlier") }
                 }
             }
             part.forEach { done.merge(it, 1, Int::plus) }
@@ -127,13 +127,24 @@ class RecordsImporter(
         return report
     }
 
+    private fun checksOf(w: CampWorker, twice: Set<String>) = (w.checks + if (w.refs.any { it in twice }) setOf("maybe_twice") else emptySet()).sorted()
+
+    /** Whoever a line of this copy names for sure, or says the same about as before. A line that only looks like them does not get their record. */
+    private fun claimed(all: List<CampWorker>, twice: Set<String>): Set<UUID> = all.chunked(500).flatMapTo(HashSet()) { part ->
+        val sure = part.flatMap { keys(it).sure }
+        val marks = part.map { blind.hash("camp_mark", describe(it, checksOf(it, twice))) }
+        rls.run(RlsContext.system()) {
+            jdbc.query("SELECT worker_id FROM camp_record WHERE person_keys && $HASHES OR source_mark = ANY($HASHES)", { rs, _ -> rs.getObject(1, UUID::class.java) }, hex(sure), hex(marks))
+        }
+    }
+
     private class Known(val workerId: UUID, val recordId: UUID?, val mark: ByteArray?, val removed: Boolean, val imported: Boolean, val name: ByteArray?, val byStaff: Boolean = false)
 
-    private fun one(w: CampWorker, regionId: UUID, checks: List<String>, used: MutableSet<UUID>, joined: MutableList<Finding>): Outcome {
+    private fun one(w: CampWorker, regionId: UUID, checks: List<String>, used: MutableSet<UUID>, claimed: Set<UUID>, joined: MutableList<Finding>): Outcome {
         val name = TextNormalizer.nameForBlindIndex(w.name)
         val registration = w.registrationNo?.let(Registration::signInKey)?.let { WorkerRecordSignIn.registrationIndex(blind, it) }
-        val person = blind.hash("camp_person", personKey(w, name))
-        if (suppressed(person) || (registration != null && suppressed(registration))) return Outcome.SKIPPED
+        val keys = keys(w)
+        if (keys.sure.any(::suppressed) || (registration != null && suppressed(registration))) return Outcome.SKIPPED
 
         var clash = false
         var known: Known? = null
@@ -154,13 +165,21 @@ class RecordsImporter(
                 if (typed != null && agrees(typed, name)) known = typed.takeIf { it.workerId !in used } else if (typed != null) clash = true
             }
         }
-        if (known == null) known = find("r.person_key = ?", person).firstOrNull { it.workerId !in used }
-        if (known == null && w.phone != null) known = alreadyOnPlatform(blind.phone(w.phone)!!, name)?.takeIf { it.workerId !in used }
-        if (known?.removed == true) return Outcome.SKIPPED
-
         val flags = if (clash && "registration_clash" !in checks) (checks + "registration_clash").sorted() else checks
         val index = registration.takeUnless { clash }
         val mark = blind.hash("camp_mark", describe(w, flags))
+        if (known == null) known = keys.sure.firstNotNullOfOrNull { k -> byKey(k).firstOrNull { it.workerId !in used } }
+        if (known == null && w.phone != null) known = alreadyOnPlatform(blind.phone(w.phone)!!, name, w, index) { it !in used && it !in claimed }
+        if (known == null) {
+            val alike = keys.camps.flatMap(::byKey).distinctBy { it.workerId }.filter { it.workerId !in used }
+            val free = alike.filter { it.workerId !in claimed && fits(it, w, index) }
+            // the mobile or the receipt is new. Same name, village and camp, and nobody else in this copy is that person: it is them
+            known = if (keys.sure.isEmpty()) alike.firstOrNull { BlindIndex.equal(it.mark, mark) } ?: free.firstOrNull() else free.singleOrNull()?.takeIf { keys.campsAreEnough }
+            if (known == null && keys.camps.any(::suppressed)) return Outcome.SKIPPED
+            if (known == null && free.isNotEmpty()) joined += Finding(w.refs.first(), "maybe_here_already")
+        }
+        if (known?.removed == true) return Outcome.SKIPPED
+
         val id = known?.workerId ?: UUID.fromString(Uuid7.generate())
         used += id
         if (known != null && BlindIndex.equal(known.mark, mark)) return Outcome.UNCHANGED
@@ -179,7 +198,7 @@ class RecordsImporter(
             workers.update(id, workers.currentVersion(id)!!, cols)
             if (before != null && (phone == null || !BlindIndex.equal(before, phone))) tokens.revokeForSubject("worker", id, "phone_changed")      // whoever holds the old phone
         }
-        record(known?.recordId, id, w, index, person, mark, flags)
+        record(known?.recordId, id, w, index, keys.sure + keys.camps, mark, flags)
         jdbc.update("DELETE FROM camp_visit WHERE worker_id = ?", id)
         jdbc.batchUpdate(
             "INSERT INTO camp_visit (id, worker_id, camp_date, district, mandal, site, field_worker) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -190,21 +209,22 @@ class RecordsImporter(
         return if (known == null) Outcome.ADDED else Outcome.CHANGED
     }
 
-    private fun record(existing: UUID?, workerId: UUID, w: CampWorker, registration: ByteArray?, person: ByteArray, mark: ByteArray, checks: List<String>) {
+    private fun record(existing: UUID?, workerId: UUID, w: CampWorker, registration: ByteArray?, keys: List<ByteArray>, mark: ByteArray, checks: List<String>) {
         val id = existing ?: UUID.fromString(Uuid7.generate())
         val rc = columns.forRow("camp_record", id, workerId)
         jdbc.update(
             """INSERT INTO camp_record (id, worker_id, registration_no_enc, registration_bidx, receipt_no_enc, village_enc, card_status, card_received, is_renewal,
-                                        has_eshram, has_pmsby, health_screened, needs_check, person_key, source_mark, imported_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, string_to_array(?, ','), ?, ?, ?)
+                                        has_eshram, has_pmsby, health_screened, needs_check, person_key, person_keys, source_mark, imported_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, string_to_array(?, ','), ?, $HASHES, ?, ?)
                ON CONFLICT (id) DO UPDATE SET registration_no_enc = CASE WHEN camp_record.number_by_staff THEN camp_record.registration_no_enc ELSE excluded.registration_no_enc END,
                    registration_bidx = CASE WHEN camp_record.number_by_staff THEN camp_record.registration_bidx ELSE excluded.registration_bidx END,
                    receipt_no_enc = excluded.receipt_no_enc, village_enc = excluded.village_enc, card_status = excluded.card_status, card_received = excluded.card_received,
                    is_renewal = excluded.is_renewal, has_eshram = excluded.has_eshram, has_pmsby = excluded.has_pmsby, health_screened = excluded.health_screened,
-                   needs_check = excluded.needs_check, person_key = excluded.person_key, source_mark = excluded.source_mark, imported_at = excluded.imported_at,
+                   needs_check = excluded.needs_check, person_key = excluded.person_key,
+                   person_keys = ARRAY(SELECT DISTINCT k FROM unnest(camp_record.person_keys || excluded.person_keys) k), source_mark = excluded.source_mark, imported_at = excluded.imported_at,
                    version = camp_record.version + 1""",
             id, workerId, rc.enc("registration_no_enc", w.registrationNo), registration, rc.enc("receipt_no_enc", w.receiptNo), rc.enc("village_enc", w.village),
-            w.status.wire, w.received.wire, w.renewal, w.eshram, w.pmsby, w.healthScreening, checks.joinToString(","), person, mark, Timestamp.from(clock.instant()),
+            w.status.wire, w.received.wire, w.renewal, w.eshram, w.pmsby, w.healthScreening, checks.joinToString(","), keys.first(), hex(keys), mark, Timestamp.from(clock.instant()),
         )
     }
 
@@ -214,6 +234,19 @@ class RecordsImporter(
         { rs, _ -> Known(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getBytes(3), rs.getBoolean(4), rs.getBoolean(5), rs.getBytes(6), rs.getBoolean(7)) }, key,
     )
 
+    private fun byKey(key: ByteArray) = find("r.person_keys @> ARRAY[?]::bytea[]", key)
+
+    /** Nothing on record says that it is somebody else: another card number, or another receipt. */
+    private fun fits(k: Known, w: CampWorker, registration: ByteArray?): Boolean {
+        if (k.recordId == null) return true
+        val rc = columns.forRow("camp_record", k.recordId, k.workerId)
+        return jdbc.query("SELECT registration_bidx, receipt_no_enc FROM camp_record WHERE id = ?", { rs, _ ->
+            val number = rs.getBytes(1)
+            val receipt = rc.dec("receipt_no_enc", rs.getBytes(2))
+            (number == null || registration == null || BlindIndex.equal(number, registration)) && (receipt == null || w.receiptNo == null || receipt == w.receiptNo)
+        }, k.recordId).all { it }
+    }
+
     /** Whoever has this number on a form that was filled in here. */
     private fun withNumber(key: String): Known? = jdbc.query(
         """SELECT w.id, r.id, r.source_mark, w.deleted_at IS NOT NULL, w.record_source = 'import', w.full_name_enc, coalesce(r.number_by_staff, false) FROM enrollment e JOIN worker w ON w.id = e.worker_id
@@ -221,12 +254,14 @@ class RecordsImporter(
         { rs, _ -> Known(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getBytes(3), rs.getBoolean(4), rs.getBoolean(5), rs.getBytes(6), rs.getBoolean(7)) }, key,
     ).firstOrNull()
 
-    /** Somebody a field tech registered already: same mobile and an agreeing name. */
-    private fun alreadyOnPlatform(phone: ByteArray, name: String): Known? = jdbc.query(
-        """SELECT w.id, w.full_name_enc FROM worker w WHERE w.phone_bidx = ? AND w.deleted_at IS NULL
-              AND NOT EXISTS (SELECT 1 FROM camp_record r WHERE r.worker_id = w.id) ORDER BY w.id""",
-        { rs, _ -> Known(rs.getObject(1, UUID::class.java), null, null, removed = false, imported = false, name = rs.getBytes(2)) }, phone,
-    ).firstOrNull { agrees(it, name) }
+    /** Somebody a field tech registered already, with an agreeing name; or somebody from the list whose new mobile staff wrote down first, with the same name. */
+    private fun alreadyOnPlatform(phone: ByteArray, name: String, w: CampWorker, registration: ByteArray?, free: (UUID) -> Boolean): Known? = jdbc.query(
+        """SELECT w.id, r.id, r.source_mark, w.record_source = 'import', w.full_name_enc, coalesce(r.number_by_staff, false)
+             FROM worker w LEFT JOIN camp_record r ON r.worker_id = w.id WHERE w.phone_bidx = ? AND w.deleted_at IS NULL ORDER BY w.id""",
+        { rs, _ -> Known(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getBytes(3), removed = false, imported = rs.getBoolean(4), name = rs.getBytes(5), byStaff = rs.getBoolean(6)) }, phone,
+    ).firstOrNull { free(it.workerId) && if (it.recordId == null) agrees(it, name) else sameName(it, name) && fits(it, w, registration) }
+
+    private fun sameName(k: Known, name: String) = columns.forRow("worker", k.workerId, k.workerId).dec("full_name_enc", k.name)?.let(TextNormalizer::nameForBlindIndex) == name
 
     private fun agrees(k: Known, name: String): Boolean {
         val theirs = columns.forRow("worker", k.workerId, k.workerId).dec("full_name_enc", k.name) ?: return false
@@ -235,11 +270,21 @@ class RecordsImporter(
 
     private fun suppressed(mark: ByteArray) = jdbc.queryForObject("SELECT count(*) FROM camp_suppressed WHERE mark = ?", Int::class.java, mark)!! > 0
 
-    private fun personKey(w: CampWorker, name: String): String = when {
-        w.phone != null -> "$name|m|${w.phone}"
-        w.receiptNo != null -> "$name|r|${w.receiptNo}"
-        else -> "$name|c|${w.district}|${w.village.orEmpty().lowercase()}|${w.camps.firstOrNull()?.let { "${it.date}|${it.site.orEmpty().lowercase()}" }}"
+    /** [sure]: the name with the mobile or the receipt. [camps]: the name with the village and a camp, which two people can have in common. */
+    private class Keys(val sure: List<ByteArray>, val camps: List<ByteArray>, val campsAreEnough: Boolean)
+
+    private fun keys(w: CampWorker): Keys {
+        val name = TextNormalizer.nameForBlindIndex(w.name)
+        fun key(rest: String) = blind.hash("camp_person", "$name|$rest")
+        val camps = w.camps.ifEmpty { listOf(null) }
+        return Keys(
+            listOfNotNull(w.phone?.let { key("m|$it") }, w.receiptNo?.takeIf { it.length >= 5 }?.let { key("r|$it") }),
+            camps.map { c -> key("c|${w.district}|${w.village.orEmpty().lowercase()}|${c?.let { "${it.date}|${it.site.orEmpty().lowercase()}" }}") },
+            !w.village.isNullOrBlank() && camps.all { it != null && it.date != null && !it.site.isNullOrBlank() },
+        )
     }
+
+    private fun hex(all: List<ByteArray>) = all.joinToString(",") { b -> b.joinToString("") { "%02x".format(it) } }
 
     /** Everything that is stored, so a changed cell is noticed and an unchanged line costs one lookup. */
     private fun describe(w: CampWorker, checks: List<String>): String = listOf(
@@ -255,7 +300,10 @@ class RecordsImporter(
         return UUID.randomUUID().also { jdbc.update("INSERT INTO region (id, state, district, parent_id) VALUES (?, 'Telangana', ?, ?)", it, district, state) }
     }
 
-    private companion object { const val CHUNK = 100 }
+    private companion object {
+        const val CHUNK = 100
+        const val HASHES = "ARRAY(SELECT decode(x, 'hex') FROM unnest(string_to_array(?, ',')) x)"
+    }
 }
 
 /** Erasure: the worker's key is destroyed already; what is left are the lookups, the camps, and the marks that stop the next import. */
@@ -263,11 +311,11 @@ class RecordsImporter(
 class CampRecordErasure(private val jdbc: JdbcTemplate) : WorkerErasureHook {
     override fun eraseWorker(workerId: UUID): List<String> {
         jdbc.update(
-            """INSERT INTO camp_suppressed (mark) SELECT m FROM camp_record r, LATERAL (VALUES (r.person_key), (r.registration_bidx)) v (m)
+            """INSERT INTO camp_suppressed (mark) SELECT m FROM camp_record r, LATERAL unnest(r.person_keys || r.person_key || r.registration_bidx) m
                 WHERE r.worker_id = ? AND m IS NOT NULL ON CONFLICT DO NOTHING""", workerId,
         )
         jdbc.update(
-            """UPDATE camp_record SET registration_no_enc = NULL, registration_bidx = NULL, receipt_no_enc = NULL, village_enc = NULL, person_key = NULL, source_mark = '',
+            """UPDATE camp_record SET registration_no_enc = NULL, registration_bidx = NULL, receipt_no_enc = NULL, village_enc = NULL, person_key = NULL, person_keys = '{}', source_mark = '',
                       needs_check = '{}', deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), version = version + 1 WHERE worker_id = ?""",
             workerId,
         )
