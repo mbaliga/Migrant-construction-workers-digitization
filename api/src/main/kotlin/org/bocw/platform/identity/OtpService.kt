@@ -39,7 +39,7 @@ class OtpService(
     private val random = SecureRandom()
 
     /** @return the validated E.164 phone. Throws 400 only for malformed numbers, 429 when limits are hit. */
-    fun request(rawPhone: String, ip: String?, purpose: OtpPurpose) {
+    fun request(rawPhone: String, ip: String?, purpose: OtpPurpose, acceptLanguage: String? = null) {
         val phone = Phone.normaliseE164(rawPhone) ?: throw BadRequestException("Invalid phone number", "invalid_phone")
         val bidx = blind.phone(phone)!!
         val since = ts(clock.instant().minus(Duration.ofHours(1)))
@@ -58,7 +58,7 @@ class OtpService(
             id, bidx, purpose.wire, codeHash(id, code), ts(now.plus(Duration.ofSeconds(cfg.otpTtlSeconds))), cfg.otpMaxAttempts, ip, ts(now),
         )
         if (subjects.workersByPhone(phone).isNotEmpty() || subjects.staffOnPhone(bidx) != null) {
-            sender.send(phone, "Your BOCW verification code is $code. It is valid for ${cfg.otpTtlSeconds / 60} minutes. Do not share it.")
+            sender.send(phone, SignInSms.text(code, cfg.otpTtlSeconds / 60, acceptLanguage))
         }
     }
 

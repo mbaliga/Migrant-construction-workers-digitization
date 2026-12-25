@@ -191,5 +191,6 @@ On the beta server the made-up mobile `6000009001` is used by three workers (las
 
 ## Languages
 
-The API answers in English, Telugu and Hindi (`Accept-Language`). For the other languages a client translates by code: `scheme_code`, `state_chip`,
+The SMS with the code is in the language of the `Accept-Language` header (all eight, `SignInSms`), so send the language the page or app is in.
+Everything else the API says is in English, Telugu and Hindi. For the other languages a client translates by code: `scheme_code`, `state_chip`,
 `reason_code` and the error `code` are stable. The web keeps those translations in `web/src/text/`, and the apps can reuse them.

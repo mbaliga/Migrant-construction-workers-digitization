@@ -73,7 +73,7 @@ The *Android beta* workflow builds both apps against `https://api.ankita.support
 - `ankita-play-bundles`: for Google Play. Unsigned until the upload key below exists.
 
 The look, the pictures and the launcher icons follow [site/BRAND.md](../site/BRAND.md): Ankita is a white ladder on peacock, Ankita Field a peacock
-ladder on marigold. The worker app is in English, Telugu and Hindi; the Field app is in English.
+ladder on marigold. The worker app is in the same eight languages as the website and the iPhone app; the Field app is in English, with the consent notice in all eight.
 *Apps with server* uses both apps on an emulator against this whole server: a worker's code, office staff with code and PIN, a field tech who joins with a
 one-time code and signs a check-in, and a record that a field tech, the worker and an admin delete together.
 

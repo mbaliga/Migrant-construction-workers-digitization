@@ -476,3 +476,13 @@ One line per decision, grouped by module. Newest decisions are appended to their
 - Signing out keeps unsent work on the phone, locked, for the same tech; another tech on the same phone does not see it. A stored file that cannot be read is put aside, never deleted, and the Me page says so
 - Sign-in attempts are limited for each network address and for the whole service as well as for each number. The numbers are high enough for a camp behind one mobile connection. They are in `AppProperties.Identity`, and `docs/SIGN_IN.md` lists them
 - The privacy page names what is locked and what is not, and says that a deleted record stays in backups for up to 14 days (7 on the server, 7 more in the provider's snapshots). `ankita restore` lists the records that were deleted since that backup, to be deleted again
+
+
+## The worker app in eight languages, and help that answers
+
+- The Android worker app has the website's and the iPhone app's eight languages. Kannada, Odia, Tamil, Urdu and Bhojpuri are not written twice: `apps/tools/worker_texts.py` takes them from the iPhone app, the sign-in pages and the website, so a native speaker checks a line once. The few lines only Android has are in `worker_texts.json`. The Android workflow fails when they drift apart
+- Every language but English is a draft, and pages about money, rights and help say so ("we are still checking the words"), as on the iPhone
+- A Hindi voice reads Bhojpuri, and Urdu where the phone has no Urdu voice, as on the website. The question page can be answered by touching a picture, because many phones cannot hear these languages
+- The help page has the board's numbers and 112, 181 and 1930. The NGO's own number and complaint officer are empty until the NGO gives them, and the app says "soon". `apps/tools/contacts.py` refuses a made-up number in every build and an empty one in a release beyond the internal track
+- Money after a worker's death (`DEATH_*`, `FUNERAL_*`) is shown as "If you die, your family can ask for this", with the nominee and without a claim button, in both worker apps, as on the web. The server took such a claim only from the nominee of a worker who has died already
+- The sign-in SMS says Ankita and is in the language of the app or page that asked. Each text fits one SMS. A real SMS sender needs the wording registered with the telecom companies, one entry for each language

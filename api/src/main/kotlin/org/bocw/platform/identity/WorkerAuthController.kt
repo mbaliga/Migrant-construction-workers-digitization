@@ -48,7 +48,7 @@ class WorkerAuthController(
             "pin_reset" -> OtpPurpose.PIN_RESET
             else -> throw BadRequestException("Unknown purpose", "invalid_purpose")
         }
-        otp.request(body.phone, ip(req), purpose)
+        otp.request(body.phone, ip(req), purpose, req.getHeader("Accept-Language"))
         return OtpAccepted(expiresInSeconds = ttl)
     }
 
