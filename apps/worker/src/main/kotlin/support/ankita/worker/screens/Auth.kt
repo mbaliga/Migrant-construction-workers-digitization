@@ -228,7 +228,7 @@ fun SetPinScreen(onDone: () -> Unit) {
                             app.core.api.setPin(pin)
                             onDone()
                         } catch (e: Exception) {
-                            error = ctx.getString(ErrorText.of(e))
+                            error = if ((e as? ApiException)?.code == "weak_pin") simple else ctx.getString(ErrorText.of(e))
                         } finally {
                             busy = false
                         }
@@ -340,7 +340,7 @@ fun ForgotPinScreen(onBack: () -> Unit, onDone: () -> Unit, onSignedIn: () -> Un
                         done = true
                     } catch (e: Exception) {
                         ticket = e.choiceTicket()
-                        if (ticket == null) error = ctx.getString(ErrorText.of(e))
+                        if (ticket == null) error = ctx.getString(if ((e as? ApiException)?.code == "weak_pin") R.string.w_pin_simple else ErrorText.of(e))
                     } finally {
                         busy = false
                     }

@@ -121,11 +121,19 @@ class ShiftFlowTest : FieldopsTestBase() {
         // unknown device
         val r3 = checkIn(fx, payload(fx, at(fx), device = UUID.randomUUID()))
         assertEquals("device_not_owned", code(r3))
-        // second valid device of the same tech, but the session token is bound to the first one
+        // one device of this tech cannot sign in the name of another
         val (second, kp2) = newDevice(fx.techId)
-        val r4 = checkIn(fx, payload(fx, at(fx), device = second), kp = kp2)
-        assertEquals("device_mismatch", code(r4))
+        assertEquals("invalid_signature", code(checkIn(fx, payload(fx, at(fx), device = second), kp = fx.kp)))
         assertEquals(0, shiftCount(fx.techId))
+    }
+
+    @Test
+    fun `a check-in signed before the phone got a new key still counts, until that key is revoked`() {
+        val fx = fixture()
+        val (earlier, kpE) = newDevice(fx.techId)
+        val r = checkIn(fx, payload(fx, at(fx), device = earlier), kp = kpE)      // the session is the new device's
+        assertEquals(201, r.response.status, r.response.contentAsString)
+        assertEquals(1, shiftCount(fx.techId))
     }
 
     @Test

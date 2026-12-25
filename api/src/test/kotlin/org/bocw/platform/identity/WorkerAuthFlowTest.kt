@@ -159,12 +159,16 @@ class WorkerAuthFlowTest : IdentityTestBase() {
     }
 
     @Test
-    fun `wrong pins and codes from everywhere together have a limit too`() {
+    fun `many wrong pins from everywhere leave fewer tries for each address, and shut nobody out`() {
         val phone = randomPhone(); newWorker(phone)
         mvc.perform(postJson("/v1/auth/worker/pin/set", mapOf("pin" to "4821"), workerLogin(phone)["access_token"].asText())).andExpect(status().isNoContent)
         try {
             owner.update("INSERT INTO signin_try (kind, address, at) SELECT 'pin', '10.5.0.' || n, now() FROM generate_series(1, 500) n")
-            assertEquals(429, mvc.perform(postJson("/v1/auth/worker/pin/login", mapOf("phone" to phone, "pin" to "4821"))).andReturn().response.status)
+            fun login(pin: String, from: String) = mvc.perform(postJson("/v1/auth/worker/pin/login", mapOf("phone" to phone, "pin" to pin), ip = from)).andReturn().response.status
+            assertEquals(200, login("4821", "10.8.1.1"), "somebody who types their PIN right is let in, whatever the others do")
+            repeat(5) { assertEquals(401, mvc.perform(postJson("/v1/auth/worker/pin/login", mapOf("phone" to randomPhone(), "pin" to "7391"), ip = "10.8.1.2")).andReturn().response.status) }
+            assertEquals(429, login("4821", "10.8.1.2"), "five wrong ones are enough for one address now")
+            assertEquals(200, login("4821", "10.8.1.1"))
             workerLogin(phone)   // by code
         } finally { owner.update("DELETE FROM signin_try WHERE address LIKE '10.5.0.%'") }
         repeat(100) { assertEquals(401, mvc.perform(postJson("/v1/auth/worker/otp/verify", mapOf("phone" to randomPhone(), "code" to "123456"))).andReturn().response.status) }

@@ -42,9 +42,15 @@ enum Rules {
         }.prefix(max))
     }
 
-    /// Four digits, not all the same and not a simple run.
+    /// What people choose most. The same list as on the server and in the Android app (docs/contracts/app/weak_pins.json).
+    static let weakPins: Set<String> = [
+        "0000", "1111", "2222", "3333", "4444", "5555", "6666", "7777", "8888", "9999", "1234", "4321", "0123", "3210",
+        "1212", "1122", "1313", "2000", "2580", "0852", "6969", "1010", "2345", "5678", "6789", "9876", "1004", "1947",
+    ]
+
+    /// Four digits, and not one that is easy to guess.
     static func pinIsGood(_ pin: String) -> Bool {
-        pin.count == 4 && pin.allSatisfy { ("0"..."9").contains($0) } && Set(pin).count > 1 && !["1234", "4321", "0123", "9876"].contains(pin)
+        pin.count == 4 && pin.allSatisfy { ("0"..."9").contains($0) } && !weakPins.contains(pin)
     }
 
     static func ifsc(_ raw: String) -> String? {

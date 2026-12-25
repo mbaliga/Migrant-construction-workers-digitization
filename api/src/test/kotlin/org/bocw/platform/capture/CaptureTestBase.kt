@@ -114,7 +114,7 @@ abstract class CaptureTestBase : FieldopsTestBase() {
     fun completeUploads(fx: Fx, id: UUID, token: String = techTok(fx)): MvcResult =
         mvc.perform(post("/v1/bundles/$id/uploads/complete").header("Authorization", "Bearer $token")).andReturn()
 
-    fun getBundle(id: UUID, token: String): MvcResult = mvc.perform(get("/v1/bundles/$id").header("Authorization", "Bearer $token")).andReturn()
+    fun getBundle(id: UUID, token: String, reason: String? = null): MvcResult = mvc.perform(get("/v1/bundles/$id").apply { if (reason != null) param("reason", reason) }.header("Authorization", "Bearer $token")).andReturn()
 
     fun patchFields(id: UUID, token: String, body: Map<String, Any?>): MvcResult =
         mvc.perform(patch("/v1/bundles/$id/fields").contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(body)).header("Authorization", "Bearer $token")).andReturn()

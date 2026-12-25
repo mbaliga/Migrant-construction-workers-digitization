@@ -179,7 +179,7 @@
     <string name="w_ask_no_mic">اس ایپ کے لیے مائیک بند ہے۔ سیٹنگ میں جا کر چالو کر سکتے ہیں۔</string>
     <string name="w_staff_wrong_code">یہ کوڈ غلط ہے یا پرانا ہو گیا ہے۔</string>
     <string name="w_many_title">آپ کا کارڈ کون سا ہے؟</string>
-    <string name="w_many_hint">یہ فون نمبر ایک سے زیادہ لوگوں کا ہے۔ اپنے کارڈ نمبر یا رسید نمبر کے آخری 4 ہندسے لکھیں۔</string>
+    <string name="w_many_hint">یہ فون نمبر ایک سے زیادہ لوگوں کا ہے۔ اپنے کارڈ نمبر یا رسید نمبر کے آخری 4 ہندسے لکھیں۔ ابھی نمبر نہیں ہے؟ اپنا PIN لکھیں۔</string>
     <string name="w_last_digits">آخری 4 ہندسے</string>
     <string name="w_last_wrong">یہ ہندسے نہیں ملے۔ اپنا کارڈ یا رسید پھر سے دیکھیں۔</string>
     <string name="w_last_whole">پورا نمبر لکھیں۔</string>

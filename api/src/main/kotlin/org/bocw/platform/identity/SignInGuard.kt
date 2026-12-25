@@ -13,7 +13,8 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Service
 
 /**
- * Limits failed sign-ins for each internet address and for the whole service, on top of the limits for each worker and each code.
+ * Limits failed sign-ins for each internet address, on top of the limits for each worker and each code. When there are far more failures than usual in
+ * the whole service, every address gets fewer tries for as long as that lasts. Nobody is refused for what others did: a stranger cannot shut the door for all.
  * A try is counted BEFORE it is checked and forgotten again when it was right, so many tries at the same moment cannot slip past the limit.
  * Only failures count: a camp where everybody shares one address and types correctly never meets it. A paused PIN leaves the way in by SMS code open.
  */
@@ -28,6 +29,9 @@ class SignInGuard(
 
     private class Limits(val hour: Int, val day: Int, val allHour: Int)
 
+    /** Tries left for each address in an hour while the whole service sees too many failures. */
+    private fun strained(hour: Int) = maxOf(hour / 6, 5)
+
     private val limits = props.identity.let {
         mapOf(
             Kind.PIN to Limits(it.pinFailuresPerIpPerHour, it.pinFailuresPerIpPerDay, it.pinFailuresPerHour),
@@ -35,7 +39,7 @@ class SignInGuard(
         )
     }
 
-    /** Runs [check]; a 401 from it counts as a failure of [ip]. Throws 429 `sign_in_paused` when the address, or everybody together, failed too often. */
+    /** Runs [check]; a 401 from it counts as a failure of [ip]. Throws 429 `sign_in_paused` when the address failed too often. */
     fun <T> watch(kind: Kind, ip: String?, check: () -> T): T {
         val address = address(ip)
         val now = clock.instant()
@@ -47,10 +51,11 @@ class SignInGuard(
                       (SELECT count(*) FROM signin_try WHERE kind = ? AND at > ?)""",
             { rs, _ -> Triple(rs.getInt(1), rs.getInt(2), rs.getInt(3)) }, kind.wire, address, hour, kind.wire, address, day, kind.wire, hour,
         )!!
-        if (mineHour > limit.hour || mineDay > limit.day || allHour > limit.allHour) {
+        val strain = allHour > limit.allHour
+        if (strain) note(kind, "all", now)                // for the people who watch the server
+        if (mineHour > (if (strain) strained(limit.hour) else limit.hour) || mineDay > limit.day) {
             forget(id)                                    // a refused try adds nothing, so waiting always helps
-            val everybody = mineHour <= limit.hour && mineDay <= limit.day
-            note(kind, if (everybody) "all" else "address", now)
+            note(kind, "address", now)
             throw TooManyRequestsException("Too many failed sign-ins from here", "sign_in_paused", HOUR.seconds)
         }
         val result = try {

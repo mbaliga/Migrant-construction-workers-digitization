@@ -14,6 +14,9 @@ import org.bocw.platform.common.Perms
 import org.bocw.platform.common.RlsTransactions
 import org.bocw.platform.common.Role
 import org.bocw.platform.common.WriteDelegation
+import org.bocw.platform.crypto.BlindIndex
+import org.bocw.platform.crypto.EncryptedColumns
+import org.bocw.platform.enrollment.Biz
 import org.bocw.platform.enrollment.ConsentRequest
 import org.bocw.platform.enrollment.ConsentService
 import org.bocw.platform.enrollment.DependantRequest
@@ -48,6 +51,7 @@ class FormIntake(
     private val tx: RlsTransactions,
     private val audit: AuditService,
     private val mapper: ObjectMapper,
+    private val columns: EncryptedColumns,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -57,7 +61,7 @@ class FormIntake(
         val b = r.bundle
         if (b.workerId != null || b.recordProblem != null || b.scanCount + b.voiceNoteCount > 0) return r
         return try {
-            r.copy(bundle = finish(b.id, null).bundle)
+            r.copy(bundle = finish(b.id).bundle)
         } catch (e: ApiException) {
             r.copy(bundle = bundles.problem(b.id, e.code))
         } catch (e: Exception) {
@@ -66,7 +70,19 @@ class FormIntake(
         }
     }
 
-    fun finish(id: UUID, existing: UUID?): FormRecordResponse {
+    /**
+     * [existing]: it is this person, who has a record already. When the name or the age on the form is another one, that is only taken with [sure]:
+     * somebody has looked at both and says so. [sharesPhone]: it is somebody else on the same mobile.
+     */
+    fun finish(id: UUID, existing: UUID? = null, sure: Boolean = false, sharesPhone: Boolean = false): FormRecordResponse = try {
+        make(id, existing, sure, sharesPhone)
+    } catch (e: ApiException) {
+        // the lists show why it waits NOW, not why it waited when it came in
+        if (existing == null && e.code in WAITS_FOR) runCatching { bundles.problem(id, e.code) }.onFailure { log.warn("form problem not noted bundle={} type={}", id, it.javaClass.simpleName) }
+        throw if (e.code == "duplicate_phone") whoHasIt(e) else e
+    }
+
+    private fun make(id: UUID, existing: UUID?, sure: Boolean, sharesPhone: Boolean): FormRecordResponse {
         val actor = CurrentActor.requireStaffPerm(Perms.WORK_CASES, Role.FIELD_TECH, Role.SUPER_ADMIN, Role.STATE_ADMIN, Role.DISTRICT_COORDINATOR)
         CurrentActor.requireNotEmulated()
         var linked = false
@@ -79,7 +95,7 @@ class FormIntake(
                 }
                 if (!form.ready) throw ConflictException("Something in the form is still being read, or needs somebody's look", "not_ready_for_acceptance")
                 val given = consent(form)
-                val worker = if (existing != null) known(existing) else create(form)
+                val worker = if (existing != null) known(existing, form, given, sure) else create(form, sharesPhone)
                 given.forEach { consents.give(worker, it) }
                 enrol(form, worker)
                 activate(worker)
@@ -89,7 +105,7 @@ class FormIntake(
         }
         if (linked) {
             bundles.forgetFormKey(id)      // after the commit: nothing is stored under it any more
-            audit.record("bundle.record", "capture_bundle", id, detail = mapOf("worker_id" to out.workerId.toString(), "created" to out.created.toString()))
+            audit.record("bundle.record", "capture_bundle", id, detail = mapOf("worker_id" to out.workerId.toString(), "created" to out.created.toString(), "differs_confirmed" to (existing != null && sure).toString()))
         }
         return out
     }
@@ -98,19 +114,57 @@ class FormIntake(
     private fun <T> asWriter(actor: AuthenticatedPrincipal, block: () -> T): T =
         if (actor.role == Role.FIELD_TECH || actor.role == Role.SUPER_ADMIN) block() else WriteDelegation.formIntake(block)
 
-    private fun create(form: BundleService.Form): UUID {
+    private fun create(form: BundleService.Form, sharesPhone: Boolean): UUID {
         val body = values(form, "worker.").apply { retain(WorkerFields.ALL) }
         form.regionId?.let { body.put("region_id", it.toString()) }
-        val id = workers.create(body, captured = true).worker.id
+        val id = workers.create(body, captured = true, sharesPhone = sharesPhone).worker.id
         people(form, "dependant").forEach { family.createDependant(id, read(it, DependantRequest::class.java)) }
         people(form, "nominee").forEach { family.createNominee(id, read(it, NomineeRequest::class.java)) }
         return id
     }
 
-    private fun known(id: UUID): UUID {
-        val status = named.query("SELECT status FROM worker WHERE id = :w AND deleted_at IS NULL", mapOf("w" to id)) { rs, _ -> rs.getString(1) }.firstOrNull() ?: throw invalid("worker_id", "not_found")
-        if (status == "deceased") throw ConflictException("The worker is recorded as deceased", "worker_deceased")
+    private class Person(val id: UUID, val status: String, val nameEnc: ByteArray, val nameBidx: ByteArray?, val birthYear: Int?)
+
+    /** As the caller sees them: nobody for a worker of another district. */
+    private fun person(id: UUID): Person? = named.query("SELECT id, status, full_name_enc, name_bidx, birth_year FROM worker WHERE id = :w AND deleted_at IS NULL", mapOf("w" to id)) { rs, _ ->
+        Person(rs.getObject(1, UUID::class.java), rs.getString(2), rs.getBytes(3), rs.getBytes(4), (rs.getObject(5) as Number?)?.toInt())
+    }.firstOrNull()
+
+    private fun known(id: UUID, form: BundleService.Form, given: List<ConsentRequest>, sure: Boolean): UUID {
+        val p = person(id) ?: throw invalid("worker_id", "not_found")
+        if (p.status == "deceased") throw ConflictException("The worker is recorded as deceased", "worker_deceased")
+        val name = form.fields["worker.full_name"]?.let(columns.blind::name)
+        val born = form.fields["worker.age_declared"]?.trim()?.toIntOrNull()?.let { Instant.now(clock).atZone(Biz.IST).year - it }
+        val differs = listOfNotNull(
+            "full_name".takeIf { name == null || !BlindIndex.equal(name, p.nameBidx) },
+            // an age is often a guess, so a few years either way are the same person
+            "age_declared".takeIf { born != null && p.birthYear != null && kotlin.math.abs(born - p.birthYear) > SAME_AGE_YEARS },
+        )
+        if (differs.isNotEmpty() && !sure) throw ConflictException("The form and the record do not say the same about this person", "person_differs", mapOf("existing_worker_id" to id.toString(), "differs" to differs) + shown(p))
+        // a yes that is older than their own "no" does not open the record again
+        val latest = named.query(
+            "SELECT max(withdrawn_at) FROM consent WHERE worker_id = :w AND given_by = 'self' AND purpose IN (:p)", mapOf("w" to id, "p" to ConsentService.REQUIRED),
+        ) { rs, _ -> java.util.Optional.ofNullable(rs.getTimestamp(1)?.toInstant()) }.first().orElse(null)
+        if (latest != null && given.any { it.purpose in ConsentService.REQUIRED && it.givenAt!! <= latest }) {
+            throw ConflictException("The worker took their consent back after this form was filled in", "consent_withdrawn")
+        }
         return id
+    }
+
+    /** Enough to recognise somebody by, and no more: initials and the age. */
+    private fun shown(p: Person): Map<String, Any?> {
+        val name = runCatching { columns.forRow("worker", p.id, p.id).dec("full_name_enc", p.nameEnc) }.getOrNull().orEmpty()
+        return mapOf(
+            "existing_initials" to name.split(' ', '.').filter { it.isNotBlank() }.joinToString(" ") { it.substring(0, it.offsetByCodePoints(0, 1)) + "." },
+            "existing_age" to p.birthYear?.let { Instant.now(clock).atZone(Biz.IST).year - it },
+        )
+    }
+
+    /** The 409 says whose mobile it is, so that nobody has to guess whether it is the same person. Nothing more for a worker the caller may not see. */
+    private fun whoHasIt(e: ApiException): ApiException {
+        val id = (e.extra["existing_worker_id"] as String?)?.let(UUID::fromString) ?: return e
+        val p = tx.runAsCurrent { person(id) } ?: return e
+        return ConflictException(e.message ?: "", e.code, e.extra + shown(p))
     }
 
     /** What the worker agreed to, with the notice they heard and its language. Without the two that a record rests on there is no record. */
@@ -121,7 +175,8 @@ class FormIntake(
         return given.map {
             ConsentRequest(
                 it, form.fields["consent.notice_version"], form.fields["consent.language"], form.fields["consent.method"] ?: "app_tap",
-                givenAt = if (form.capturedAt.isAfter(now)) now else form.capturedAt,
+                // said again when the form was corrected: then that is when they said it
+                givenAt = (form.correctedAt["consent.$it"] ?: form.capturedAt).let { at -> if (at.isAfter(now)) now else at },
             )
         }
     }
@@ -142,7 +197,7 @@ class FormIntake(
     }
 
     private fun signIn(worker: UUID): String =
-        if (named.queryForObject("SELECT count(*) FROM worker WHERE id = :w AND phone_bidx IS NOT NULL", mapOf("w" to worker), Int::class.java)!! > 0) "phone" else "staff_code"
+        if (named.queryForObject("SELECT count(*) FROM worker WHERE id = :w AND phone_bidx IS NOT NULL AND NOT phone_shared", mapOf("w" to worker), Int::class.java)!! > 0) "phone" else "staff_code"
 
     // ------------------------------------------------------------------ from field keys to request bodies
 
@@ -186,6 +241,9 @@ class FormIntake(
         ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "validation_failed", "Request validation failed", mapOf("errors" to listOf(mapOf("field" to field, "code" to code))))
 
     companion object {
+        /** What a form can wait for. The rest (still being read, somebody's already, no right to do it) says nothing about the form. */
+        private val WAITS_FOR = setOf("duplicate_phone", "consent_missing", "validation_failed")
+        private const val SAME_AGE_YEARS = 3
         private val NUMBERS = setOf("age_declared", "work_duration_value", "age", "registration_fee_inr", "membership_fee_inr")
         private val LISTS = setOf("documents_attached")
         private val YES_NO = setOf("has_janashree_bima", "has_aam_aadmi_bima", "has_aarogyasri", "is_migrant", "is_student", "disability", "is_minor")

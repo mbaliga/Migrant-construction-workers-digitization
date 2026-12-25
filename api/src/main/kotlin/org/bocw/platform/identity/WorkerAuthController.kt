@@ -61,7 +61,7 @@ class WorkerAuthController(
     @PostMapping("/otp/choose")
     @Operation(
         summary = "Say which worker on a shared number is signing in",
-        description = "`last_digits`: the last four or more digits of the worker's registration or receipt number. 401 `wrong_digits` (five tries for each ticket), " +
+        description = "`last_digits`: the last four or more digits of the worker's registration or receipt number, or their PIN. 401 `wrong_digits` (five tries for each ticket), " +
             "401 `invalid_choice_ticket` when it ran out, 409 `more_digits_needed` when two numbers end alike. The answer never says who else uses the number. " +
             "After a `pin_reset` code this signs the worker in too: set the new PIN with /pin/set.",
     )
@@ -92,7 +92,7 @@ class WorkerAuthController(
     @Operation(
         summary = "PIN login (fallback when SMS is unavailable)",
         description = "With `phone`, or with `registration_no` for a worker who shares a mobile or has none (a shared number is answered like an unknown one). 5 consecutive failures lock the PIN with doubling backoff (1, 2, 4 ... 60 min). Bad PIN, locked, no PIN set and unknown phone are all 401 `invalid_credentials`. " +
-            "Failures also count for the address and for everybody together: 429 `sign_in_paused` then, and the way in by SMS code stays open.",
+            "Failures also count for the address: 429 `sign_in_paused` then, and the way in by SMS code stays open.",
     )
     fun pinLogin(@Valid @RequestBody body: PinLoginBody, req: HttpServletRequest): AuthTokens = login(pins.login(body.phone, body.registrationNo, body.pin, ip(req)), "pin")
 

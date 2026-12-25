@@ -108,4 +108,10 @@ class AppContractSamplesTest {
 
     @Test
     fun `oidc start`() = same("oidc_start.sample.json", OidcStartResponse("bm9uY2UtZmFrZQ", "YmluZGluZy1mYWtl", 600))
+
+    @Test
+    fun `the list of easy PINs that the apps show is the server's own`() {
+        val refused = (0..9999).map { "%04d".format(it) }.filter { pin -> runCatching { org.bocw.platform.identity.WorkerAuthService.validatePin(pin) }.isFailure }.toSet()
+        assertEquals(refused, mapper.readTree(dir.resolve("weak_pins.json").toFile()).map { it.asText() }.toSet())
+    }
 }

@@ -29,8 +29,9 @@ JSON in and out, `snake_case`. Null fields are left out. Errors are `application
 After any sign-in call `GET /v1/me/profile`. `ui_mode` (`worker`, `field_tech`, `admin`) picks the home screen and `capabilities` decides what to
 offer. Do not switch on `role`.
 
-Failed sign-ins are counted for the person, for the internet address and for everybody together. `429 sign_in_paused` (with `Retry-After`) means
-that this way in is closed for a while, whoever is trying: say so, and offer the SMS code when it was the PIN.
+Failed sign-ins are counted for the person and for the internet address. `429 sign_in_paused` (with `Retry-After`) means that this way in is closed for
+a while for this address: say so, and offer the SMS code when it was the PIN. When the whole service sees far more failures than usual, each address gets
+fewer wrong tries for that time. Nobody is refused because of what others did.
 
 ## Workers: phone number, then a code or a PIN
 
@@ -42,22 +43,27 @@ The API never says whether a number is registered.
    for an address is far higher, because a whole labour camp can share one).
 2. `POST /v1/auth/worker/otp/verify {phone, code}` answers tokens. Six digits, 5 minutes, 5 tries. Everything wrong is `401 invalid_otp`.
 3. **`409 worker_choice_needed {choice_ticket, expires_in}`**: the code was right, and more than one worker uses this number. Ask for the last four or
-   more digits of the worker's card number or receipt number, then `POST /v1/auth/worker/otp/choose {choice_ticket, last_digits}` answers tokens.
+   more digits of the worker's card number or receipt number, or their PIN when they have no number yet, then `POST /v1/auth/worker/otp/choose {choice_ticket, last_digits}` answers tokens.
    `401 wrong_digits` (five tries), `401 invalid_choice_ticket` (over or used: ask for a new code), `409 more_digits_needed` (type the whole number).
    Say that several people use the number. The API does not say who or how many, and neither should the screen.
 
 PIN, for when no SMS comes:
 
 - `POST /v1/auth/worker/pin/login {phone, pin}`. Everything wrong is `401 invalid_credentials`, also for a shared number and while the PIN is locked (5 misses, then 1, 2, 4 … 60 minutes).
-- `POST /v1/auth/worker/pin/set {pin}` when signed in. Four digits; `400 weak_pin` for 1111, 1234 and the like.
+- `POST /v1/auth/worker/pin/set {pin}` when signed in. Four digits; `400 weak_pin` for 1111, 1234 and the like (all of them: `contracts/app/weak_pins.json`).
 - `POST /v1/auth/worker/pin/login {registration_no, pin}`: with the number on the labour card instead of the phone. For workers who share a phone or have none.
-  Capitals, spaces and leading zeros do not matter.
+  Capitals, spaces and leading zeros do not matter. The number counts from the NGO's list and from an enrolment alike. If two people have the same
+  number in their records, one of them is wrong and neither can use it until the office has put it right.
 - Forgotten: `otp/request {phone, purpose: "pin_reset"}`, then `POST /v1/auth/worker/pin/reset {phone, code, new_pin}`. It ends every open session.
   A shared number answers `409 worker_choice_needed` here too: after `otp/choose` the worker is signed in, so save the new PIN with `pin/set`.
 
+**Two people, one phone.** Staff say so when they make the second record (`POST /v1/bundles/{id}/record {shared_phone: true}`). The new one gets a code
+from staff once and makes a PIN; after that both sign in with the SMS code and then their card number's last digits or their PIN.
+
 **No phone at all.** Staff look the worker up, check who they are and call `POST /v1/workers/{id}/sign-in-code`, which answers `{code, expires_at}`:
 ten letters and digits, one use, 24 hours, and a new one cancels the one before. The worker types it, `POST /v1/auth/worker/code/login {code}` answers
-tokens (`401 invalid_code`), and the app offers a PIN straight away. From then on it is card number and PIN.
+tokens (`401 invalid_code`), and the app offers a PIN straight away. From then on it is card number and PIN,
+as soon as the number is in the record; until then a new code from staff each time.
 
 On the **beta** server no SMS is sent. Testers use a sample number and the shared code from `sudo ankita testers`. Say so on the screen.
 

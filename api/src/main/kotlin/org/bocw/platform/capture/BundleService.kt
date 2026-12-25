@@ -24,6 +24,8 @@ import org.bocw.platform.capture.storage.ObjectDeletions
 import org.bocw.platform.capture.storage.ObjectOwner
 import org.bocw.platform.capture.storage.S3Storage
 import org.bocw.platform.capture.storage.SealOutcome
+import org.bocw.platform.enrollment.PiiAccess
+import org.bocw.platform.enrollment.PiiLevel
 import org.bocw.platform.crypto.CryptoException
 import org.bocw.platform.crypto.KeyService
 import org.bocw.platform.fieldops.identity.DeviceSignatureVerifier
@@ -98,7 +100,8 @@ class BundleService(
         }
         if (device == null || device.techId != actor.subject) throw reject(actor, p.id, HttpStatus.FORBIDDEN, "device_not_owned", "Device does not belong to this technician")
         if (device.revoked) throw reject(actor, p.id, HttpStatus.FORBIDDEN, "device_revoked", "Device has been revoked")
-        if (!verifier.verify(device.publicKey, p.payloadHash, p.signature)) {
+        val signedOn = if (verifier.verify(device.publicKey, p.payloadHash, p.signature)) deviceId else signedOnEarlierKey(p, actor, deviceId)
+        if (signedOn == null) {
             throw reject(actor, p.id, HttpStatus.UNPROCESSABLE_ENTITY, "invalid_signature", "Signature does not verify against the device key")
         }
         val region = tx.runAsCurrent {
@@ -107,7 +110,7 @@ class BundleService(
         if (region == null || region !in actor.regionIds) throw reject(actor, p.id, HttpStatus.FORBIDDEN, "no_region_assigned", "The technician has no region assigned")
 
         val created = try {
-            tx.runAsCurrent { insert(p, actor, deviceId, region) }
+            tx.runAsCurrent { insert(p, actor, signedOn, region) }
         } catch (e: DuplicateKeyException) {
             val msg = e.message ?: ""
             if (msg.contains("capture_bundle_pkey")) {
@@ -120,6 +123,17 @@ class BundleService(
         audit.record("bundle.create", "capture_bundle", p.id, detail = mapOf("tech_id" to actor.subject.toString(), "scans" to p.scans.size.toString(), "voice_notes" to p.voiceNotes.size.toString(), "fields" to p.fields.size.toString()))
         return created to true
     }
+
+    /**
+     * A phone makes a new key each time its tech signs in with their number. A form signed before that is still theirs: the key that signed it
+     * counts as long as nobody has revoked it (a lost phone).
+     */
+    private fun signedOnEarlierKey(p: ParsedBundle, actor: AuthenticatedPrincipal, session: UUID): UUID? = tx.runAsCurrent {
+        named.query(
+            "SELECT id, public_key FROM device WHERE tech_id = :t AND id <> :d AND revoked_at IS NULL AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 50",
+            mapOf("t" to actor.subject, "d" to session),
+        ) { rs, _ -> rs.getObject(1, UUID::class.java) to rs.getBytes(2) }
+    }.firstOrNull { (_, key) -> verifier.verify(key, p.payloadHash, p.signature) }?.first
 
     private fun insert(p: ParsedBundle, actor: AuthenticatedPrincipal, deviceId: UUID, region: UUID): BundleCreatedResponse {
         val errors = mutableListOf<Pair<String, String>>()
@@ -330,6 +344,9 @@ class BundleService(
 
     private fun requireReader(): AuthenticatedPrincipal = CurrentActor.require(Role.FIELD_TECH, *ADMIN_ROLES)
 
+    /** Whoever changes a form, or opens one that is nobody's record yet, has to be allowed to work on cases. */
+    private fun requireCaseWorker(): AuthenticatedPrincipal = CurrentActor.requireStaffPerm(Perms.WORK_CASES, Role.FIELD_TECH, *ADMIN_ROLES)
+
     /** Paginated, newest first; never contains field values. A tech sees their own bundles, an admin the bundles of their regions (RLS). */
     fun list(status: String?, limit: Int, offset: Int, open: Boolean = false): BundlePage {
         val actor = requireReader()
@@ -354,7 +371,7 @@ class BundleService(
     )
 
     /** Status, scans, voice notes and extracted fields (decrypted). Every call is audit logged before anything is disclosed. */
-    fun get(id: UUID): BundleDetail {
+    fun get(id: UUID, reason: String? = null): BundleDetail {
         val actor = requireReader()
         val loaded = tx.runAsCurrent {
             val b = visibleBundle(id, actor) ?: throw NotFoundException("Bundle not found", "bundle_not_found")
@@ -373,18 +390,21 @@ class BundleService(
         }
         val (b, sv, allFields) = loaded
         val (scans, voices) = sv
+        // A waiting form is open to those who can finish it. Once it is somebody's, the office reads it like the record itself: with a reason, or without the values
+        if (b.workerId == null) requireCaseWorker()
+        val closed = b.workerId != null && PiiAccess.level(actor, reason) == PiiLevel.MASKED
         val chosen = allFields.groupBy { it.key }.map { (_, rows) -> rows.maxBy { rank(it.source) } }
         val restrictedKeys = chosen.map { it.key }.filter(BundleCrypto::isRestricted)
-        val disclosed = restrictedKeys.filter { BundleCrypto.permissionFor(it) in actor.perms }
+        val disclosed = if (closed) emptyList() else restrictedKeys.filter { BundleCrypto.permissionFor(it) in actor.perms }
         audit.record(
-            "bundle.read", "capture_bundle", id,
+            "bundle.read", "capture_bundle", id, reason?.trim()?.takeIf { !closed && it.isNotEmpty() },
             detail = mapOf("fields" to chosen.size.toString(), "voice_notes" to voices.size.toString(), "restricted_hidden" to (restrictedKeys.size - disclosed.size).toString(), "restricted_disclosed" to disclosed.size.toString()),
         )
         disclosed.forEach { audit.record("bundle.read.restricted_field", "capture_bundle", id, detail = mapOf("field_key" to it)) }
 
         val threshold = props.confidenceThreshold
         val fieldDtos = chosen.map { f ->
-            val restricted = BundleCrypto.permissionFor(f.key)?.let { it !in actor.perms } == true
+            val restricted = closed || BundleCrypto.permissionFor(f.key)?.let { it !in actor.perms } == true
             var erased = false
             fun dec(column: String, blob: ByteArray?): String? {
                 if (blob == null || restricted) return null
@@ -400,7 +420,7 @@ class BundleService(
         }
         val suggestions = mutableListOf<SuggestionDto>()
         val voiceDtos = voices.map { v ->
-            fun dec(column: String, blob: ByteArray?): String? = blob?.let { try { crypto.dec(b.workerId, id, "voice_note", column, v.id, it) } catch (e: CryptoException) { null } }
+            fun dec(column: String, blob: ByteArray?): String? = blob?.takeIf { !closed }?.let { try { crypto.dec(b.workerId, id, "voice_note", column, v.id, it) } catch (e: CryptoException) { null } }
             dec("extracted_facts_enc", v.factsEnc)?.let { text ->
                 json.readTree(text).forEach { fact ->
                     val type = fact.path("type").asText()
@@ -428,7 +448,11 @@ class BundleService(
     // ================================================================== field confirmation
 
     fun patchFields(id: UUID, req: FieldsPatchRequest): FieldsPatchResponse {
-        val actor = requireReader()
+        val actor = requireCaseWorker()
+        // the worker said yes to the person in front of them; nobody can say it for them from a desk
+        if (actor.role != Role.FIELD_TECH && req.fields.any { it.fieldKey.startsWith("consent.") }) {
+            throw ApiException(HttpStatus.FORBIDDEN, "consent_from_worker_only", "Consent is taken with the worker, by the field tech")
+        }
         val errors = mutableListOf<Pair<String, String>>()
         req.fields.forEachIndexed { i, f ->
             if (!FieldKeys.PATTERN.matches(f.fieldKey)) errors += "fields[$i].field_key" to "invalid_field_key"
@@ -495,7 +519,7 @@ class BundleService(
      * key. Idempotent for the same worker; a different worker is 409. One transaction: either all values move or none.
      */
     fun attachWorker(id: UUID, workerId: UUID): BundleSummary {
-        val actor = requireReader()
+        val actor = requireCaseWorker()
         val result = tx.runAsCurrent {
             ownBundleOrThrow(id, actor)
             val current = named.query("SELECT worker_id FROM capture_bundle WHERE id = :b FOR UPDATE", mapOf("b" to id)) { rs, _ -> rs.getObject(1, UUID::class.java) }.first()
@@ -515,7 +539,11 @@ class BundleService(
     // ================================================================== for FormIntake: the form as values, and its link to a worker
 
     /** What a person or the reader wrote, best source first. Restricted values are in here for the record only and are never sent to the caller. */
-    internal class Form(val id: UUID, val workerId: UUID?, val regionId: UUID?, val capturedAt: Instant, val ready: Boolean, val fields: Map<String, String>)
+    internal class Form(
+        val id: UUID, val workerId: UUID?, val regionId: UUID?, val capturedAt: Instant, val ready: Boolean, val fields: Map<String, String>,
+        /** When a value was corrected after the form was filled in. */
+        val correctedAt: Map<String, Instant>,
+    )
 
     /** In the caller's transaction; locks the form. */
     internal fun form(id: UUID): Form {
@@ -529,9 +557,12 @@ class BundleService(
             "SELECT id, field_key, source, value_enc FROM field_value WHERE bundle_id = :b AND deleted_at IS NULL AND source IN ('ocr', 'typed', 'corrected') AND value_enc IS NOT NULL", mapOf("b" to id),
         ) { rs, _ -> FieldRow(rs.getObject(1, UUID::class.java), rs.getString(2), rs.getString(3), rs.getBytes(4), null, null, null, null, null) }
             .groupBy { it.key }.mapValues { (_, rows) -> rows.maxBy { rank(it.source) } }
+        val corrected = named.query(
+            "SELECT field_key, confirmed_at FROM field_value WHERE bundle_id = :b AND deleted_at IS NULL AND source = 'corrected' AND confirmed_at IS NOT NULL", mapOf("b" to id),
+        ) { rs, _ -> rs.getString(1) to rs.getTimestamp(2).toInstant() }.toMap()
         val p = review.progress(id)
         return Form(id, head.worker, head.region, head.at, p.awaitingUploads == 0 && p.pendingJobs == 0 && p.lowConfidence == 0,
-            best.mapValues { (key, f) -> crypto.dec(head.worker, id, "field_value", "value_enc", f.id, f.valueEnc!!, key) })
+            best.mapValues { (key, f) -> crypto.dec(head.worker, id, "field_value", "value_enc", f.id, f.valueEnc!!, key) }, corrected)
     }
 
     /** In the caller's transaction: the form's values move under the worker's keys and the form is done. Destroy the old key with [forgetFormKey] after the commit. */
@@ -602,7 +633,7 @@ class BundleService(
      */
     fun erase(id: UUID, reason: String?): BundleEraseResponse {
         CurrentActor.require(Role.SUPER_ADMIN)
-        val why = org.bocw.platform.enrollment.PiiAccess.requireReason(reason)
+        val why = PiiAccess.requireReason(reason)
         val worker = tx.run(RlsContext.system()) {
             named.query("SELECT worker_id FROM capture_bundle WHERE id = :b", mapOf("b" to id)) { rs, _ -> listOf(rs.getObject(1, UUID::class.java)) }.firstOrNull()
         } ?: throw NotFoundException("Bundle not found", "bundle_not_found")

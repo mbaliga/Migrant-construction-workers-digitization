@@ -33,7 +33,7 @@ class BiometricUnavailableException(val reason: Int) : Exception("biometric unav
  * the signature is created inside the secure hardware with the CryptoObject the prompt unlocked.
  */
 class KeystoreSigner(
-    private val alias: String,
+    val alias: String,
     private val activity: () -> FragmentActivity?,
     private val text: () -> PromptText,
 ) : Signer {

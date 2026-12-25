@@ -8,12 +8,14 @@ on:
       - "apps/**"
       - "shared-model/**"
       - "docs/openapi.yaml"
+      - "docs/contracts/app/**"
       - ".github/workflows/android.yml"
   pull_request:
     paths:
       - "apps/**"
       - "shared-model/**"
       - "docs/openapi.yaml"
+      - "docs/contracts/app/**"
       - ".github/workflows/android.yml"
   workflow_dispatch:
 

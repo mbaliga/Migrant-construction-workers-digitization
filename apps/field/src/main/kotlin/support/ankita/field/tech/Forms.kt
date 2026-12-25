@@ -30,6 +30,9 @@ object OutWords {
         "duplicate_phone" -> R.string.f_why_phone
         "consent_missing" -> R.string.f_why_consent
         "validation_failed" -> R.string.f_why_value
+        "person_differs" -> R.string.f_why_differs
+        "consent_withdrawn" -> R.string.f_why_withdrawn
+        "version_conflict" -> R.string.f_why_changed
         "invalid_signature", "payload_hash_invalid", "device_not_owned", "device_mismatch", "device_revoked", "tech_mismatch" -> R.string.f_why_phone_key
         "shift_already_open" -> R.string.f_why_open
         "no_open_shift" -> R.string.f_why_no_open

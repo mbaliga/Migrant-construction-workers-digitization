@@ -225,8 +225,9 @@ def fresh_start(app):
     launch(app)
 
 
-def staff_code(number):
-    fresh('field')
+def staff_code(number, clean=True):
+    if clean:
+        fresh('field')
     tap('Sign in with your mobile number')
     see('Mobile number')
     fill(0, number)
@@ -276,6 +277,12 @@ def tech():
     tap('Sync now', scroll=True)
     see('Sent \\d+, office review', seconds=60)
     done('field tech: synced')
+    check_in()
+    shot('field-checked-in')
+    done('field tech: signed check-in accepted')
+
+
+def check_in():
     for _ in range(3):
         adb('emu', 'geo', 'fix', '78.4867', '17.3850')
         time.sleep(1)
@@ -288,8 +295,6 @@ def tech():
     tap('Sign with fingerprint and send', scroll=True)
     unlock()
     see('^Sent$|Sent', seconds=30)
-    shot('field-checked-in')
-    done('field tech: signed check-in accepted')
 
 
 def sign():
@@ -369,6 +374,30 @@ def enrol():
     tap('^Back$', scroll=True)
     tap('^Back$', scroll=True)
 
+    form('Sample Wife', '6000009305')
+    see('Somebody with this mobile has a record already', seconds=40)
+    tap('^Back$', scroll=True)
+    tap('^Forms to finish: 1$', scroll=True)
+    tap('^Open and correct$', scroll=True)
+    see('^Full name$')
+    if any('Sample Twin' in w for w in words()):
+        fail('the form shows the words of the one before')
+    see('6000009305', seconds=40)
+    tap('^Save and make the record$', scroll=True)
+    see('^In that record: S\\. T\\., age 34$', seconds=40, scroll=True)
+    tap('^It is the same person', scroll=True)
+    see('The name or the age on this form', scroll=True)
+    shot('field-form-differs')
+    tap('^It is somebody else who uses the same mobile$', scroll=True)
+    see('They have no mobile of their own', seconds=40)
+    tap('^Give a sign-in code$', scroll=True)
+    code = see('^[A-Z0-9]{5}-[A-Z0-9]{5}$', scroll=True).get('text')
+    if not call('POST', '/v1/auth/worker/code/login', body={'code': code})['access_token']:
+        fail('the code from staff does not work')
+    done('field tech: two people on one mobile each get a record, and nobody is put into the record of the other by one tap')
+    tap('^Back$', scroll=True)
+    tap('^Back$', scroll=True)
+
     signal(False)
     fresh_start('field')
     see('^On shift since')
@@ -405,6 +434,53 @@ def enrol():
     tap('^Today$')
     see('^Not checked in$', seconds=30)
     done('field tech: a form and a check-out signed without signal are kept through signing out, and sent afterwards')
+
+
+def new_key():
+    """Signing in with the number gives the phone a new key. What the key before it signed still gets through, and a wrong PIN takes nothing away."""
+    staff_in('6000009111')
+    see('Check in|Check out|On shift')
+    shell('pm', 'grant', 'support.ankita.field.debug', 'android.permission.ACCESS_FINE_LOCATION')
+    shell('pm', 'grant', 'support.ankita.field.debug', 'android.permission.ACCESS_COARSE_LOCATION')
+    check_in()
+    signal(False)
+    fresh_start('field')
+    see('^On shift since')
+    tap('^Check out$', scroll=True)
+    for _ in range(3):
+        adb('emu', 'geo', 'fix', '78.4867', '17.3850')
+        time.sleep(1)
+    see('Location ±', seconds=60)
+    sign()
+    see('No signal: signed and saved', seconds=60)
+    tap('^Back$', scroll=True)
+    tap('^Me$')
+    tap('^Sign out$', scroll=True)
+    see('Not sent yet: 1')
+    tap('^Sign out and keep them here$', scroll=True)
+    see('Sign in with fingerprint')
+    signal(True)
+    staff_code('6000009111', clean=False)
+    see('Enter your staff PIN')
+    fill(0, '730518')
+    tap('^Sign in$', scroll=True)
+    see('This PIN is wrong')
+    fresh_start('field')
+    see('Sign in with fingerprint')
+    done('field tech: a wrong PIN leaves the key of the phone as it was')
+    staff_code('6000009111', clean=False)
+    see('Enter your staff PIN')
+    fill(0, SECRETS['BETA_STAFF_PIN'])
+    tap('^Sign in$', scroll=True)
+    see('Check in|Check out|On shift', seconds=40)
+    tap('Sync now', scroll=True)
+    see('Sent \\d+, office review', seconds=60)
+    tap('^Workers$')
+    tap('^Today$')
+    see('^Not checked in$', seconds=30)
+    if any(re.search('key this phone no longer has', w) for w in words()):
+        fail('what the earlier key signed was refused')
+    done('field tech: a check-out signed with the key before is taken after a new sign-in')
 
 
 def three_checks():
@@ -525,6 +601,7 @@ def main():
     office()
     tech()
     enrol()
+    new_key()
     three_checks()
     family()
     crash = adb('logcat', '-d', '-b', 'crash').decode(errors='replace')

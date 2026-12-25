@@ -161,12 +161,13 @@ class EnrollmentService(
     ) {
         named.update(
             """INSERT INTO enrollment (id, worker_id, board, form_code, application_no, registration_no, acknowledgement_no, membership_term, registration_fee_inr, membership_fee_inr,
-                      fee_paid_on, declared_on, declared_place, signature_type, documents_attached, capture_bundle_id, status, created_by, record_source)
-               VALUES (:id, :w, :board, :form, :app, :reg, :ack, :term, :rf, :mf, :paid, :decl, :place, :sig, CAST(:docs AS text[]), :bundle, :status, :by, :src)""",
+                      fee_paid_on, declared_on, declared_place, signature_type, documents_attached, capture_bundle_id, status, created_by, record_source, registration_key)
+               VALUES (:id, :w, :board, :form, :app, :reg, :ack, :term, :rf, :mf, :paid, :decl, :place, :sig, CAST(:docs AS text[]), :bundle, :status, :by, :src, :key)""",
             MapSqlParameterSource().addValue("id", id).addValue("w", workerId).addValue("board", board).addValue("form", formCode).addValue("app", appNo).addValue("reg", regNo)
                 .addValue("ack", ackNo).addValue("term", term.code).addValue("rf", MembershipPolicy.REGISTRATION_FEE_INR).addValue("mf", MembershipPolicy.membershipFee(term))
                 .addValue("paid", feePaidOn?.let(java.sql.Date::valueOf)).addValue("decl", declaredOn?.let(java.sql.Date::valueOf)).addValue("place", place).addValue("sig", signature?.code)
-                .addValue("docs", docs.joinToString(",", "{", "}") { it.code }).addValue("bundle", bundleId).addValue("status", status).addValue("by", actor.subject).addValue("src", source),
+                .addValue("docs", docs.joinToString(",", "{", "}") { it.code }).addValue("bundle", bundleId).addValue("status", status).addValue("by", actor.subject).addValue("src", source)
+                .addValue("key", regNo?.let(org.bocw.platform.records.Registration::signInKey)),
         )
     }
 
@@ -209,7 +210,7 @@ class EnrollmentService(
                 from = cur.status; workerId = cur.workerId
                 val sets = linkedMapOf<String, Any?>()
                 appNo?.let { sets["application_no"] = it }
-                regNo?.let { sets["registration_no"] = it }
+                regNo?.let { sets["registration_no"] = it; sets["registration_key"] = org.bocw.platform.records.Registration.signInKey(it) }
                 ackNo?.let { sets["acknowledgement_no"] = it }
                 req.feePaidOn?.let { sets["fee_paid_on"] = java.sql.Date.valueOf(it) }
                 req.declaredOn?.let { sets["declared_on"] = java.sql.Date.valueOf(it) }

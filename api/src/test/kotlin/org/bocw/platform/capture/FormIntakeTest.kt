@@ -28,8 +28,8 @@ class FormIntakeTest : CaptureTestBase() {
         ) + listOfNotNull(phone?.let { "worker.phone" to it }) + more
         ).filter { it.first !in drop }.map { Triple(it.first, it.second, "typed") }
 
-    private fun record(id: UUID, token: String, worker: UUID? = null): MvcResult =
-        mvc.perform(post("/v1/bundles/$id/record").contentType(MediaType.APPLICATION_JSON).content(if (worker == null) "{}" else """{"worker_id":"$worker"}""").header("Authorization", "Bearer $token")).andReturn()
+    private fun record(id: UUID, token: String, worker: UUID? = null, sure: Boolean = false, shared: Boolean = false): MvcResult =
+        mvc.perform(post("/v1/bundles/$id/record").contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(mapOf("worker_id" to worker, "same_person" to sure, "shared_phone" to shared))).header("Authorization", "Bearer $token")).andReturn()
 
     private fun open(token: String): List<JsonNode> = json(mvc.perform(get("/v1/bundles?open=true&limit=200").header("Authorization", "Bearer $token")).andReturn())["items"].toList()
 
@@ -72,9 +72,9 @@ class FormIntakeTest : CaptureTestBase() {
 
     @Test
     fun `a form for a mobile that is taken waits with the reason, and the office adds it to that person or the tech corrects it`() {
-        val fx = fixture(); val phone = phone10()
-        val first = UUID.fromString(json(createBundle(fx, BundleSpec(fields = typed(phone))))["bundle"]["worker_id"].asText())
-        val same = BundleSpec(fields = typed(phone)); val other = BundleSpec(fields = typed(phone))
+        val fx = fixture(); val phone = phone10(); val name = "Test Mason Ravi Kumar"
+        val first = UUID.fromString(json(createBundle(fx, BundleSpec(fields = typed(phone, name))))["bundle"]["worker_id"].asText())
+        val same = BundleSpec(fields = typed(phone, name)); val other = BundleSpec(fields = typed(phone))
         for (s in listOf(same, other)) json(createBundle(fx, s))["bundle"].let { assertNull(it["worker_id"]); assertEquals("duplicate_phone", it["record_problem"].asText()) }
         assertEquals(1, workers(fx.region))
         // both lists show them, with who filled them in and where; other districts and other techs do not see them
@@ -87,6 +87,7 @@ class FormIntakeTest : CaptureTestBase() {
         // tried again as it is: the same answer, naming the record that has the number
         val clash = record(same.id, office)
         assertEquals(409, clash.response.status); assertEquals("duplicate_phone", json(clash)["code"].asText()); assertEquals(first.toString(), json(clash)["existing_worker_id"].asText())
+        assertEquals("T. M. R. K.", json(clash)["existing_initials"].asText()); assertEquals(34, json(clash)["existing_age"].asInt()); assertFalse(clash.response.contentAsString.contains("Ravi"))
         // the office knows them: the form goes to the record that is there
         val added = json(record(same.id, office, first))
         assertEquals(first.toString(), added["worker_id"].asText()); assertFalse(added["created"].asBoolean()); assertEquals("phone", added["sign_in"].asText())
@@ -152,5 +153,118 @@ class FormIntakeTest : CaptureTestBase() {
         val b = json(createBundle(fx, spec))["bundle"]
         assertNull(b["worker_id"]); assertNull(b["record_problem"])
         assertEquals("not_ready_for_acceptance", json(record(spec.id, techTok(fx)))["code"].asText())
+    }
+
+    @Test
+    fun `a form for somebody with another name goes to their record only when staff have looked twice`() {
+        val fx = fixture(); val phone = phone10()
+        val owner1 = UUID.fromString(json(createBundle(fx, BundleSpec(fields = typed(phone, "Test Mason Ravi"))))["bundle"]["worker_id"].asText())
+        val spec = BundleSpec(fields = typed(phone, "Test Painter Lakshmi")); createBundle(fx, spec)
+        val asked = record(spec.id, techTok(fx), owner1)
+        assertEquals(409, asked.response.status); assertEquals("person_differs", json(asked)["code"].asText())
+        assertEquals(listOf("full_name"), json(asked)["differs"].map { it.asText() }); assertEquals("T. M. R.", json(asked)["existing_initials"].asText())
+        assertEquals(0, owner.queryForObject("SELECT count(*) FROM capture_bundle WHERE worker_id = ? AND id = ?", Int::class.java, owner1, spec.id))
+        assertEquals(owner1.toString(), json(record(spec.id, techTok(fx), owner1, sure = true))["worker_id"].asText())
+        assertEquals("true", owner.queryForObject("SELECT detail->>'differs_confirmed' FROM audit_log WHERE action = 'bundle.record' AND entity_id = ?", String::class.java, spec.id))
+    }
+
+    @Test
+    fun `a form that is older than the worker's own no does not open their record again`() {
+        val fx = fixture(); val phone = phone10(); val name = "Test Mason Ravi"
+        val worker = UUID.fromString(json(createBundle(fx, BundleSpec(fields = typed(phone, name))))["bundle"]["worker_id"].asText())
+        val late = BundleSpec(fields = typed(phone, name)); createBundle(fx, late)
+        val me = workerLogin("+91$phone")["access_token"].asText()
+        val consent = owner.queryForObject("SELECT id FROM consent WHERE worker_id = ? AND purpose = 'benefit_tracking'", UUID::class.java, worker)
+        assertEquals(200, mvc.perform(postJson("/v1/workers/$worker/consents/$consent/withdraw", emptyMap<String, Any>(), me)).andReturn().response.status)
+        owner.update("UPDATE consent SET withdrawn_at = ? WHERE id = ?", java.sql.Timestamp.from(clock.now.plusSeconds(60)), consent)      // the test's own time
+        val r = record(late.id, techTok(fx), worker)
+        assertEquals("consent_withdrawn", json(r)["code"].asText(), r.response.contentAsString)
+        assertEquals("draft", owner.queryForObject("SELECT status FROM worker WHERE id = ?", String::class.java, worker))
+    }
+
+    @Test
+    fun `two people on one mobile both get a record, and each signs in to their own`() {
+        val fx = fixture(); val phone = phone10()
+        val husband = UUID.fromString(json(createBundle(fx, BundleSpec(fields = typed(phone, "Test Mason Ravi"))))["bundle"]["worker_id"].asText())
+        mvc.perform(postJson("/v1/auth/worker/pin/set", mapOf("pin" to "4826"), workerLogin("+91$phone")["access_token"].asText()))
+        // his number is his alone until staff say that she uses it too; a tech of another district can say so as well
+        val far = fixture(); val spec = BundleSpec(fields = typed(phone, "Test Painter Lakshmi")); createBundle(far, spec)
+        assertNull(json(record(spec.id, techTok(far)))["existing_initials"], "nothing about a worker of another district")
+        val made = json(record(spec.id, techTok(far), shared = true))
+        assertTrue(made["created"].asBoolean(), made.toString()); assertEquals("staff_code", made["sign_in"].asText())
+        val wife = UUID.fromString(made["worker_id"].asText())
+        assertEquals(listOf(true, true), owner.queryForList("SELECT phone_shared FROM worker WHERE id IN (?, ?)", Boolean::class.java, husband, wife))
+        // the first time with a code from staff, where she makes her PIN
+        val code = json(mvc.perform(postJson("/v1/workers/$wife/sign-in-code", emptyMap<String, Any>(), techTok(far))).andReturn())["code"].asText()
+        val hers = json(mvc.perform(postJson("/v1/auth/worker/code/login", mapOf("code" to code))).andReturn())["access_token"].asText()
+        assertEquals(204, mvc.perform(postJson("/v1/auth/worker/pin/set", mapOf("pin" to "7319"), hers)).andReturn().response.status)
+        // from then on by SMS and PIN; neither has a card number yet
+        fun byPin(pin: String): MvcResult {
+            sms.clear(); requestOtp("+91$phone")
+            val again = mvc.perform(postJson("/v1/auth/worker/otp/verify", mapOf("phone" to "+91$phone", "code" to org.bocw.platform.identity.MockOtpSender.codeOf(sms.lastTo("+91$phone")!!.message)))).andReturn()
+            assertEquals("worker_choice_needed", json(again)["code"].asText())
+            return mvc.perform(postJson("/v1/auth/worker/otp/choose", mapOf("choice_ticket" to json(again)["choice_ticket"].asText(), "last_digits" to pin))).andReturn()
+        }
+        fun whose(r: MvcResult) = json(mvc.perform(get("/v1/me").header("Authorization", "Bearer ${json(r)["access_token"].asText()}")).andReturn())["sub"].asText()
+        assertEquals(wife.toString(), whose(byPin("7319"))); assertEquals(husband.toString(), whose(byPin("4826")))
+        assertEquals("wrong_digits", json(byPin("5555"))["code"].asText())
+    }
+
+    @Test
+    fun `a worker without a mobile signs in with the number on the card and a PIN`() {
+        val fx = fixture()
+        val spec = BundleSpec(fields = typed(null)); val worker = UUID.fromString(json(createBundle(fx, spec))["bundle"]["worker_id"].asText())
+        val code = json(mvc.perform(postJson("/v1/workers/$worker/sign-in-code", emptyMap<String, Any>(), techTok(fx))).andReturn())["code"].asText()
+        val token = json(mvc.perform(postJson("/v1/auth/worker/code/login", mapOf("code" to code))).andReturn())["access_token"].asText()
+        mvc.perform(postJson("/v1/auth/worker/pin/set", mapOf("pin" to "7319"), token))
+        val number = "ALOTST/2026/0" + (10000..99999).random()
+        fun login(no: String) = mvc.perform(postJson("/v1/auth/worker/pin/login", mapOf("registration_no" to no, "pin" to "7319"))).andReturn().response.status
+        assertEquals(401, login(number))
+        val e = owner.queryForMap("SELECT id, version FROM enrollment WHERE worker_id = ?", worker)
+        assertEquals(200, mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/v1/enrollments/${e["id"]}").contentType(MediaType.APPLICATION_JSON)
+            .content(mapper.writeValueAsString(mapOf("version" to e["version"], "registration_no" to number))).header("Authorization", "Bearer ${techTok(fx)}")).andReturn().response.status)
+        assertEquals(200, login(number)); assertEquals(200, login(number.lowercase().replace("/0", " / ")), "written a little differently")
+        // the same number on somebody else's record: one of the two is wrong, so it opens neither
+        val twin = UUID.fromString(json(createBundle(fx, BundleSpec(fields = typed(null))))["bundle"]["worker_id"].asText())
+        owner.update("UPDATE enrollment SET registration_key = (SELECT registration_key FROM enrollment WHERE worker_id = ?) WHERE worker_id = ?", worker, twin)
+        assertEquals(401, login(number))
+    }
+
+    @Test
+    fun `the office cannot say yes for a worker, and only case workers change or open a waiting form`() {
+        val fx = fixture()
+        val spec = BundleSpec(fields = typed(phone10(), drop = setOf("consent.benefit_tracking"))); createBundle(fx, spec)
+        val office = coordinator(fx.region); val v = json(getBundle(spec.id, office))["version"].asInt()
+        val yes = mapOf("version" to v, "fields" to listOf(mapOf("field_key" to "consent.benefit_tracking", "value" to "given")))
+        val r = patchFields(spec.id, office, yes)
+        assertEquals(403, r.response.status); assertEquals("consent_from_worker_only", json(r)["code"].asText())
+        val reader = jwt.issue(AuthenticatedPrincipal(UUID.randomUUID(), Role.DISTRICT_COORDINATOR, listOf(fx.region), setOf("view_pii"))).token
+        assertEquals(403, getBundle(spec.id, reader).response.status)
+        assertEquals(403, patchFields(spec.id, reader, mapOf("version" to v, "fields" to listOf(mapOf("field_key" to "worker.full_name", "value" to "Test Other")))).response.status)
+        assertEquals(403, attach(spec.id, reader, newWorker(region = fx.region)).response.status)
+        // the tech asks the worker again: the consent carries the time of that yes, not of the form
+        clock.now = clock.now.plusSeconds(60)
+        assertEquals(200, patchFields(spec.id, techTok(fx), yes).response.status)
+        val worker = UUID.fromString(json(record(spec.id, techTok(fx)))["worker_id"].asText())
+        val at = owner.queryForList("SELECT purpose, given_at FROM consent WHERE worker_id = ? ORDER BY purpose", worker).associate { it["purpose"] to (it["given_at"] as java.sql.Timestamp).toInstant() }
+        assertTrue(at.getValue("benefit_tracking") > at.getValue("enrollment"), at.toString())
+    }
+
+    @Test
+    fun `the list says why a form waits now`() {
+        val fx = fixture(); val taken = phone10(); createBundle(fx, BundleSpec(fields = typed(taken)))
+        val spec = BundleSpec(fields = typed(taken)); createBundle(fx, spec)
+        val v = json(getBundle(spec.id, techTok(fx)))["version"].asInt()
+        patchFields(spec.id, techTok(fx), mapOf("version" to v, "fields" to listOf(mapOf("field_key" to "worker.phone", "value" to phone10()), mapOf("field_key" to "worker.age_declared", "value" to "old"))))
+        assertEquals(422, record(spec.id, techTok(fx)).response.status)
+        assertEquals("validation_failed", open(techTok(fx)).single()["record_problem"].asText())
+    }
+
+    @Test
+    fun `a form signed before the phone got a new key is taken, and one signed by a revoked key is not`() {
+        val fx = fixture(); val token = techTok(fx)
+        val (_, earlier) = newDevice(fx.techId); val (_, lost) = newDevice(fx.techId, revoked = true)
+        assertEquals(201, postBundle(fx, bundleBody(BundleSpec(fields = typed(phone10())), earlier)).response.status)
+        assertEquals("invalid_signature", json(postBundle(fx, bundleBody(BundleSpec(fields = typed(phone10())), lost)))["code"].asText())
     }
 }

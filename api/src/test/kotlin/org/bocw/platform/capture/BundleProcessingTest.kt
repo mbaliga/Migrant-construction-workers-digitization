@@ -381,7 +381,11 @@ class BundleProcessingTest : CaptureTestBase() {
         val r = attach(spec.id, tok, worker)
         assertEquals(200, r.response.status, r.response.contentAsString)
         assertEquals(worker.toString(), json(r)["worker_id"].asText())
-        val after = json(getBundle(spec.id, superToken()))
+        // once the form is somebody's, the office reads it like the record: with a reason
+        val closed = json(getBundle(spec.id, superToken()))
+        assertTrue(closed["fields"].all { it["value"] == null && it["restricted"].asBoolean() }, closed["fields"].toString()); assertNull(closed["voice_notes"][0]["transcript_en"]); assertEquals(0, closed["suggestions"].size())
+        val after = json(getBundle(spec.id, superToken(), "checking the form"))
+        assertEquals("checking the form", owner.queryForObject("SELECT reason FROM audit_log WHERE action = 'bundle.read' AND entity_id = ? ORDER BY id DESC LIMIT 1", String::class.java, spec.id))
         assertEquals(before["fields"].toString(), after["fields"].toString(), "values are identical after re-keying (only the key changed)")
         assertEquals(before["voice_notes"][0]["transcript_en"], after["voice_notes"][0]["transcript_en"])
         val rows = owner.queryForList("SELECT field_key, value_enc FROM field_value WHERE bundle_id = ? AND source = 'ocr'", spec.id)
@@ -408,7 +412,7 @@ class BundleProcessingTest : CaptureTestBase() {
         assertEquals("worker" to "worker_data", keyInfoOf(rows.first { it["field_key"] == "worker.full_name" }["value_enc"] as ByteArray))
         assertEquals("worker" to "social_category", keyInfoOf(rows.first { it["field_key"] == "worker.social_category" }["value_enc"] as ByteArray))
         assertEquals("Shred Me", field(json(getBundle(spec.id, techTok(fx))), "worker.full_name")!!["value"].asText())
-        assertEquals("ST", field(json(getBundle(spec.id, superToken())), "worker.social_category")!!["value"].asText())
+        assertEquals("ST", field(json(getBundle(spec.id, superToken(), "checking the form")), "worker.social_category")!!["value"].asText())
 
         allChecks(worker); keyService.destroyKeys(worker)
         val gone = json(getBundle(spec.id, techTok(fx)))

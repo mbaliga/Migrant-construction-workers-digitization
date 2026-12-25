@@ -139,7 +139,7 @@
     <string name="w_voice_unavailable">This phone has no voice for your language yet</string>
     <string name="w_staff_wrong_code">This code is wrong or too old.</string>
     <string name="w_many_title">Which card is yours?</string>
-    <string name="w_many_hint">More than one person uses this phone number. Type the last 4 numbers of your card number or your receipt number.</string>
+    <string name="w_many_hint">More than one person uses this phone number. Type the last 4 numbers of your card number or your receipt number. No number yet? Type your PIN.</string>
     <string name="w_last_digits">Last 4 numbers</string>
     <string name="w_last_wrong">These numbers do not match. Look at your card or receipt again.</string>
     <string name="w_last_whole">Type the whole number.</string>

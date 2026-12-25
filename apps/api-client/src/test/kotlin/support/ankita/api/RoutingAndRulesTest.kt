@@ -123,6 +123,7 @@ class RoutingAndRulesTest {
         assertEquals("pin.too_simple", FormRules.pin("1111"))
         assertEquals("pin.format", FormRules.pin("12a4"))
         assertNull(FormRules.pin("4071"))
+        for (known in listOf("2580", "1212", "1947")) assertEquals("pin.too_simple", FormRules.pin(known), "the server refuses it")
         assertEquals("reason.too_short", FormRules.reason("because"))
         assertNull(FormRules.reason("Board office asked to correct trade"))
     }

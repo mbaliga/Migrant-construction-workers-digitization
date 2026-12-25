@@ -61,8 +61,9 @@ class WorkerService(
     /**
      * [clientId]: the id chosen by the client (offline create through sync push, UUIDv7); a server UUIDv7 otherwise.
      * [captured]: the record comes with capture-bundle evidence (record_source tech_capture for a tech).
+     * [sharesPhone]: somebody else uses the same mobile, and staff have said so: both are marked as sharing it, instead of the 409.
      */
-    fun create(body: ObjectNode, clientId: UUID? = null, captured: Boolean = false): WorkerWriteResponse {
+    fun create(body: ObjectNode, clientId: UUID? = null, captured: Boolean = false, sharesPhone: Boolean = false): WorkerWriteResponse {
         val actor = WorkerWrites.require()
         val today = Biz.today(clock)
         val parsed = WorkerFields.parse(body, creating = true, today = today, ignore = setOf("region_id"))
@@ -76,7 +77,7 @@ class WorkerService(
         val id = clientId ?: UUID.fromString(Uuid7.generate())
         val source = RecordSource.of(actor, creating = true, captured = captured)
         val dupWarnings = try {
-            tx.runAsCurrent { insertWorker(actor, id, regionId, values, source) }
+            tx.runAsCurrent { insertWorker(actor, id, regionId, values, source, sharesPhone) }
         } catch (e: DuplicateKeyException) {
             if (isPrimaryKeyViolation(e)) throw entityExists() else throw duplicatePhone(null)
         }
@@ -86,11 +87,16 @@ class WorkerService(
     }
 
     /** Insert + dedupe + outbox event in the caller's transaction. Returns duplicate warnings; throws 409 on an exact phone match. */
-    private fun insertWorker(actor: AuthenticatedPrincipal, id: UUID, regionId: UUID, values: Map<String, Any?>, source: String): List<IssueDto> {
-        val warnings = dedupe(null, values)
+    private fun insertWorker(actor: AuthenticatedPrincipal, id: UUID, regionId: UUID, values: Map<String, Any?>, source: String, sharesPhone: Boolean = false): List<IssueDto> {
+        val warnings = dedupe(null, if (sharesPhone) values - "phone" else values)
         val site = values["current_site_id"] as String?
         if (site != null && !repo.siteVisibleInRegion(UUID.fromString(site), regionId)) throw PiiAccess.validation("worker.current_site_id", "site.not_found")
-        repo.insert(id, regionId, actor.subject, repo.columnsFor(id, values).also { it["record_source"] = source })
+        val columnsOf = repo.columnsFor(id, values).also { it["record_source"] = source }
+        if (sharesPhone) (columnsOf["phone_bidx"] as ByteArray?)?.let { b ->
+            // before the insert: the unique index refuses a second one on a number that is not marked
+            columnsOf["phone_shared"] = named.queryForObject("SELECT worker_phone_share(:b)", mapOf("b" to b), Int::class.java)!! > 0
+        }
+        repo.insert(id, regionId, actor.subject, columnsOf)
         events.eligibilityRecompute(id, "worker.created")
         return warnings
     }
@@ -487,11 +493,14 @@ class WorkerService(
                 """UPDATE worker SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, :r), version = version + 1,
                           phone_bidx = NULL, name_bidx = NULL, ration_card_bidx = NULL, aadhaar_last4 = NULL, photo_object_key = NULL, current_site_id = NULL,
                           present_district = NULL, employer_name = NULL, employer_address = NULL, bank_name = NULL, bank_branch = NULL, bank_village_town = NULL,
-                          ifsc = NULL, origin_village_town = NULL, origin_district = NULL, origin_state = NULL, migration_notes_en = NULL
+                          ifsc = NULL, origin_village_town = NULL, origin_district = NULL, origin_state = NULL, migration_notes_en = NULL,
+                          age_declared = NULL, birth_year = NULL, gender = NULL, trade = NULL, work_duration_value = NULL, work_duration_unit = NULL, preferred_language = NULL,
+                          has_janashree_bima = NULL, has_aam_aadmi_bima = NULL, has_aarogyasri = NULL, is_migrant = false, deceased_on = NULL
                    WHERE id = :id""", mapOf("r" to "erasure: $why", "id" to id),
             )
-            named.update("UPDATE dependant SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), version = version + 1 WHERE worker_id = :id", mapOf("id" to id))
-            named.update("UPDATE nominee SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), version = version + 1, ifsc = NULL WHERE worker_id = :id", mapOf("id" to id))
+            named.update("UPDATE dependant SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), version = version + 1, relation = '', age_at_capture = NULL, gender = NULL, is_student = NULL, school_class = NULL, disability = NULL WHERE worker_id = :id", mapOf("id" to id))
+            named.update("UPDATE nominee SET deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), version = version + 1, ifsc = NULL, relation = '', age = NULL WHERE worker_id = :id", mapOf("id" to id))
+            clearNumbers(id)
             // admin override reasons are free text typed in the office: redacted (the rows keep ids and field names only)
             named.queryForObject("SELECT record_override_erase(:id)", mapOf("id" to id), Int::class.java)
             // other modules' worker data (e.g. voice clips and spoken questions): rows cleared here, their objects deleted by the queued job
@@ -504,6 +513,22 @@ class WorkerService(
         tokens.revokeForSubject("worker", id, "erased")
         audit.record("worker.erase.objects_queued", "worker", id, detail = mapOf("objects" to objectKeys.size.toString(), "keys_destroyed" to destroyed.toString()))
         return EraseResponse(id, destroyed, objectsQueued = objectKeys.size)
+    }
+
+    /** The numbers of the card, the application and the claims, and what was typed next to them: these columns are not under the worker's key, so shredding it does not reach them. */
+    private fun clearNumbers(id: UUID) {
+        val w = mapOf("id" to id)
+        named.update(
+            """UPDATE enrollment SET registration_no = NULL, registration_key = NULL, application_no = NULL, acknowledgement_no = NULL, declared_place = NULL, signature_type = NULL,
+                      documents_attached = NULL, deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), version = version + 1 WHERE worker_id = :id""", w,
+        )
+        named.update("UPDATE enrollment_receipt SET reference_no = '', deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure') WHERE worker_id = :id", w)
+        named.update(
+            """UPDATE claim SET board_ref_no = NULL, status_reason = NULL, override_reason = NULL,
+                      deleted_at = coalesce(deleted_at, now()), deleted_reason = coalesce(deleted_reason, 'erasure'), version = version + 1 WHERE worker_id = :id""", w,
+        )
+        // where the forms were filled in
+        named.update("UPDATE capture_bundle SET lat = NULL, lng = NULL, gps_accuracy_m = NULL WHERE worker_id = :id", w)
     }
 
     companion object {

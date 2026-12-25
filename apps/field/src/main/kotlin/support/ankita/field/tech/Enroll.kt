@@ -45,6 +45,7 @@ import support.ankita.api.consent.ConsentNotice
 import support.ankita.api.consent.WorkerForm
 import support.ankita.api.http.ApiException
 import support.ankita.api.http.OfflineException
+import support.ankita.api.http.Problem
 import support.ankita.api.model.FieldPatch
 import support.ankita.api.model.FieldsPatch
 import support.ankita.api.signing.BundleSigning
@@ -73,10 +74,17 @@ sealed interface FormSource {
 
 /** How sending a form ended. */
 private sealed interface Sent {
-    /** A worker with a record. [code]: no mobile, so staff give them a code. */
+    /** A worker with a record. [code]: no mobile of their own, so staff give them a code. */
     data class Done(val workerId: String, val code: Boolean) : Sent
     data object Waiting : Sent
     data class Unfinished(val reason: Int) : Sent
+
+    companion object {
+        val Saver = androidx.compose.runtime.saveable.listSaver<Sent?, Any>(
+            save = { s -> when (s) { null -> emptyList(); is Done -> listOf("done", s.workerId, s.code); Waiting -> listOf("waiting"); is Unfinished -> listOf("unfinished", s.reason) } },
+            restore = { l -> when (l.firstOrNull()) { "done" -> Done(l[1] as String, l[2] as Boolean); "waiting" -> Waiting; "unfinished" -> Unfinished(l[1] as Int); else -> null } },
+        )
+    }
 }
 
 /**
@@ -85,7 +93,7 @@ private sealed interface Sent {
  * Nothing is written down before the worker's yes.
  */
 @Composable
-fun EnrollScreen(onDone: () -> Unit, again: FormSource? = null) {
+fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) {
     val app = LocalFieldApp.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -104,11 +112,12 @@ fun EnrollScreen(onDone: () -> Unit, again: FormSource? = null) {
     var age by rememberSaveable { mutableStateOf(old[WorkerForm.AGE].orEmpty()) }
     var term by rememberSaveable { mutableStateOf(old[WorkerForm.TERM].orEmpty()) }
     var version by rememberSaveable { mutableIntStateOf(0) }
-    val formId = rememberSaveable { app.newId() }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var sent by remember { mutableStateOf<Sent?>(null) }
-    var samePerson by remember { mutableStateOf<String?>(null) }
+    var sent by rememberSaveable(stateSaver = Sent.Saver) { mutableStateOf<Sent?>(null) }
+    // somebody else's record is in the way of this form: whose, and what the server said about it
+    var clash by remember { mutableStateOf<Problem?>(null) }
+    var reload by remember { mutableIntStateOf(0) }
 
     fun form() = WorkerForm(name, phone, noPhone, age, term, language.ifBlank { old[WorkerForm.LANGUAGE].orEmpty() })
     fun work(block: suspend () -> Unit) {
@@ -118,7 +127,8 @@ fun EnrollScreen(onDone: () -> Unit, again: FormSource? = null) {
             try {
                 block()
             } catch (e: ApiException) {
-                samePerson = e.problem?.existingWorkerId.takeIf { e.code == "duplicate_phone" }
+                clash = e.problem?.takeIf { e.code == "duplicate_phone" || e.code == "person_differs" }
+                if (e.code == "version_conflict") { version = 0; reload++ }       // the office was at it meanwhile: show what is there now
                 error = context.getString(OutWords.reason(e.code) ?: ErrorText.of(e))
             } catch (e: Exception) {
                 error = context.getString(ErrorText.of(e))
@@ -128,12 +138,18 @@ fun EnrollScreen(onDone: () -> Unit, again: FormSource? = null) {
         }
     }
 
-    if (onServer != null) LaunchedEffect(onServer.id) {
+    // the app was closed while this form was on its way: it is not signed a second time
+    LaunchedEffect(Unit) {
+        if (sent == null && onServer == null && (app.outbox.find(formId) != null || app.answerTo(formId) != null)) work { sent = send(app, context, formId, noPhone) }
+    }
+    if (onServer != null) LaunchedEffect(onServer.id, reload) {
+        val changed = error
         if (version == 0) work {
             val b = app.core.api.bundle(onServer.id)
             val f = WorkerForm.of { key -> b.value(key) }
             name = f.name; phone = f.phone; noPhone = f.noPhone; age = f.age; term = f.term; language = f.language
             version = b.version
+            if (reload > 0) error = changed
         }
     }
 
@@ -182,11 +198,21 @@ fun EnrollScreen(onDone: () -> Unit, again: FormSource? = null) {
                                 sent = Sent.Done(r.workerId, r.signIn == "staff_code")
                             }
                         })
-                        samePerson?.let { worker ->
-                            QuietButton(stringResource(R.string.f_form_same), enabled = !busy, onClick = {
+                        clash?.let { c ->
+                            val looked = c.code == "person_differs"
+                            c.existingInitials?.let { Text(stringResource(R.string.f_form_whose, it, c.existingAge?.toString() ?: "–"), style = MaterialTheme.typography.titleMedium) }
+                            c.existingWorkerId?.let { worker ->
+                                QuietButton(stringResource(if (looked) R.string.f_form_same_sure else R.string.f_form_same), enabled = !busy, onClick = {
+                                    work {
+                                        val r = app.core.api.bundleRecord(onServer.id, worker, samePerson = looked)
+                                        sent = Sent.Done(r.workerId, r.signIn == "staff_code")
+                                    }
+                                })
+                            }
+                            QuietButton(stringResource(R.string.f_form_shared), enabled = !busy, onClick = {
                                 work {
-                                    val r = app.core.api.bundleRecord(onServer.id, worker)
-                                    sent = Sent.Done(r.workerId, r.signIn == "staff_code")
+                                    val r = app.core.api.bundleRecord(onServer.id, sharedPhone = true)
+                                    sent = Sent.Done(r.workerId, code = true)
                                 }
                             })
                         }
@@ -205,7 +231,7 @@ fun EnrollScreen(onDone: () -> Unit, again: FormSource? = null) {
                             // stored before it is sent: whatever happens to the connection, the form is on this phone
                             app.outbox.add(OutItem(formId, OutItem.FORM, body, Instant.now().toString(), label = name.trim()))
                             (again as? FormSource.OnPhone)?.let { app.outbox.remove(it.id) }
-                            sent = send(app, context, formId)
+                            sent = send(app, context, formId, noPhone)
                         }
                     })
                     QuietButton(stringResource(support.ankita.core.R.string.core_back), { step = DETAILS }, enabled = !busy)
@@ -221,7 +247,7 @@ private const val DETAILS = 1
 private const val SIGN = 2
 private const val REFUSED = 3
 
-private suspend fun send(app: FieldApp, context: Context, id: String): Sent {
+private suspend fun send(app: FieldApp, context: Context, id: String, noPhone: Boolean): Sent {
     try {
         app.flushOutbox()
     } catch (e: OfflineException) {
@@ -234,7 +260,7 @@ private suspend fun send(app: FieldApp, context: Context, id: String): Sent {
     }
     val answer = app.answerTo(id)
     val worker = answer?.workerId
-    return if (worker != null) Sent.Done(worker, code = false) else Sent.Unfinished(OutWords.reason(answer?.recordProblem) ?: R.string.f_why_office)
+    return if (worker != null) Sent.Done(worker, code = noPhone) else Sent.Unfinished(OutWords.reason(answer?.recordProblem) ?: R.string.f_why_office)
 }
 
 @Composable
@@ -250,14 +276,14 @@ private fun Finished(app: FieldApp, s: Sent, onDone: () -> Unit) {
             var code by remember { mutableStateOf<String?>(null) }
             var error by remember { mutableStateOf<Int?>(null) }
             StateChip(StateGlyph.FULL, stringResource(R.string.f_form_done))
-            Text(stringResource(R.string.f_form_done_note), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(if (s.code) R.string.f_form_done_code else R.string.f_form_done_note), style = MaterialTheme.typography.bodyLarge)
             val shown = code
-            if (shown == null) {
+            if (shown == null && s.code) {
                 QuietButton(stringResource(R.string.f_signin_code), onClick = {
                     error = null
                     scope.launch { try { code = app.core.api.signInCode(s.workerId).code } catch (e: Exception) { error = ErrorText.of(e) } }
                 })
-            } else {
+            } else if (shown != null) {
                 Text(shown, style = MaterialTheme.typography.headlineMedium)
                 Text(stringResource(R.string.f_signin_code_shown), style = MaterialTheme.typography.bodyMedium)
             }

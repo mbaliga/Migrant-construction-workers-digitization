@@ -279,7 +279,8 @@ class BocwApi(
     suspend fun correctBundle(id: String, body: FieldsPatch) = sendUnit("PATCH", "/v1/bundles/${seg(id)}/fields", body(body))
 
     /** Makes the form a worker's record, or adds it to the record of [workerId]. */
-    suspend fun bundleRecord(id: String, workerId: String? = null): FormRecord = send("POST", "/v1/bundles/${seg(id)}/record", body(FormRecordBody(workerId)))
+    suspend fun bundleRecord(id: String, workerId: String? = null, samePerson: Boolean = false, sharedPhone: Boolean = false): FormRecord =
+        send("POST", "/v1/bundles/${seg(id)}/record", body(FormRecordBody(workerId, true.takeIf { samePerson }, true.takeIf { sharedPhone })))
 
     suspend fun sync(since: String?, limit: Int = 200): SyncPage = send("GET", url("/v1/sync") {
         since?.let { addQueryParameter("since", it) }

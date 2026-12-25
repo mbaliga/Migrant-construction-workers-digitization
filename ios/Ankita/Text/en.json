@@ -189,7 +189,7 @@
 "e_wait": "Too many tries. Wait a little.",
 "e_general": "Something went wrong. Try again.",
 "many_h": "Which card is yours?",
-"many_p": "More than one person uses this phone number. Type the last 4 numbers of your card number or your receipt number.",
+"many_p": "More than one person uses this phone number. Type the last 4 numbers of your card number or your receipt number. No number yet? Type your PIN.",
 "last": "Last 4 numbers",
 "e_last": "These numbers do not match. Look at your card or receipt again.",
 "e_whole": "Type the whole number.",

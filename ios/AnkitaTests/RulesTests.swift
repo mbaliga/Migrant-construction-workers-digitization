@@ -13,8 +13,9 @@ final class RulesTests: XCTestCase {
     }
 
     func testPin() {
-        for good in ["2580", "1235", "9870"] { XCTAssertTrue(Rules.pinIsGood(good), good) }
-        for bad in ["1111", "1234", "4321", "0123", "9876", "123", "12345", "12a4", ""] { XCTAssertFalse(Rules.pinIsGood(bad), bad) }
+        for good in ["2581", "1235", "9870"] { XCTAssertTrue(Rules.pinIsGood(good), good) }
+        for bad in ["1111", "1234", "4321", "0123", "9876", "2580", "1947", "123", "12345", "12a4", ""] { XCTAssertFalse(Rules.pinIsGood(bad), bad) }
+        XCTAssertEqual(Rules.weakPins.count, 28)
     }
 
     func testIfsc() {

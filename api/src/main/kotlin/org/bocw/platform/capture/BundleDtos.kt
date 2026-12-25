@@ -82,6 +82,8 @@ data class BundleSummary(
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class FormRecordRequest(
     @field:Schema(description = "Somebody who has a record already: the form is added to it, and nothing in the record is changed. Leave it out to make a new record") val workerId: UUID? = null,
+    @field:Schema(description = "With `worker_id`: somebody has looked at both and says it is the same person, although the name or the age is another one (409 `person_differs` otherwise)") val samePerson: Boolean = false,
+    @field:Schema(description = "Without `worker_id`: somebody else uses this mobile too. Both sign in with a code by SMS and then the last digits of their card, or their PIN") val sharedPhone: Boolean = false,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -90,7 +92,7 @@ data class FormRecordResponse(
     val bundle: BundleSummary,
     val workerId: UUID,
     @field:Schema(description = "false when the form was added to a record that was there already, or had been finished before") val created: Boolean,
-    @field:Schema(description = "`phone`: the worker signs in with a code to their mobile. `staff_code`: no mobile, staff give them a sign-in code", allowableValues = ["phone", "staff_code"]) val signIn: String,
+    @field:Schema(description = "`phone`: the worker signs in with a code to their mobile. `staff_code`: no mobile of their own, staff give them a sign-in code, and they make a PIN", allowableValues = ["phone", "staff_code"]) val signIn: String,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)

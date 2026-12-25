@@ -198,7 +198,7 @@
 "see4": "A company with a licence to check Aadhaar, if your Aadhaar has to be checked",
 "see5": "A court or a government office, when the law says so",
 "lock_h": "How we protect it",
-"lock_p": "Your name, phone number, address, card numbers, bank account number and papers are locked with a secret key: on the field worker’s phone, on the way to us and on our computers. Some details are not locked like this, for example your age, your district, your employer, your bank’s name and the last 4 digits of your Aadhaar.",
+"lock_p": "Your name, phone number, address, ration card and voter card numbers, bank account number and papers are locked with a secret key: on the field worker’s phone, on the way to us and on our computers. Some details are not locked like this, for example your age, your district, your labour card number, your employer, your bank’s name and the last 4 digits of your Aadhaar.",
 "keep_h": "How long we keep it",
 "keep1": "Your record: until you ask us to delete it",
 "keep2": "Sign-in codes: about 1 day after they expire",

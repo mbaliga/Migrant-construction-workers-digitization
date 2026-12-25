@@ -179,7 +179,7 @@
     <string name="w_ask_no_mic">एह ऐप खातिर माइक बंद बा। सेटिंग में जा के चालू कर सकेनी।</string>
     <string name="w_staff_wrong_code">ई कोड गलत बा चाहे पुरान हो गइल बा।</string>
     <string name="w_many_title">राउर कार्ड कवन ह?</string>
-    <string name="w_many_hint">ई फोन नंबर एक से बेसी लोग चलावेला। अपना कार्ड नंबर चाहे रसीद नंबर के आखिरी 4 गो अंक लिखीं।</string>
+    <string name="w_many_hint">ई फोन नंबर एक से बेसी लोग चलावेला। अपना कार्ड नंबर चाहे रसीद नंबर के आखिरी 4 गो अंक लिखीं। अबहीं नंबर नइखे? आपन PIN लिखीं।</string>
     <string name="w_last_digits">आखिरी 4 गो अंक</string>
     <string name="w_last_wrong">ई अंक ना मिलल। आपन कार्ड चाहे रसीद फेर से देखीं।</string>
     <string name="w_last_whole">पूरा नंबर लिखीं।</string>

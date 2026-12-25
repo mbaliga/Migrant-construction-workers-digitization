@@ -39,7 +39,8 @@ data class BundleDetail(val id: String, val status: String, val version: Int, va
 
 @Serializable data class FieldPatch(val fieldKey: String, val value: String)
 @Serializable data class FieldsPatch(val version: Int, val fields: List<FieldPatch>)
-@Serializable data class FormRecordBody(val workerId: String? = null)
+/** [samePerson]: staff have looked at both, although the name or the age differs. [sharedPhone]: it is somebody else on the same mobile. */
+@Serializable data class FormRecordBody(val workerId: String? = null, val samePerson: Boolean? = null, val sharedPhone: Boolean? = null)
 
-/** `POST /v1/bundles/{id}/record`: the form is a worker's record now. [signIn]: `phone`, or `staff_code` for a worker without a mobile. */
+/** `POST /v1/bundles/{id}/record`: the form is a worker's record now. [signIn]: `phone`, or `staff_code` for a worker without a mobile of their own. */
 @Serializable data class FormRecord(val bundle: BundleSummary, val workerId: String, val created: Boolean, val signIn: String)

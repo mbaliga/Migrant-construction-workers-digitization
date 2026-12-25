@@ -40,7 +40,10 @@ import java.time.Instant
 
 /** Who this phone belongs to after joining with an invite (T0). Not secret, but kept in the encrypted store. */
 @Serializable
-data class TechIdentity(val employeeCode: String, val deviceId: String, val techId: String)
+data class TechIdentity(val employeeCode: String, val deviceId: String, val techId: String, /** Where in the phone's key store their key is. */ val key: String = KEYS[0])
+
+/** Two places for a device key: the next one is made while the one in use still works, and takes its place only when the sign-in has worked. */
+private val KEYS = listOf("ankita.device.p256", "ankita.device.p256.next")
 
 /** View-as-tech session (A11): the admin's own session is kept in memory and restored at the end. */
 data class Emulation(val sessionId: String, val techDisplay: String, val expiresAt: Instant, val adminSession: Session)
@@ -55,8 +58,25 @@ private class SecureMirrorStore(private val files: SecureFiles) : MirrorStore {
 class FieldApp : Application(), SyncAgentProvider {
     lateinit var core: CoreServices
         private set
-    lateinit var signer: KeystoreSigner
-        private set
+    private lateinit var signers: List<KeystoreSigner>
+
+    /** The key of the tech this phone belongs to. */
+    val signer: KeystoreSigner get() = (identity?.key ?: KEYS[0]).let { k -> signers.first { it.alias == k } }
+
+    /** A new key next to the one in use, for a sign-in that may still fail. Never a key that somebody used before. The Boolean: it is in the phone's own security chip. */
+    fun freshSigner(): Pair<KeystoreSigner, Boolean> {
+        val used = identity?.key
+        val fresh = signers.first { it.alias != used }
+        fresh.delete()
+        return fresh to fresh.ensureKey(this)
+    }
+
+    /** The sign-in with [fresh] worked: from now on this phone is [employeeCode]'s, and the key before is not needed. What it signed is signed already. */
+    fun belongsTo(fresh: KeystoreSigner, employeeCode: String, deviceId: String, techId: String) {
+        identity = TechIdentity(employeeCode, deviceId, techId, fresh.alias)
+        signers.filter { it !== fresh }.forEach { it.delete() }
+    }
+
     lateinit var mirror: LocalMirror
         private set
     lateinit var queue: OpQueue
@@ -73,11 +93,13 @@ class FieldApp : Application(), SyncAgentProvider {
         super.onCreate()
         CrashHandler.install(this)
         core = CoreServices(this, BuildConfig.API_BASE_URL, "ankita-field", BuildConfig.VERSION_NAME)
-        signer = KeystoreSigner(
-            alias = "ankita.device.p256",
-            activity = { currentActivity?.get() },
-            text = { PromptText(getString(support.ankita.core.R.string.core_biometric_title), getString(support.ankita.core.R.string.core_biometric_subtitle), getString(support.ankita.core.R.string.core_cancel)) },
-        )
+        signers = KEYS.map { alias ->
+            KeystoreSigner(
+                alias = alias,
+                activity = { currentActivity?.get() },
+                text = { PromptText(getString(support.ankita.core.R.string.core_biometric_title), getString(support.ankita.core.R.string.core_biometric_subtitle), getString(support.ankita.core.R.string.core_cancel)) },
+            )
+        }
         mirror = LocalMirror(SecureMirrorStore(core.files))
         val owner = { identity?.techId ?: "nobody" }
         queue = OpQueue(SecureQueueStore(core.files, owner), ::newId)
@@ -184,7 +206,7 @@ class FieldApp : Application(), SyncAgentProvider {
         emulation = null
         mirror.reset()
         core.wipeLocalData(keep = setOf(shift))
-        if (forgetDevice) signer.delete()
+        if (forgetDevice) signers.forEach { it.delete() }
         identity = keep
     }
 }

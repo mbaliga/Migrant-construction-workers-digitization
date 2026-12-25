@@ -96,7 +96,7 @@ Every rejection is `application/problem+json` with `code` and `request_id`, neve
 | 400 | `malformed_json` | body is not valid JSON (or has duplicate keys) |
 | 422 | `validation_failed` | field list in `errors[]` (`field`, `code`) |
 | 403 | `tech_mismatch` | payload `tech_id` is not the JWT subject |
-| 403 | `device_not_owned` / `device_revoked` / `device_mismatch` | unknown or foreign device / revoked / not the device of this session |
+| 403 | `device_not_owned` / `device_revoked` | unknown or foreign device / revoked. It may be an earlier device of the same tech: a phone gets a new key at each sign-in by number, and what was signed before still counts |
 | 401 | `invalid_signature` | signature does not verify (tampered payload, wrong key, bad encoding) |
 | 403 | `site_not_assigned` | site unknown or not in the tech's assigned region |
 | 409 | `replay_detected` | `(device_id, nonce)` or `(device_id, device_timestamp)` already used by a different event, or the same signed bytes sent to the other endpoint |

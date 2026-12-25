@@ -86,7 +86,8 @@ class ShiftService(
         }
         if (device == null || device.techId != actor.subject) throw reject(kind, p, HttpStatus.FORBIDDEN, "device_not_owned", "Device does not belong to this technician")
         if (device.revoked) throw reject(kind, p, HttpStatus.FORBIDDEN, "device_revoked", "Device has been revoked")
-        if (actor.deviceId != null && actor.deviceId != p.deviceId) throw reject(kind, p, HttpStatus.FORBIDDEN, "device_mismatch", "Payload device_id is not the device of this session")
+        // It need not be the device of this session: the phone gets a new key when its tech signs in again, and what was signed without signal before
+        // that has to get through. The signature below shows which of the tech's own keys made it.
         if (!verifier.verify(device.publicKey, p.canonicalBytes, p.signature)) {
             throw reject(kind, p, HttpStatus.UNAUTHORIZED, "invalid_signature", "Signature does not verify against the device key")
         }

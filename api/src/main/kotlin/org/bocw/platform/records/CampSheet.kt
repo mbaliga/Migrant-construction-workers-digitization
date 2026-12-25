@@ -243,6 +243,9 @@ object Registration {
     /** What makes two numbers the same: leading zeros do not count. Null for a number that does not fit the pattern. */
     fun key(raw: String): String? = SHAPE.matchEntire(clean(raw))?.let { "${it.groupValues[1]}/${it.groupValues[2]}/${it.groupValues[3]}" }
 
+    /** What sign-in compares for a number typed in the office: [key], or the cleaned number itself where it does not fit the pattern. Null for less than four digits. */
+    fun signInKey(raw: String): String? = clean(raw).takeIf { c -> c.count { it in '0'..'9' } >= 4 }?.let { key(raw) ?: it }?.take(80)
+
     /** The last four digits as printed on the card; what a worker types when several people share a mobile. */
     fun lastDigits(raw: String): String? = raw.filter { it in '0'..'9' }.takeIf { it.length >= 4 }?.takeLast(4)
 }

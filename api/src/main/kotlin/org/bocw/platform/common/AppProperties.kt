@@ -35,11 +35,11 @@ data class AppProperties(
         val otpPerPhonePerHour: Int = 5,
         /** High on purpose: a labour camp often shares one address. Messages go to known numbers only, and wrong codes have their own limit below. */
         val otpPerIpPerHour: Int = 600,
-        /** Wrong codes from one address (an hour, a day) and from everybody (an hour) before verifying pauses. */
+        /** Wrong codes from one address (an hour, a day) before it has to wait. Above the number for everybody (an hour), each address gets a sixth of its tries. */
         val otpFailuresPerIpPerHour: Int = 100,
         val otpFailuresPerIpPerDay: Int = 400,
         val otpFailuresPerHour: Int = 3000,
-        /** Wrong PINs from one address (an hour, a day) and from everybody (an hour) before the PIN way in pauses. The SMS way in stays open. */
+        /** The same for wrong PINs. The SMS way in stays open. */
         val pinFailuresPerIpPerHour: Int = 30,
         val pinFailuresPerIpPerDay: Int = 100,
         val pinFailuresPerHour: Int = 500,

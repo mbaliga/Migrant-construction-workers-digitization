@@ -179,7 +179,7 @@
     <string name="w_ask_no_mic">ಈ ಆ್ಯಪಿಗೆ ಮೈಕ್ ಆಫ್ ಆಗಿದೆ. ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ಆನ್ ಮಾಡಬಹುದು.</string>
     <string name="w_staff_wrong_code">ಈ ಕೋಡ್ ತಪ್ಪು ಅಥವಾ ಹಳೆಯದು.</string>
     <string name="w_many_title">ನಿಮ್ಮ ಕಾರ್ಡ್ ಯಾವುದು?</string>
-    <string name="w_many_hint">ಈ ಫೋನ್ ನಂಬರನ್ನು ಒಬ್ಬರಿಗಿಂತ ಹೆಚ್ಚು ಜನ ಬಳಸುತ್ತಾರೆ. ನಿಮ್ಮ ಕಾರ್ಡ್ ನಂಬರ್ ಅಥವಾ ರಸೀದಿ ನಂಬರಿನ ಕೊನೆಯ 4 ಅಂಕಿ ಬರೆಯಿರಿ.</string>
+    <string name="w_many_hint">ಈ ಫೋನ್ ನಂಬರನ್ನು ಒಬ್ಬರಿಗಿಂತ ಹೆಚ್ಚು ಜನ ಬಳಸುತ್ತಾರೆ. ನಿಮ್ಮ ಕಾರ್ಡ್ ನಂಬರ್ ಅಥವಾ ರಸೀದಿ ನಂಬರಿನ ಕೊನೆಯ 4 ಅಂಕಿ ಬರೆಯಿರಿ. ಇನ್ನೂ ನಂಬರ್ ಬಂದಿಲ್ಲವಾ? ನಿಮ್ಮ PIN ಬರೆಯಿರಿ.</string>
     <string name="w_last_digits">ಕೊನೆಯ 4 ಅಂಕಿ</string>
     <string name="w_last_wrong">ಈ ಅಂಕಿಗಳು ಹೊಂದಲಿಲ್ಲ. ನಿಮ್ಮ ಕಾರ್ಡ್ ಅಥವಾ ರಸೀದಿ ಮತ್ತೆ ನೋಡಿ.</string>
     <string name="w_last_whole">ಪೂರ್ತಿ ನಂಬರ್ ಬರೆಯಿರಿ.</string>

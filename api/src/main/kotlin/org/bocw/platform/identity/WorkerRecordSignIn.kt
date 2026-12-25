@@ -16,13 +16,14 @@ import org.bocw.platform.crypto.EncryptedColumns
 import org.bocw.platform.records.Registration
 import org.bocw.shared.id.Uuid7
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
 
 /**
  * Sign-in for workers whose mobile is not theirs alone, or who have none (V85).
  *
  *  * Several workers on one mobile: a right code only proves that the caller holds the phone. The server then hands out a ticket and asks for
- *    the last digits of the worker's own registration or receipt number. It never says who else uses the number, or how many there are.
+ *    the last digits of the worker's own registration or receipt number, or for their PIN. It never says who else uses the number, or how many there are.
  *  * No usable mobile: a member of staff, with the worker in front of them, makes a one-time code. The worker types it once, sets a PIN, and
  *    from then on signs in with registration number and PIN.
  */
@@ -32,6 +33,7 @@ class WorkerRecordSignIn(
     private val rls: RlsTransactions,
     private val blind: BlindIndex,
     private val columns: EncryptedColumns,
+    private val encoder: PasswordEncoder,
     private val clock: Clock,
 ) {
     private val random = SecureRandom()
@@ -51,7 +53,10 @@ class WorkerRecordSignIn(
         )
     }
 
-    /** The worker on the ticket's mobile whose registration or receipt number ends in [typed]. Five tries for each ticket. */
+    /**
+     * The worker on the ticket's mobile whose registration or receipt number ends in [typed], or whose PIN it is: somebody who has just been
+     * enrolled has no number yet, but made a PIN with the code from staff. Five tries for each ticket, and a ticket takes a right code by SMS.
+     */
     fun choose(ticket: String, typed: String): UUID {
         val hash = sha256(ticket.toByteArray())
         val bidx = jdbc.query(
@@ -74,7 +79,10 @@ class WorkerRecordSignIn(
                     Candidate(id, rs.getBytes(2), rs.getBoolean(6)) to numbers.map { n -> n.filter { it in '0'..'9' } }
                 }, bidx,
             )
-        }.filter { (_, numbers) -> numbers.any { it.length >= 4 && it.endsWith(digits) } }.map { it.first }
+        }.let { all ->
+            all.filter { (_, numbers) -> numbers.any { it.length >= 4 && it.endsWith(digits) } }.map { it.first }
+                .ifEmpty { if (typed.trim().length == 4) listOfNotNull(all.take(MOST_ON_ONE_MOBILE).map { it.first }.filter { hasPin(it.id, digits) }.singleOrNull()) else emptyList() }
+        }
         // the same person listed twice: either line is theirs, the approved one tells them more
         val same = fits.isNotEmpty() && fits.all { BlindIndex.equal(it.name, fits[0].name) }
         val chosen = when {
@@ -87,17 +95,26 @@ class WorkerRecordSignIn(
         return chosen.id
     }
 
+    /** A PIN that is paused after wrong tries stays paused here too. */
+    private fun hasPin(worker: UUID, pin: String): Boolean = jdbc.query(
+        "SELECT pin_hash FROM worker_pin WHERE worker_id = ? AND deleted_at IS NULL AND (locked_until IS NULL OR locked_until <= ?)",
+        { rs, _ -> rs.getString(1) }, worker, ts(clock.instant()),
+    ).firstOrNull()?.let { encoder.matches(pin, it) } == true
+
     private fun wrongDigits() = UnauthorizedException("No record on this number ends in those digits", "wrong_digits")
 
     // ------------------------------------------------------------------ registration number (with a PIN)
 
+    /** From the NGO's list or from an enrolment. Nobody when two workers have the same number: then one of the two was typed wrong, and guessing would open a stranger's record. */
     fun workerIdByRegistration(raw: String): UUID? {
-        val key = Registration.key(raw) ?: return null
+        val typed = Registration.signInKey(raw) ?: return null
+        val listed = Registration.key(raw)?.let { registrationIndex(blind, it) }
         return rls.run(RlsContext.system()) {
             jdbc.query(
-                """SELECT w.id FROM camp_record r JOIN worker w ON w.id = r.worker_id
-                    WHERE r.registration_bidx = ? AND r.deleted_at IS NULL AND w.deleted_at IS NULL AND w.status <> 'deceased'""",
-                { rs, _ -> rs.getObject(1, UUID::class.java) }, registrationIndex(blind, key),
+                """SELECT w.id FROM worker w WHERE w.deleted_at IS NULL AND w.status <> 'deceased' AND w.id IN (
+                       SELECT r.worker_id FROM camp_record r WHERE r.registration_bidx = ? AND r.deleted_at IS NULL
+                       UNION SELECT e.worker_id FROM enrollment e WHERE e.registration_key = ? AND e.deleted_at IS NULL AND e.status <> 'rejected')""",
+                { rs, _ -> rs.getObject(1, UUID::class.java) }, listed, typed,
             ).singleOrNull()
         }
     }
@@ -138,6 +155,8 @@ class WorkerRecordSignIn(
     companion object {
         val CHOICE_TTL: Duration = Duration.ofMinutes(10)
         const val CHOICE_ATTEMPTS = 5
+        /** How many PINs one try is compared with; checking a PIN is slow on purpose. */
+        private const val MOST_ON_ONE_MOBILE = 20
         val CODE_TTL: Duration = Duration.ofHours(24)
 
         /** The importer and the sign-in must index a registration number the same way. */

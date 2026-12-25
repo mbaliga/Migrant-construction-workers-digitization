@@ -140,7 +140,7 @@
     <string name="w_voice_unavailable">इस फ़ोन में आपकी भाषा की आवाज़ अभी नहीं है</string>
     <string name="w_staff_wrong_code">यह कोड गलत है या पुराना हो गया है।</string>
     <string name="w_many_title">आपका कार्ड कौन सा है?</string>
-    <string name="w_many_hint">यह फोन नंबर एक से ज़्यादा लोगों का है। अपने कार्ड नंबर या रसीद नंबर के आखिरी 4 अंक लिखें।</string>
+    <string name="w_many_hint">यह फोन नंबर एक से ज़्यादा लोगों का है। अपने कार्ड नंबर या रसीद नंबर के आखिरी 4 अंक लिखें। अभी नंबर नहीं है? अपना PIN लिखें।</string>
     <string name="w_last_digits">आखिरी 4 अंक</string>
     <string name="w_last_wrong">ये अंक नहीं मिले। अपना कार्ड या रसीद फिर से देखें।</string>
     <string name="w_last_whole">पूरा नंबर लिखें।</string>

@@ -299,7 +299,8 @@ window.AnkitaOffice = function (app) {
 
   /* ---------- forms from the field that are nobody's record yet ---------- */
   var FORM_WHY = { duplicate_phone: 'Somebody with this mobile number has a record already. Is it the same person?', consent_missing: 'The worker’s yes is not in the form. Only the worker can give it: the field tech has to ask them again, in the Field app.', validation_failed: 'Something in the form is wrong or missing.',
-    not_ready_for_acceptance: 'A photo of the form is still being read, or a field needs somebody’s look.', worker_deceased: 'This record belongs to somebody who has died.', version_conflict: 'Somebody else changed this form. Open it again.', worker_already_attached: 'This form belongs to a record already.' };
+    not_ready_for_acceptance: 'A photo of the form is still being read, or a field needs somebody’s look.', worker_deceased: 'This record belongs to somebody who has died.', version_conflict: 'Somebody else changed this form. Open it again.', worker_already_attached: 'This form belongs to a record already.',
+    person_differs: 'The name or the age on the form is not the one in that record. Look at both before you go on.', consent_withdrawn: 'The worker took their yes back after this form was filled in. The field tech has to ask them again, with a new form.' };
   var FORM_FIELDS = [['worker.full_name', 'Name'], ['worker.phone', 'Mobile number, or empty if they have none'], ['worker.age_declared', 'Age, 18 to 60'], ['enrollment.membership_term', 'Card for']], TERM = { '1y': '1 year', '5y': '5 years' };
   var formWhy = function (code) { return FORM_WHY[code] || 'Nobody has made a record from it yet.'; };
   function forms() {
@@ -307,14 +308,22 @@ window.AnkitaOffice = function (app) {
       app.show(frame('forms', 'Forms to finish', '<p>A form from the field becomes a worker’s record by itself. These could not, and wait for somebody to put them right.</p>') + '<section><div class="wrap">' + (!l.items.length ? '<p class="empty">No forms are waiting in your districts.</p>' :
         '<div class="scroll"><table class="hits forms"><thead><tr><th scope="col">Filled in on</th><th scope="col">Form</th><th scope="col">District</th><th scope="col">By</th><th scope="col">What is wrong</th></tr></thead><tbody>' + l.items.map(function (b) {
           return '<tr><td>' + nice(b.captured_at.slice(0, 10), true) + '</td><td><button class="btn quiet small" type="button" data-form="' + esc(b.id) + '">Open</button></td><td>' + esc(b.district || '') + '</td><td>' + esc(b.tech_code || '') + '</td><td>' + esc(formWhy(b.record_problem)) + '</td></tr>'; }).join('') + '</tbody></table></div>') + (l.has_more ? '<p class="soft">The first 100 are shown.</p>' : '') + '<div id="form" tabindex="-1"></div></div></section></div>');
-      var root = main.querySelector('.office'), box = main.querySelector('#form'), done = function (r) { return forms().then(function () { said2(r.sign_in === 'phone' ? 'The worker has a record now and can sign in with their mobile.' : 'The worker has a record now. They have no mobile: open the record and give them a sign-in code.'); }); };
+      var root = main.querySelector('.office'), box = main.querySelector('#form'), done = function (r) { return forms().then(function () { said2(r.sign_in === 'phone' ? 'The worker has a record now and can sign in with their mobile.' : 'The worker has a record now. They have no mobile of their own: open the record and give them a sign-in code, and let them make a PIN with it.'); }); };
       root.addEventListener('click', function (e) {
         var b = e.target.closest('button'), id; if (!b) return;
         if ((id = b.getAttribute('data-form'))) open(id).catch(function (x) { if (x.code !== 'ended') box.innerHTML = '<p class="wrong" role="alert">' + esc(app.trouble(x)) + '</p>'; });
         if (b.hasAttribute('data-shut')) box.innerHTML = '';
-        if ((id = b.getAttribute('data-same'))) send(b.form, function () { return app.api('POST', '/v1/bundles/' + b.form.getAttribute('data-id') + '/record', { worker_id: id }).then(done).catch(function (x) { b.form.querySelector('.wrong').textContent = why(x); }); });
+        if (b.hasAttribute('data-shared') || (id = b.getAttribute('data-same'))) { var f = b.form; send(f, function () { return app.api('POST', '/v1/bundles/' + f.getAttribute('data-id') + '/record', id ? { worker_id: id, same_person: b.hasAttribute('data-sure') } : { shared_phone: true }).then(done).catch(function (x) { stuck(f, x); }); }); }
       });
       var why = function (x) { var f = x.more && x.more.errors && x.more.errors[0], n = f && FORM_FIELDS.filter(function (k) { return k[0].split('.')[1] === f.field; })[0]; return x.code === 'validation_failed' && n ? 'Look at this once more: ' + n[1] + '.' : FORM_WHY[x.code] || app.trouble(x); };
+      // What is in the way, and the ways on: it is that person (asked twice when the name or the age is another one), or somebody else on the same mobile.
+      function stuck(f, x) {
+        if (x.code === 'ended') return; f.querySelector('.wrong').textContent = why(x);
+        var m = x.more || {}, twice = x.code === 'person_differs', whose = m.existing_initials ? '<p class="wide">In that record: <b>' + esc(m.existing_initials) + '</b>' + (m.existing_age ? ', age ' + m.existing_age : '') + '</p>' : '';
+        f.querySelector('.same').innerHTML = x.code !== 'duplicate_phone' && !twice ? '' : whose +
+          (m.existing_worker_id ? '<button class="btn quiet" type="button" data-same="' + esc(m.existing_worker_id) + '"' + (twice ? ' data-sure' : '') + '>' + (twice ? 'I have looked twice: it is the same person' : 'It is the same person: add the form to their record') + '</button>' : '') +
+          '<button class="btn quiet" type="button" data-shared>It is somebody else who uses the same mobile</button>';
+      }
       function open(id) {
         return app.api('GET', '/v1/bundles/' + id).then(function (b) {
           var v = {}; b.fields.forEach(function (f) { if (f.value !== null && f.value !== undefined && !f.restricted) v[f.field_key] = f.value; });
@@ -330,8 +339,7 @@ window.AnkitaOffice = function (app) {
         send(f, function () {
           return (changed.length ? app.api('PATCH', '/v1/bundles/' + id + '/fields', { version: +f.getAttribute('data-version'), fields: changed }).then(function () { return app.api('GET', '/v1/bundles/' + id); }).then(function (b) { f.setAttribute('data-version', b.version); changed.forEach(function (c) { box.was[c.field_key] = c.value; }); }) : Promise.resolve())
             .then(function () { return app.api('POST', '/v1/bundles/' + id + '/record', {}); }).then(done).catch(function (x) {
-              if (x.code === 'ended') return; f.querySelector('.wrong').textContent = why(x); var other = x.code === 'duplicate_phone' && x.more && x.more.existing_worker_id;
-              f.querySelector('.same').innerHTML = other ? '<button class="btn quiet" type="button" data-same="' + esc(other) + '">It is the same person: add the form to their record</button>' : '';
+              stuck(f, x);
             });
         });
       });

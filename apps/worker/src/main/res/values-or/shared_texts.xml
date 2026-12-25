@@ -179,7 +179,7 @@
     <string name="w_ask_no_mic">ଏହି ଆପ୍ ପାଇଁ ମାଇକ୍ ବନ୍ଦ ଅଛି। ସେଟିଂରେ ଚାଲୁ କରିପାରିବେ।</string>
     <string name="w_staff_wrong_code">ଏହି କୋଡ୍ ଭୁଲ କିମ୍ବା ପୁରୁଣା।</string>
     <string name="w_many_title">ଆପଣଙ୍କ କାର୍ଡ କେଉଁଟି?</string>
-    <string name="w_many_hint">ଏହି ଫୋନ ନମ୍ବର ଜଣକରୁ ଅଧିକ ଲୋକ ବ୍ୟବହାର କରନ୍ତି। ନିଜ କାର୍ଡ ନମ୍ବର କିମ୍ବା ରସିଦ ନମ୍ବରର ଶେଷ 4 ଟି ଅଙ୍କ ଲେଖନ୍ତୁ।</string>
+    <string name="w_many_hint">ଏହି ଫୋନ ନମ୍ବର ଜଣକରୁ ଅଧିକ ଲୋକ ବ୍ୟବହାର କରନ୍ତି। ନିଜ କାର୍ଡ ନମ୍ବର କିମ୍ବା ରସିଦ ନମ୍ବରର ଶେଷ 4 ଟି ଅଙ୍କ ଲେଖନ୍ତୁ। ଏବେ ନମ୍ବର ନାହିଁ? ନିଜ PIN ଲେଖନ୍ତୁ।</string>
     <string name="w_last_digits">ଶେଷ 4 ଟି ଅଙ୍କ</string>
     <string name="w_last_wrong">ଏହି ଅଙ୍କ ମେଳ ଖାଇଲା ନାହିଁ। ନିଜ କାର୍ଡ କିମ୍ବା ରସିଦ ପୁଣି ଦେଖନ୍ତୁ।</string>
     <string name="w_last_whole">ପୂରା ନମ୍ବର ଲେଖନ୍ତୁ।</string>

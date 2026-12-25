@@ -94,4 +94,18 @@ class ServerContractTest {
         val patch = ApiJson.parseToJsonElement(ApiJson.encodeToString(PushOperation.serializer(), PushOperation("op-2", "worker", "w-1", 3, data))).jsonObject
         assertEquals(setOf("op_id", "entity", "entity_id", "base_version", "patch"), patch.keys)
     }
+
+    @Test
+    fun `the PINs this app refuses are the ones the server refuses`() {
+        val shared = (kotlinx.serialization.json.Json.parseToJsonElement(File(dir, "weak_pins.json").readText()) as kotlinx.serialization.json.JsonArray)
+            .map { (it as kotlinx.serialization.json.JsonPrimitive).content }.toSet()
+        assertEquals(shared, support.ankita.api.validation.FormRules.WEAK_PINS)
+    }
+
+    @Test
+    fun `whose token it is can be read, and rubbish is nobody's`() {
+        val token = listOf("{}", "{\"sub\":\"t-1\",\"role\":\"field_tech\"}", "x").joinToString(".") { java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(it.toByteArray()) }
+        assertEquals("t-1", support.ankita.api.http.subjectOf(token))
+        for (bad in listOf("", "a.b.c", "one")) assertEquals(null, support.ankita.api.http.subjectOf(bad))
+    }
 }

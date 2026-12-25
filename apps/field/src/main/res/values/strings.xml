@@ -81,11 +81,15 @@
     <string name="f_term_1">1 year</string>
     <string name="f_term_5">5 years</string>
     <string name="f_form_done">Done: the worker has a record</string>
-    <string name="f_form_done_note">They can sign in to the Ankita app now with their mobile number. A worker without a mobile needs a code from you.</string>
+    <string name="f_form_done_note">They can sign in to the Ankita app now with their mobile number.</string>
+    <string name="f_form_done_code">They have no mobile of their own. Give them a code now: they sign in with it once and make a PIN. After that, on a shared mobile, the code by SMS and their PIN are enough. Without any mobile, they need a new code from you each time, until the office has put the number of their card in; then that number and their PIN are enough.</string>
     <string name="f_form_unfinished">The form is saved, but the worker has no record yet. You find it on Today, under Forms to finish.</string>
     <string name="f_form_correct">Finish a form</string>
     <string name="f_form_finish">Save and make the record</string>
     <string name="f_form_same">It is the same person: add this form to their record</string>
+    <string name="f_form_same_sure">I have looked twice: it is the same person</string>
+    <string name="f_form_shared">It is somebody else who uses the same mobile</string>
+    <string name="f_form_whose">In that record: %1$s, age %2$s</string>
     <string name="f_form_again">Correct it and sign again</string>
     <string name="f_form_open">Open and correct</string>
     <string name="f_form_remove">Remove this form</string>
@@ -100,6 +104,9 @@
     <string name="f_why_phone">Somebody with this mobile has a record already</string>
     <string name="f_why_consent">The worker\'s yes is missing</string>
     <string name="f_why_value">Something in it is wrong or missing</string>
+    <string name="f_why_differs">The name or the age on this form is not the one in that record. Look at the worker\'s card before you go on.</string>
+    <string name="f_why_withdrawn">The worker took their yes back after this form was filled in. Ask them again, with a new form.</string>
+    <string name="f_why_changed">The office has changed this form meanwhile. Look at it once more.</string>
     <string name="f_why_phone_key">It was signed with a key this phone no longer has</string>
     <string name="f_why_open">You were checked in already</string>
     <string name="f_why_no_open">You were not checked in</string>
