@@ -270,12 +270,17 @@ def fresh(app):
     in_front('[Ll]auncher', 30)
     shell('pm', 'clear', package)
     time.sleep(3)
-    for _ in range(2):
-        shell('am', 'start', '-n', f'{package}/support.ankita.{app}.MainActivity')
+    for _ in range(4):
+        said = shell('am', 'start', '-n', f'{package}/support.ankita.{app}.MainActivity')
         if in_front(re.escape(package), 30):
             time.sleep(3)
             return
-        print(f'     {app}: not in front after 30 s, but', shell('dumpsys window | grep mCurrentFocus').strip(), flush=True)
+        # an app that ends itself is a fault, and is said as one; a phone that has just been switched on and drops the start is asked again
+        crash = shell('logcat', '-d', '-b', 'crash')
+        if package in crash:
+            raise SystemExit(f'FAIL: {app} ends itself when it is opened\n{crash[-3000:]}')
+        print(f'     {app}: not in front after 30 s, but', shell('dumpsys window | grep mCurrentFocus').strip(), said.strip(), flush=True)
+        print(shell('logcat', '-d', 'ActivityManager:I', 'ActivityTaskManager:I', '*:S')[-1500:], flush=True)
     raise SystemExit(f'FAIL: {app} does not open')
 
 
