@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -41,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -50,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import support.ankita.core.R
@@ -94,16 +97,25 @@ fun QuietButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
 @Composable
 fun ListenButton(onListen: () -> Unit, speaking: Boolean, modifier: Modifier = Modifier) {
     val label = stringResource(if (speaking) R.string.core_stop else R.string.core_listen)
-    Button(
-        onClick = onListen,
-        modifier = modifier.heightIn(min = 48.dp).semantics { contentDescription = label },
-        shape = Tokens.Corner,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Tokens.Brick, contentColor = Color.White),
-    ) {
-        Icon(painterResource(if (speaking) R.drawable.ic_stop else R.drawable.ic_listen), contentDescription = null, modifier = Modifier.size(28.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge)
+    val words = MaterialTheme.typography.labelLarge
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        // with large text and a long word there is no room beside the name: the loudspeaker alone, which is better than a word over seven lines
+        val room = with(LocalDensity.current) { (maxWidth - 28.dp - 8.dp - 28.dp).toPx() }
+        val fits = measurer.measure(label, words, softWrap = false).size.width <= room
+        Button(
+            onClick = onListen,
+            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = label },
+            shape = Tokens.Corner,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Tokens.Brick, contentColor = Color.White),
+        ) {
+            Icon(painterResource(if (speaking) R.drawable.ic_stop else R.drawable.ic_listen), contentDescription = null, modifier = Modifier.size(28.dp))
+            if (fits) {
+                Spacer(Modifier.width(8.dp))
+                Text(label, style = words)
+            }
+        }
     }
 }
 

@@ -46,7 +46,7 @@
     <string name="f_location">Location ±%1$s m</string>
     <string name="f_location_wait">Getting location…</string>
     <string name="f_location_denied">Location permission is needed to check in.</string>
-    <string name="f_location_form">The form needs to know where it was signed. Allow location for this app, then sign again. If the phone does not ask any more: open its Settings, Apps, Ankita Field, Permissions, Location. What you typed stays here.</string>
+    <string name="f_location_form">The form needs to know where it was signed. Allow the exact location for this app, then sign again. If the phone does not ask any more: open its Settings, Apps, Ankita Field, Permissions, Location. What you typed stays here.</string>
     <string name="f_location_none">No location fix. Go outside and try again.</string>
     <string name="f_mock_location">Mock location detected: the office will see this.</string>
     <string name="f_sign_and_send">Sign with fingerprint and send</string>

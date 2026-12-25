@@ -84,7 +84,7 @@ data class FormRecordRequest(
     @field:Schema(description = "Somebody who has a record already: the form is added to it, and nothing in the record is changed. Leave it out to make a new record") val workerId: UUID? = null,
     @field:Schema(description = "With `worker_id`: somebody has looked at both and says it is the same person, although the name or the age is another one (409 `person_differs` otherwise)") val samePerson: Boolean = false,
     @field:Schema(description = "Without `worker_id`: somebody else uses this mobile too. Both sign in with a code by SMS and then the last digits of their card, or their PIN") val sharedPhone: Boolean = false,
-    @field:Schema(description = "Without `worker_id`, after 409 `maybe_listed`: they are none of the people on the NGO's list with the same name (`listed`)") val notListed: Boolean = false,
+    @field:Schema(description = "Without `worker_id`, after 409 `maybe_listed`: they are none of the people with a record and the same name (`listed`)") val notListed: Boolean = false,
     @field:Schema(description = "The version of the form that was looked at: 409 `version_conflict` when it has changed since") val version: Int? = null,
 )
 

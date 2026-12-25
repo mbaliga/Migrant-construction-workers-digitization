@@ -160,6 +160,7 @@ def press(n):
 
 def swipe(bottom, up=True):
     """One finger's move in the part of the screen that the keyboard leaves free."""
+    bottom = min(bottom, HEIGHT - own_bar())       # a move that starts on the phone's own bar goes to the home screen instead
     low, high = bottom - 12 * DENSITY // 160, bottom - 12 * DENSITY // 160 - max(60 * DENSITY // 160, bottom // 4)
     a, b = (low, high) if up else (high, low)
     shell('input', 'swipe', str(WIDTH - 8 * DENSITY // 160), str(a), str(WIDTH - 8 * DENSITY // 160), str(b), '300')
@@ -196,12 +197,12 @@ def place(text):
 
 def reach(text, limit):
     """'at once', 'after scrolling' or None."""
-    for i in range(7):
+    for i in range(13):
         n = find(text)
         if n is not None and whole(n, limit):
             return 'at once' if i == 0 else 'after scrolling'
-        if i < 6:
-            swipe(limit)
+        if i < 12:
+            swipe(limit, up=i < 6)      # down the page, and back up again
     return None
 
 
