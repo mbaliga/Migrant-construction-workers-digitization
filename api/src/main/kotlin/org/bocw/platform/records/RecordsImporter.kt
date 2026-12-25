@@ -100,7 +100,7 @@ class RecordsImporter(
         audit.recordAs(AuditActor.SYSTEM, "records.import.start", "camp_record", null, reason, mapOf("kind" to kind, "workers" to merged.workers.size.toString()))
 
         val regions = rls.run(RlsContext.system()) { merged.workers.map { it.district }.distinct().associateWith(::region) }
-        val used = HashSet<UUID>()
+        val used = LinkedHashSet<UUID>()
         val claimed = takenBy(merged.workers, twice)
         val joined = ArrayList<Finding>()
         val done = HashMap<Outcome, Int>()
@@ -111,10 +111,14 @@ class RecordsImporter(
                 chunk.map { w ->
                     // whatever is odd about one line, the others are loaded: it is put back as it was, and named in the report
                     jdbc.execute("SAVEPOINT one_line")
+                    val said = joined.size; val people = used.size
                     try {
                         one(w, regions.getValue(w.district), checksOf(w, twice), used, claimed, joined).also { jdbc.execute("RELEASE SAVEPOINT one_line") }
-                    } catch (e: org.springframework.dao.DataIntegrityViolationException) {
+                    } catch (e: RuntimeException) {
+                        if (e !is org.springframework.dao.DataAccessException && e !is org.bocw.platform.crypto.KeyDestroyedException) throw e
                         jdbc.execute("ROLLBACK TO SAVEPOINT one_line")
+                        while (joined.size > said) joined.removeAt(joined.lastIndex)
+                        if (used.size > people) used.remove(used.last())
                         joined += Finding(w.refs.first(), "line_not_loaded")
                         Outcome.SKIPPED
                     }
@@ -158,7 +162,11 @@ class RecordsImporter(
         val mobile = blind.phone(w.phone)
         val erased = keys.sure.any(::suppressed) || (registration != null && suppressed(registration)) || RemovedPerson.withMobile(blind, blind.name(w.name), mobile)?.let(::suppressed) == true
         // somebody who came back by their own wish, or whose second record was the one that was erased, has a living record: the line belongs to that one
-        if (erased && !lives(keys, name, key, registration, mobile)) return left()
+        if (erased && !lives(keys, name, key, registration, mobile)) {
+            // a card number alone can have been on the wrong person, so that is only a guess
+            val surely = keys.sure.any(::suppressed) || RemovedPerson.withMobile(blind, blind.name(w.name), mobile)?.let(::suppressed) == true
+            return left(if (surely) "removed_earlier" else "maybe_removed_earlier")
+        }
 
         var clash = false
         var known: Known? = null
@@ -168,6 +176,8 @@ class RecordsImporter(
                 // another line of this copy is that person already, and has the number
                 joined += Finding(w.refs.first(), if (known.byStaff) "registration.kept_by_staff" else "registration.on_different_names")
                 known = null; clash = true
+            } else if (known != null && known.removed && !agrees(known, name)) {
+                known = null      // the number was written on the wrong person, who is hidden: it goes to whoever this line names
             } else if (known != null && !known.removed && !agrees(known, name)) {
                 // the number is already on somebody else here: it proves nothing about either of them any more, unless staff read it off the card
                 if (known.byStaff) joined += Finding(w.refs.first(), "registration.kept_by_staff")
@@ -186,31 +196,28 @@ class RecordsImporter(
         val flags = if (clash && "registration_clash" !in checks) (checks + "registration_clash").sorted() else checks
         val index = registration.takeUnless { clash }
         val mark = blind.hash("camp_mark", describe(w, flags))
-        if (known == null) known = keys.sure.flatMap(::byKey).filter { it.workerId !in used }.minByOrNull { it.removed }
-        // a hidden record can be the second one of somebody who has another: then the line belongs to the one that is in use
+        // A hidden record can be the second one of somebody who has another: then the line belongs to the one that is in use. Where somebody of this
+        // line was hidden or erased, a relative with a similar name on the same phone must not get what it says.
         if (known == null || known.removed) {
-            // where somebody of this line was hidden or erased, a relative with a similar name on the same phone must not get what it says
-            val inUse = mobile?.let { m -> alreadyOnPlatform(m, name, w, index, exact = erased || known != null) { it !in used && it !in claimed } }
-                ?: key?.takeIf { known != null && !clash }?.let(::withNumber)?.takeIf { it.workerId !in used && sameName(it, name) }
-            if (inUse != null) {
-                // the number goes along: two records cannot hold it, and it opens nothing for a hidden one
-                if (known != null) jdbc.update(
-                    "UPDATE camp_record SET registration_bidx = NULL, needs_check = array_append(array_remove(needs_check, 'registration_clash'), 'registration_clash'), version = version + 1 WHERE id = ? AND registration_bidx IS NOT NULL",
-                    known.recordId,
-                )
-                known = inUse
-            }
+            val same = keys.sure.flatMap(::byKey).filter { it.workerId !in used }
+            val exact = erased || known != null || same.any { it.removed }
+            val inUse = same.firstOrNull { !it.removed }
+                ?: mobile?.let { m -> alreadyOnPlatform(m, name, w, index, exact) { it !in used && it !in claimed } }
+                ?: key?.takeIf { exact && !clash }?.let(::withNumber)?.takeIf { it.workerId !in used && sameName(it, name) }
+            known = inUse ?: known ?: same.firstOrNull()
         }
         if (known == null) {
             val alike = keys.camps.flatMap(::byKey).distinctBy { it.workerId }.filter { it.workerId !in used }
             val free = alike.filter { it.workerId !in claimed && fits(it, w, index) }; val here = free.filter { !it.removed }
             // the mobile or the receipt is new. Same name, village and camp, and nobody else in this copy is that person: it is them
             known = if (keys.sure.isEmpty()) alike.firstOrNull { BlindIndex.equal(it.mark, mark) } ?: here.firstOrNull() else here.singleOrNull()?.takeIf { keys.campsAreEnough }
+            val hidden = if (known == null) hiddenNamesake(w, key, mobile) else null
+            if (hidden == Namesake.SAME) return left()
             // somebody of this name from this village, or at this camp on that day, was erased or is hidden: left out, and the report says that it is a guess
             if (known == null && here.isNotEmpty()) joined += Finding(w.refs.first(), "maybe_here_already")
             if (known == null && (keys.telling.any(::suppressed) || (keys.sure.isEmpty() && keys.camps.any(::suppressed)) || (free.any { it.removed } && (keys.sure.isEmpty() || keys.campsAreEnough)))) return left("maybe_removed_earlier")
             // only the name and the district are the same, which says little: added, and the report says so, because an erased person must not come back unseen
-            if (known == null && (free.any { it.removed } || RemovedPerson.inDistrict(blind, blind.name(w.name), w.district)?.let(::suppressed) == true)) joined += Finding(w.refs.first(), "added_but_name_was_removed")
+            if (known == null && (hidden != null || free.any { it.removed } || RemovedPerson.inDistrict(blind, blind.name(w.name), w.district)?.let(::suppressed) == true)) joined += Finding(w.refs.first(), "added_but_name_was_removed")
             // the same mobile under another name: a family shares phones, or it is the same person written differently
             else if (known == null && RemovedPerson.mobile(blind, mobile)?.let(::suppressed) == true) joined += Finding(w.refs.first(), "added_but_mobile_was_removed")
         }
@@ -234,6 +241,11 @@ class RecordsImporter(
             workers.update(id, workers.currentVersion(id)!!, cols)
             if (before != null && (phone == null || !BlindIndex.equal(before, phone))) tokens.revokeForSubject("worker", id, "phone_changed")      // whoever holds the old phone
         }
+        // two records cannot hold one number, and it opens nothing for a hidden one; when that one is brought back, somebody has to look at it
+        if (index != null) jdbc.update(
+            """UPDATE camp_record r SET registration_bidx = NULL, needs_check = array_append(array_remove(r.needs_check, 'registration_clash'), 'registration_clash'), version = r.version + 1
+                 FROM worker h WHERE h.id = r.worker_id AND h.deleted_at IS NOT NULL AND r.registration_bidx = ? AND r.worker_id <> ?""", index, id,
+        )
         record(known?.recordId, id, w, index, keys.sure + keys.camps, mark, flags)
         jdbc.update("DELETE FROM camp_visit WHERE worker_id = ?", id)
         jdbc.batchUpdate(
@@ -304,6 +316,23 @@ class RecordsImporter(
         val theirs = columns.forRow("worker", k.workerId, k.workerId).dec("full_name_enc", k.name) ?: return false
         return MergeRows.samePerson(TextNormalizer.nameForBlindIndex(theirs), name)
     }
+
+    private enum class Namesake { SAME, PERHAPS }
+
+    /** Somebody of exactly this name who is hidden: the same person by the mobile or the card number, perhaps the same by the district. */
+    private fun hiddenNamesake(w: CampWorker, key: String?, mobile: ByteArray?): Namesake? = jdbc.query(
+        """SELECT w.id, w.phone_enc, w.present_district, g.district, EXISTS (SELECT 1 FROM enrollment e WHERE e.worker_id = w.id AND e.registration_key = ?)
+             FROM worker w LEFT JOIN region g ON g.id = w.region_id WHERE w.name_bidx = ? AND w.deleted_at IS NOT NULL""",
+        { rs, _ ->
+            val id = rs.getObject(1, UUID::class.java)
+            val theirs = runCatching { blind.phone(columns.forRow("worker", id, id).dec("phone_enc", rs.getBytes(2))) }.getOrNull()
+            when {
+                rs.getBoolean(5) || BlindIndex.equal(theirs, mobile) -> listOf(Namesake.SAME)
+                listOf(rs.getString(3), rs.getString(4)).any { it.equals(w.district, ignoreCase = true) } -> listOf(Namesake.PERHAPS)
+                else -> emptyList()
+            }
+        }, key, blind.name(w.name),
+    ).flatten().minOrNull()
 
     /** Is there a record that is not hidden or erased, and that this line names for sure? */
     private fun lives(keys: Keys, name: String, key: String?, registration: ByteArray?, mobile: ByteArray?): Boolean =

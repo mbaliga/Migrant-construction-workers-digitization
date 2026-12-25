@@ -9,6 +9,7 @@ import org.bocw.platform.identity.OtpSender
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -458,6 +459,23 @@ class RecordsApiTest : EnrollmentTestBase() {
         delete("/v1/workers/$hidden", tech.token, "reason" to "entered twice").expect(204)
         createWorker(tech, workerBody("Rajesh Kumar ${s.letters}", s.phone(7)))
         load(s, line(7, card = 7)).let { assertEquals(1, it.skipped); assertTrue(it.findings.any { f -> f.code == "removed_earlier" }) }
+    }
+
+    @Test
+    fun `whoever is hidden is not added again, and whoever is not hidden gets their line`() {
+        val s = sheet(); val tech = newTechIn(hydRegion())
+        fun one(name: String, phone: Int, card: Int?) = mapOf(8 to "$name ${s.letters}", 9 to s.phone(phone), 12 to "Yes", 13 to card?.let(s::reg))
+        // enrolled in the app and hidden: the same mobile is left out, another one is named
+        val app = workerId(createWorker(tech, workerBody("Odelu ${s.letters}", s.phone(6))))
+        delete("/v1/workers/$app", tech.token, "reason" to "the family asked").expect(204)
+        load(s, s.tab("HYD", one("Odelu", 6, null))).let { assertEquals(1, it.skipped); assertTrue(it.findings.any { f -> f.code == "removed_earlier" }) }
+        load(s, s.tab("HYD", one("Odelu", 7, null))).let { assertEquals(1, it.added); assertTrue(it.findings.any { f -> f.code == "added_but_name_was_removed" }) }
+        // the number was on the wrong person, who is hidden: it goes to whoever has it now, somebody new or somebody from the list
+        load(s, s.tab("HYD", one("Bhaskar", 8, 8), one("Venkati", 9, 9)))
+        for (card in listOf(8, 9)) delete("/v1/workers/${find(s, card, superToken())!!}", tech.token, "reason" to "wrong name").expect(204)
+        load(s, s.tab("HYD", one("Saidulu", 1, null)))
+        load(s, s.tab("HYD", one("Kistaiah", 2, 8), one("Saidulu", 1, 9))).let { assertEquals(1, it.added); assertEquals(1, it.changed); assertEquals(0, it.skipped) }
+        assertNotNull(find(s, 8, superToken())); assertNotNull(find(s, 9, superToken()))
     }
 
     @Test

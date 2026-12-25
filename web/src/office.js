@@ -154,13 +154,13 @@ window.AnkitaOffice = function (app) {
     if (q) p.set(/^(\+?91|0)?[6-9]\d{9}$/.test(digits) ? 'phone' : /\d/.test(q) ? 'registration_no' : 'name', q);
     ['card_status', 'card_received'].forEach(function (k) { if (f.elements[k].value) p.set(k, f.elements[k].value); }); if (f.elements.needs_check.checked) p.set('needs_check', 'true'); if (after) p.set('after', after);
     return app.api('GET', '/v1/records?' + p).then(function (l) {
-      if (mine !== search) return;
+      if (mine !== search || !hits.isConnected) return;
       asked = shown = null; late = '';      // the open record goes with the old list
       if (!l.items.length) { hits.innerHTML = '<p class="empty">No worker in your districts fits this.</p>'; return; }
       hits.innerHTML = '<p class="soft">Names are shortened here. Every record you open is logged.</p><div class="scroll"><table class="hits"><thead><tr><th scope="col">Name</th><th scope="col">Record</th><th scope="col">District</th><th scope="col">Card</th><th scope="col">Received</th><th scope="col">Last camp</th><th scope="col">To check</th></tr></thead><tbody>' +
         l.items.map(function (r) { return '<tr><td>' + esc(r.display_name) + '</td><td><button class="btn quiet small" type="button" data-open="' + esc(r.worker_id) + '">Open</button></td><td>' + esc(r.district || '') + '</td><td>' + CARD[r.card_status] + (r.form_on_its_way && ['filled', 'waiting'].indexOf(r.card_status) < 0 ? '. A new form is ' + (r.form_on_its_way === 'filled' ? 'filled in, not sent yet' : 'with the board') : '') + '</td><td>' + GOT[r.card_received] + '</td><td>' + (r.last_camp ? nice(r.last_camp, true) : '-') + '</td><td>' + (r.needs_check.map(function (c) { return CHECK[c] || esc(c); }).join('. ') || '-') + '</td></tr>'; }).join('') +
         '</tbody></table></div>' + (l.has_more ? '<p><button class="btn quiet" type="button" data-more="' + esc(l.next_after) + '">Next 25</button></p>' : '') + '<div id="one" tabindex="-1"></div>';
-    });
+    }).catch(function (x) { throw mine !== search || !hits.isConnected ? { code: 'ended' } : x; });
   }
   var asked = null, shown = null;      // the record asked for last, and the one on the page
   // After a save the page shows the record anew, but not over another one that somebody has gone on to meanwhile.
