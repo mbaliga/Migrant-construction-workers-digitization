@@ -209,6 +209,8 @@ private fun TodayScreen(onShift: (ShiftEvent.Kind) -> Unit, onEnroll: () -> Unit
         HorizontalDivider()
         SyncLine(stale = offline, queued = queued)
         Text(app.lastSyncAt?.let { stringResource(R.string.f_last_sync, Dates.dateTime(it)) } ?: stringResource(R.string.f_never_synced))
+        // above the button: under it, on a full page, the answer would be out of sight
+        message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         if (!readOnly) {
             QuietButton(stringResource(R.string.f_sync_now), icon = Icons.Filled.Refresh, enabled = !busy, onClick = {
                 busy = true
@@ -229,7 +231,6 @@ private fun TodayScreen(onShift: (ShiftEvent.Kind) -> Unit, onEnroll: () -> Unit
                 }
             })
         }
-        message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
     }
 }
 

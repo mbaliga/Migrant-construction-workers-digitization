@@ -88,6 +88,12 @@ def see(text, seconds=25, scroll=False):
     fail(f'never saw "{text}"')
 
 
+def top():
+    """Back to the top of the page."""
+    for _ in range(2):
+        shell('input', 'swipe', '540', '700', '540', '1900', '200')
+
+
 def tap(text, **k):
     x, y = middle(see(text, **k))
     shell('input', 'tap', str(x), str(y))
@@ -302,14 +308,14 @@ def tech():
     tap('Sync now', scroll=True)
     see('Sent \\d+, office review', seconds=60)
     done('field tech: synced')
+    top()
     see('^Not checked in$')
     # a form before the first check-in, also where the office has not written down a work site yet: the app asks for the location by itself
     form('Sample Early', '6000009306', asks=True)
     see('Done: the worker has a record', seconds=40)
     done('field tech: enrolled a worker before the first check-in, and was asked for the location then')
     tap('^Back$', scroll=True)
-    for _ in range(2):
-        shell('input', 'swipe', '540', '700', '540', '1900', '200')      # back to the top of the page
+    top()
     see('^Not checked in$')
     check_in()
     shot('field-checked-in')
