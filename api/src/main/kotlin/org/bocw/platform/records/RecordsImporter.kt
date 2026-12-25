@@ -109,7 +109,15 @@ class RecordsImporter(
             val part = rls.run(RlsContext.system()) {
                 jdbc.queryForList("SELECT set_config('app.quiet_changes', 'on', true)")
                 chunk.map { w ->
-                    one(w, regions.getValue(w.district), checksOf(w, twice), used, claimed, joined)
+                    // whatever is odd about one line, the others are loaded: it is put back as it was, and named in the report
+                    jdbc.execute("SAVEPOINT one_line")
+                    try {
+                        one(w, regions.getValue(w.district), checksOf(w, twice), used, claimed, joined).also { jdbc.execute("RELEASE SAVEPOINT one_line") }
+                    } catch (e: org.springframework.dao.DataIntegrityViolationException) {
+                        jdbc.execute("ROLLBACK TO SAVEPOINT one_line")
+                        joined += Finding(w.refs.first(), "line_not_loaded")
+                        Outcome.SKIPPED
+                    }
                 }
             }
             part.forEach { done.merge(it, 1, Int::plus) }
@@ -144,18 +152,23 @@ class RecordsImporter(
     private fun one(w: CampWorker, regionId: UUID, checks: List<String>, used: MutableSet<UUID>, claimed: Set<UUID>, joined: MutableList<Finding>): Outcome {
         fun left(why: String = "removed_earlier"): Outcome { joined += Finding(w.refs.first(), why); return Outcome.SKIPPED }
         val name = TextNormalizer.nameForBlindIndex(w.name)
-        val registration = w.registrationNo?.let(Registration::signInKey)?.let { WorkerRecordSignIn.registrationIndex(blind, it) }
+        val key = w.registrationNo?.let(Registration::signInKey)
+        val registration = key?.let { WorkerRecordSignIn.registrationIndex(blind, it) }
         val keys = keysOf(w)
         val mobile = blind.phone(w.phone)
         val erased = keys.sure.any(::suppressed) || (registration != null && suppressed(registration)) || RemovedPerson.withMobile(blind, blind.name(w.name), mobile)?.let(::suppressed) == true
         // somebody who came back by their own wish, or whose second record was the one that was erased, has a living record: the line belongs to that one
-        if (erased && !lives(keys, name, registration, mobile)) return left()
+        if (erased && !lives(keys, name, key, registration, mobile)) return left()
 
         var clash = false
         var known: Known? = null
         if (registration != null) {
-            known = find("r.registration_bidx = ?", registration).filter { it.workerId !in used }.minByOrNull { it.removed }
-            if (known != null && !known.removed && !agrees(known, name)) {
+            known = find("r.registration_bidx = ?", registration).firstOrNull()
+            if (known != null && known.workerId in used) {
+                // another line of this copy is that person already, and has the number
+                joined += Finding(w.refs.first(), if (known.byStaff) "registration.kept_by_staff" else "registration.on_different_names")
+                known = null; clash = true
+            } else if (known != null && !known.removed && !agrees(known, name)) {
                 // the number is already on somebody else here: it proves nothing about either of them any more, unless staff read it off the card
                 if (known.byStaff) joined += Finding(w.refs.first(), "registration.kept_by_staff")
                 else jdbc.update(
@@ -166,8 +179,8 @@ class RecordsImporter(
             }
             // staff may have written the number down already for somebody who was enrolled in the app
             if (known == null && !clash) {
-                val typed = withNumber(Registration.signInKey(w.registrationNo)!!)
-                if (typed != null && agrees(typed, name)) known = typed.takeIf { it.workerId !in used } else if (typed != null) clash = true
+                val typed = withNumber(key!!)
+                if (typed != null && typed.workerId !in used && agrees(typed, name)) known = typed else if (typed != null) clash = true
             }
         }
         val flags = if (clash && "registration_clash" !in checks) (checks + "registration_clash").sorted() else checks
@@ -175,9 +188,10 @@ class RecordsImporter(
         val mark = blind.hash("camp_mark", describe(w, flags))
         if (known == null) known = keys.sure.flatMap(::byKey).filter { it.workerId !in used }.minByOrNull { it.removed }
         // a hidden record can be the second one of somebody who has another: then the line belongs to the one that is in use
-        if (mobile != null && (known == null || known.removed)) {
+        if (known == null || known.removed) {
             // where somebody of this line was hidden or erased, a relative with a similar name on the same phone must not get what it says
-            val inUse = alreadyOnPlatform(mobile, name, w, index, exact = erased || known != null) { it !in used && it !in claimed }
+            val inUse = mobile?.let { m -> alreadyOnPlatform(m, name, w, index, exact = erased || known != null) { it !in used && it !in claimed } }
+                ?: key?.takeIf { known != null && !clash }?.let(::withNumber)?.takeIf { it.workerId !in used && sameName(it, name) }
             if (inUse != null) {
                 // the number goes along: two records cannot hold it, and it opens nothing for a hidden one
                 if (known != null) jdbc.update(
@@ -189,14 +203,14 @@ class RecordsImporter(
         }
         if (known == null) {
             val alike = keys.camps.flatMap(::byKey).distinctBy { it.workerId }.filter { it.workerId !in used }
-            val free = alike.filter { it.workerId !in claimed && fits(it, w, index) }
+            val free = alike.filter { it.workerId !in claimed && fits(it, w, index) }; val here = free.filter { !it.removed }
             // the mobile or the receipt is new. Same name, village and camp, and nobody else in this copy is that person: it is them
-            known = if (keys.sure.isEmpty()) alike.firstOrNull { BlindIndex.equal(it.mark, mark) } ?: free.firstOrNull() else free.singleOrNull()?.takeIf { keys.campsAreEnough }
-            // somebody of this name from this village, or at this camp on that day, was erased: left out, and the report says that it is a guess
-            if (known == null && free.isNotEmpty()) joined += Finding(w.refs.first(), "maybe_here_already")
-            if (known == null && (keys.telling.any(::suppressed) || (keys.sure.isEmpty() && keys.camps.any(::suppressed)))) return left("maybe_removed_earlier")
+            known = if (keys.sure.isEmpty()) alike.firstOrNull { BlindIndex.equal(it.mark, mark) } ?: here.firstOrNull() else here.singleOrNull()?.takeIf { keys.campsAreEnough }
+            // somebody of this name from this village, or at this camp on that day, was erased or is hidden: left out, and the report says that it is a guess
+            if (known == null && here.isNotEmpty()) joined += Finding(w.refs.first(), "maybe_here_already")
+            if (known == null && (keys.telling.any(::suppressed) || (keys.sure.isEmpty() && keys.camps.any(::suppressed)) || (free.any { it.removed } && (keys.sure.isEmpty() || keys.campsAreEnough)))) return left("maybe_removed_earlier")
             // only the name and the district are the same, which says little: added, and the report says so, because an erased person must not come back unseen
-            if (known == null && RemovedPerson.inDistrict(blind, blind.name(w.name), w.district)?.let(::suppressed) == true) joined += Finding(w.refs.first(), "added_but_name_was_removed")
+            if (known == null && (free.any { it.removed } || RemovedPerson.inDistrict(blind, blind.name(w.name), w.district)?.let(::suppressed) == true)) joined += Finding(w.refs.first(), "added_but_name_was_removed")
             // the same mobile under another name: a family shares phones, or it is the same person written differently
             else if (known == null && RemovedPerson.mobile(blind, mobile)?.let(::suppressed) == true) joined += Finding(w.refs.first(), "added_but_mobile_was_removed")
         }
@@ -262,8 +276,9 @@ class RecordsImporter(
     private fun fits(k: Known, w: CampWorker, registration: ByteArray?): Boolean {
         if (k.recordId == null) return true
         val rc = columns.forRow("camp_record", k.recordId, k.workerId)
-        return jdbc.query("SELECT registration_bidx, receipt_no_enc FROM camp_record WHERE id = ?", { rs, _ ->
-            val number = rs.getBytes(1)
+        return jdbc.query("SELECT registration_bidx, receipt_no_enc, registration_no_enc FROM camp_record WHERE id = ?", { rs, _ ->
+            // a hidden record may have given its number up, but it still says which one it was
+            val number = rs.getBytes(1) ?: if (k.removed) rc.dec("registration_no_enc", rs.getBytes(3))?.let(Registration::signInKey)?.let { WorkerRecordSignIn.registrationIndex(blind, it) } else null
             val receipt = rc.dec("receipt_no_enc", rs.getBytes(2))
             (number == null || registration == null || BlindIndex.equal(number, registration)) && (receipt == null || w.receiptNo == null || receipt == w.receiptNo)
         }, k.recordId).all { it }
@@ -291,9 +306,9 @@ class RecordsImporter(
     }
 
     /** Is there a record that is not hidden or erased, and that this line names for sure? */
-    private fun lives(keys: Keys, name: String, registration: ByteArray?, mobile: ByteArray?): Boolean =
+    private fun lives(keys: Keys, name: String, key: String?, registration: ByteArray?, mobile: ByteArray?): Boolean =
         keys.sure.any { k -> byKey(k).any { !it.removed } } ||
-            (registration != null && find("r.registration_bidx = ?", registration).any { !it.removed && agrees(it, name) }) ||
+            (registration != null && find("r.registration_bidx = ?", registration).any { !it.removed && agrees(it, name) }) || (key != null && withNumber(key)?.let { agrees(it, name) } == true) ||
             (mobile != null && jdbc.query(
                 "SELECT id, full_name_enc FROM worker WHERE phone_bidx = ? AND deleted_at IS NULL",
                 { rs, _ -> Known(rs.getObject(1, UUID::class.java), null, null, removed = false, imported = false, name = rs.getBytes(2)) }, mobile,

@@ -461,6 +461,19 @@ class RecordsApiTest : EnrollmentTestBase() {
     }
 
     @Test
+    fun `a card number that staff wrote down does not stop the import when another line has it too`() {
+        val s = sheet(); val tech = newTechIn(hydRegion())
+        fun one(name: String, phone: Int, card: Int?) = mapOf(8 to "$name ${s.letters}", 9 to s.phone(phone), 12 to "Yes", 13 to card?.let(s::reg))
+        load(s, s.tab("HYD", one("Bhaskar", 6, null)))
+        val id = UUID.fromString(get("/v1/records", superToken(), "phone" to s.phone(6)).expect(200).body()["items"].single()["worker_id"].asText())
+        put("/v1/workers/$id/card-number", tech.token, mapOf("registration_no" to s.reg(6))).expect(204)
+        load(s, s.tab("HYD", one("Bhaskar", 6, null), one("Venkati", 7, 6), one("Saidulu", 8, 8))).let {
+            assertEquals(2, it.added); assertTrue(it.findings.any { f -> f.code == "registration.kept_by_staff" }); assertTrue(it.findings.none { f -> f.code == "line_not_loaded" })
+        }
+        assertEquals(id, find(s, 6, superToken()))
+    }
+
+    @Test
     fun `the report says where, never who`() {
         val s = sheet()
         val report = load(s, s.hyd(), s.tab("RR", mapOf(8 to "Anjaiah ${s.letters}", 9 to "12345", 1 to "some day", 13 to s.reg(5))))

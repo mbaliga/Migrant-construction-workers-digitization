@@ -148,11 +148,13 @@ window.AnkitaOffice = function (app) {
       '<form id="search" class="search" novalidate><label class="wide">Card number, phone number or full name<input name="q" autocomplete="off" spellcheck="false" maxlength="80"></label>' + pick('card_status', 'Card', CARD) + pick('card_received', 'Received', GOT) +
       '<label class="tick"><input type="checkbox" name="needs_check"> Only records to check</label><button class="btn" type="submit">Search</button></form><div id="hits" aria-live="polite"></div></div></section>';
   }
+  var search = 0;
   function searchFor(f, after) {
-    var q = f.elements.q.value.trim(), digits = q.replace(/[\s-]/g, ''), p = new URLSearchParams({ limit: 25 }), hits = main.querySelector('#hits');
+    var q = f.elements.q.value.trim(), digits = q.replace(/[\s-]/g, ''), p = new URLSearchParams({ limit: 25 }), hits = main.querySelector('#hits'), mine = ++search;
     if (q) p.set(/^(\+?91|0)?[6-9]\d{9}$/.test(digits) ? 'phone' : /\d/.test(q) ? 'registration_no' : 'name', q);
     ['card_status', 'card_received'].forEach(function (k) { if (f.elements[k].value) p.set(k, f.elements[k].value); }); if (f.elements.needs_check.checked) p.set('needs_check', 'true'); if (after) p.set('after', after);
     return app.api('GET', '/v1/records?' + p).then(function (l) {
+      if (mine !== search) return;
       asked = shown = null; late = '';      // the open record goes with the old list
       if (!l.items.length) { hits.innerHTML = '<p class="empty">No worker in your districts fits this.</p>'; return; }
       hits.innerHTML = '<p class="soft">Names are shortened here. Every record you open is logged.</p><div class="scroll"><table class="hits"><thead><tr><th scope="col">Name</th><th scope="col">Record</th><th scope="col">District</th><th scope="col">Card</th><th scope="col">Received</th><th scope="col">Last camp</th><th scope="col">To check</th></tr></thead><tbody>' +
