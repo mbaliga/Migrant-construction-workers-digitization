@@ -340,6 +340,7 @@
     <string name="f_case_stop">They want no reminders and no list of benefits</string>
     <string name="f_case_stop_sure">Yes, stop it: no benefits are shown and no SMS is sent</string>
     <string name="f_case_stop_done">Written down. They can say yes again in the app, or with a new form.</string>
+    <string name="f_case_not_asked">Nobody has asked them yet whether they want reminders, so no SMS is sent. The form asks it.</string>
     <string name="f_case_name">Name, only if it is written wrongly: the whole name</string>
     <string name="f_case_stopped">The worker has stopped this: no benefits are worked out and no SMS is sent, until they say yes again, in the app or with a new form.</string>
     <string name="f_case_can">Can be asked for now</string>

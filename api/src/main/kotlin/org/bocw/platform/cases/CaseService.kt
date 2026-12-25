@@ -70,6 +70,7 @@ data class WorkerCase(
     @field:Schema(description = "draft | active | lapsed | deceased") val status: String, val gender: String?, val age: Int?,
     @field:Schema(description = "The date of birth is written down, so the age follows from it") val birthDateKnown: Boolean, val diedOn: LocalDate?,
     @field:Schema(description = "The worker took back the yes to being told what they can get") val stopped: Boolean,
+    @field:Schema(description = "The worker said yes to it and the yes stands") val tracked: Boolean,
     val family: List<CaseRelative>, val nominees: List<CaseNominee>, val benefits: List<CaseBenefit>, val claims: List<ClaimView>,
 )
 
@@ -109,15 +110,15 @@ class CaseService(
     private val workers: WorkerService, private val family: FamilyService, private val consents: org.bocw.platform.enrollment.ConsentService, private val schemes: SchemesService, private val claims: ClaimService,
     private val events: DomainEvents, private val tokens: TokenService, private val eligibility: org.bocw.platform.eligibility.EligibilityRecomputeService,
 ) {
-    private class Person(val status: String, val gender: String?, val birthYear: Int?, val birthDateKnown: Boolean, val diedOn: LocalDate?, val stopped: Boolean)
+    private class Person(val status: String, val gender: String?, val birthYear: Int?, val birthDateKnown: Boolean, val diedOn: LocalDate?, val tracked: Boolean, val asked: Boolean) { val stopped get() = asked && !tracked }
 
     /** Inside a transaction: row security decides whether the caller may see this worker. */
     private fun person(id: UUID, lock: Boolean = false): Person = named.query(
-        """SELECT status, gender, birth_year, dob_enc IS NOT NULL, deceased_on, NOT EXISTS (SELECT 1 FROM consent c WHERE c.worker_id = worker.id AND c.purpose = 'benefit_tracking'
-                    AND c.given_by = 'self' AND c.withdrawn_at IS NULL AND c.deleted_at IS NULL)
-                  AND EXISTS (SELECT 1 FROM consent c WHERE c.worker_id = worker.id AND c.purpose = 'benefit_tracking' AND c.given_by = 'self' AND c.deleted_at IS NULL)
+        """SELECT status, gender, birth_year, dob_enc IS NOT NULL, deceased_on, EXISTS (SELECT 1 FROM consent c WHERE c.worker_id = worker.id AND c.purpose = 'benefit_tracking'
+                    AND c.given_by = 'self' AND c.withdrawn_at IS NULL AND c.deleted_at IS NULL),
+                  EXISTS (SELECT 1 FROM consent c WHERE c.worker_id = worker.id AND c.purpose = 'benefit_tracking' AND c.given_by = 'self' AND c.deleted_at IS NULL)
              FROM worker WHERE id = :id AND deleted_at IS NULL""" + if (lock) " FOR UPDATE" else "", mapOf("id" to id),
-    ) { rs, _ -> Person(rs.getString(1), rs.getString(2), (rs.getObject(3) as Number?)?.toInt(), rs.getBoolean(4), rs.getDate(5)?.toLocalDate(), rs.getBoolean(6)) }
+    ) { rs, _ -> Person(rs.getString(1), rs.getString(2), (rs.getObject(3) as Number?)?.toInt(), rs.getBoolean(4), rs.getDate(5)?.toLocalDate(), rs.getBoolean(6), rs.getBoolean(7)) }
         .firstOrNull() ?: throw NotFoundException("Worker not found", "worker_not_found")
 
     fun of(id: UUID, reason: String?): WorkerCase {
@@ -141,7 +142,7 @@ class CaseService(
             )
         }
         return WorkerCase(
-            id, worker.masked, worker.fullName, p.status, p.gender, p.birthYear?.let { today.year - it }, p.birthDateKnown, p.diedOn, p.stopped && !dead,
+            id, worker.masked, worker.fullName, p.status, p.gender, p.birthYear?.let { today.year - it }, p.birthDateKnown, p.diedOn, p.stopped && !dead, p.tracked && !dead,
             family.listDependants(id, reason).map { relative(it, today) },
             nominees.map { CaseNominee(it.id, it.fullName, it.relation, it.age, it.guardianName, it.sharePercent) },
             benefits, asked,
@@ -165,6 +166,7 @@ class CaseService(
 
     /** The worker says no to being told what they can get: the same as their own "stop" in the app. The yes comes back in the app, or with a new form. */
     fun stop(id: UUID) = write(id) {
+        if (!tx.runAsCurrent { person(id) }.asked) throw ConflictException("The worker has not been asked yet, so nothing is sent", "never_asked")
         val yes = tx.runAsCurrent {
             named.query("SELECT id FROM consent WHERE worker_id = :w AND purpose = 'benefit_tracking' AND given_by = 'self' AND withdrawn_at IS NULL AND deleted_at IS NULL LIMIT 1", mapOf("w" to id)) { rs, _ -> rs.getObject(1, UUID::class.java) }.firstOrNull()
         }

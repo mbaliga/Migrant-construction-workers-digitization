@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class WorkerCase(
     val workerId: String, val masked: Boolean = true, val name: String, val status: String, val gender: String? = null, val age: Int? = null, val birthDateKnown: Boolean = false,
-    val diedOn: String? = null, val stopped: Boolean = false, val family: List<CaseRelative> = emptyList(), val nominees: List<CaseNominee> = emptyList(),
+    val diedOn: String? = null, val stopped: Boolean = false, val tracked: Boolean = false, val family: List<CaseRelative> = emptyList(), val nominees: List<CaseNominee> = emptyList(),
     val benefits: List<CaseBenefit> = emptyList(), val claims: List<ClaimView> = emptyList(),
 ) {
     val dead: Boolean get() = status == "deceased"

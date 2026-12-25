@@ -58,9 +58,11 @@ class CaseTest : EnrollmentTestBase() {
         put("/v1/workers/$id/case/person", tech.token, mapOf("name" to "Fakename Written Right")).expect(204)
         assertEquals("Fakename Written Right", get("/v1/workers/$id", tech.token).expect(200).body()["full_name"].asText())
         // they want none of it any more, and somebody at the office writes it down
-        assertFalse(case(id, tech.token)["stopped"].asBoolean())
+        assertEquals("never_asked", post("/v1/workers/$id/case/stop", tech.token).expect(409).body()["code"].asText())
+        consent(tech, id, "benefit_tracking").expect(201)
+        case(id, tech.token).let { assertFalse(it["stopped"].asBoolean()); assertTrue(it["tracked"].asBoolean()) }
         repeat(2) { post("/v1/workers/$id/case/stop", tech.token).expect(204) }
-        assertTrue(case(id, tech.token)["stopped"].asBoolean())
+        case(id, tech.token).let { assertTrue(it["stopped"].asBoolean()); assertFalse(it["tracked"].asBoolean()) }
         post("/v1/workers/$id/case/stop", workerToken(id)).expect(403); post("/v1/workers/$id/case/stop", newTechIn().token).expect(404)
         put("/v1/workers/$id/case/person", tech.token, emptyMap<String, Any>()).expect(422)
         val exact = workerId(createWorker(tech))

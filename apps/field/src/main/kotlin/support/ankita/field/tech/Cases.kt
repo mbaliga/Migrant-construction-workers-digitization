@@ -114,6 +114,7 @@ internal fun CaseStep(workerId: String) {
 private fun ClaimsPart(c: WorkerCase, busy: Boolean, change: (Int, suspend () -> Unit) -> Unit) {
     val app = LocalFieldApp.current
     if (c.stopped) Text(stringResource(R.string.f_case_stopped), style = MaterialTheme.typography.bodyLarge)
+    else if (!c.dead && !c.tracked) Text(stringResource(R.string.f_case_not_asked), style = MaterialTheme.typography.bodyLarge)
     else if (!c.dead) {
         var sure by remember(c) { mutableStateOf(false) }
         QuietButton(stringResource(if (sure) R.string.f_case_stop_sure else R.string.f_case_stop), enabled = !busy, onClick = { if (sure) change(R.string.f_case_stop_done) { app.core.api.caseStop(c.workerId) } else sure = true })

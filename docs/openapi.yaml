@@ -1306,6 +1306,33 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/workers/{id}/case/stop:
+    post:
+      tags:
+      - Cases
+      summary: The worker wants no reminders and no list of benefits any more
+      description: "Withdraws their yes to `benefit_tracking`, as the worker app does.\
+        \ Nothing happens when they have said so already. The yes comes back from\
+        \ the worker: in the app, or with a new form."
+      operationId: stop
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "204":
+          description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/workers/{id}/case/family:
     post:
       tags:
@@ -2098,8 +2125,10 @@ paths:
         \ with `worker_id`, and the record moves here), `said_before` (the form says\
         \ that the worker was registered before, and nobody fits: look again with\
         \ `look_for`, or answer with `not_listed`), `person_differs` with the same\
-        \ and `differs`, `consent_withdrawn`, `consent_missing`, `not_ready_for_acceptance`,\
-        \ `worker_already_attached`; 422 `validation_failed` naming the fields."
+        \ and `differs`, `old_mobile` with `phone_ends` (the form has no mobile and\
+        \ the record has one: answer with `old_mobile`), `consent_withdrawn`, `consent_missing`,\
+        \ `not_ready_for_acceptance`, `worker_already_attached`; 422 `validation_failed`\
+        \ naming the fields."
       operationId: record
       parameters:
       - name: id
@@ -6079,6 +6108,11 @@ components:
           - integer
           - "null"
           format: int32
+        name:
+          type:
+          - string
+          - "null"
+          description: "When it is written wrongly: the whole name, as it should be"
     CaseNomineeRequest:
       type: object
       properties:
@@ -6135,8 +6169,13 @@ components:
           type: boolean
           description: "The card was renewed: a new membership starts. Without it\
             \ the number, the date and the term of the current card are put right"
+        right:
+          type: boolean
+          description: "Only put the current or last card right, also while a form\
+            \ is on its way to the board: that form stays as it is. 409 `no_card_yet`"
       required:
       - renewed
+      - right
     EnrollmentResponse:
       type: object
       properties:
@@ -8177,6 +8216,14 @@ components:
           description: "After 409 `said_before`: look for the earlier record by another\
             \ spelling of the name, the mobile they had, or the card number. Answers\
             \ 409 `maybe_listed`, `other_district` or `said_before` with `looked`"
+        old_mobile:
+          type: string
+          description: "With `worker_id`, after 409 `old_mobile`: they still have\
+            \ the mobile in the record (`keep`), or not any more (`gone`: it is taken\
+            \ out, whoever has it is signed out, and the answer says `staff_code`)"
+          enum:
+          - keep
+          - gone
         version:
           type:
           - integer
@@ -10270,6 +10317,9 @@ components:
         stopped:
           type: boolean
           description: The worker took back the yes to being told what they can get
+        tracked:
+          type: boolean
+          description: The worker said yes to it and the yes stands
         family:
           type: array
           items:
@@ -10296,6 +10346,7 @@ components:
       - nominees
       - status
       - stopped
+      - tracked
       - worker_id
     PhraseEntry:
       type: object
