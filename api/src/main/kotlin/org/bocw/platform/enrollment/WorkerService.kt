@@ -462,8 +462,17 @@ class WorkerService(
         val mine = tx.runAsCurrent {
             named.query("SELECT DISTINCT registration_key FROM enrollment WHERE worker_id = :id AND deleted_at IS NULL AND status <> 'rejected' AND registration_key IS NOT NULL", mapOf("id" to id)) { rs, _ -> rs.getString(1) }
         }
-        val taken = mine.filter { key -> numbers.workersByRegistration(key).any { it != id } }
+        val listed = tx.runAsCurrent {
+            named.query("SELECT id, registration_no_enc FROM camp_record WHERE worker_id = :id AND deleted_at IS NULL AND registration_bidx IS NOT NULL", mapOf("id" to id)) { rs, _ ->
+                rs.getObject(1, UUID::class.java) to rs.getBytes(2)
+            }.firstOrNull()?.let { (line, enc) -> columns.forRow("camp_record", line, id).dec("registration_no_enc", enc)?.let(org.bocw.platform.records.Registration::signInKey) }
+        }
+        val taken = (mine + listOfNotNull(listed)).distinct().filter { key -> numbers.workersByRegistration(key).any { it != id } }
         return tx.runAsCurrent {
+            if (listed in taken) named.update(
+                "UPDATE camp_record SET registration_bidx = NULL, needs_check = array_append(array_remove(needs_check, 'registration_clash'), 'registration_clash'), version = version + 1 WHERE worker_id = :id AND deleted_at IS NULL",
+                mapOf("id" to id),
+            )
             if (taken.isNotEmpty()) named.update("UPDATE enrollment SET registration_key = NULL, registration_no = NULL, version = version + 1 WHERE worker_id = :id AND registration_key IN (:k)", mapOf("id" to id, "k" to taken))
             taken.isNotEmpty() || named.queryForObject(
                 "SELECT count(*) FROM camp_record WHERE worker_id = :id AND deleted_at IS NULL AND registration_bidx IS NULL AND 'registration_clash' = ANY (needs_check)", mapOf("id" to id), Int::class.java,

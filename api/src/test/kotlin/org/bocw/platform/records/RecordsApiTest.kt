@@ -289,6 +289,13 @@ class RecordsApiTest : EnrollmentTestBase() {
         assertTrue(back["number_taken"].asBoolean(), back.toString())
         assertEquals(lakshmi, find(s, 3, tech.token), "still one person with this number")
         assertTrue(get("/v1/workers/$balaiah/record", superToken()).expect(200).body()["needs_check"].map { it.asText() }.contains("registration_clash"))
+
+        // the same when it was written down with the card's date, which is on a form and not on the list
+        val mallesh = find(s, 2, tech.token)!!
+        delete("/v1/workers/$mallesh", tech.token, "reason" to "listed twice").expect(204)
+        put("/v1/workers/$balaiah/card", tech.token, mapOf("registration_no" to s.reg(2), "approved_on" to java.time.LocalDate.now().minusDays(9), "membership_term" to "5y")).expect(200)
+        assertTrue(post("/v1/admin/workers/$mallesh/restore", superToken(), emptyMap<String, Any>()).expect(200).body()["number_taken"].asBoolean())
+        assertEquals(balaiah, find(s, 2, tech.token), "still one person with this number")
     }
 
     @Test
