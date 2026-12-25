@@ -418,7 +418,10 @@ class ShiftFlowTest : FieldopsTestBase() {
         assertEquals("Sample Camp", names(hyd)[id]); assertFalse(id in names(wgl))
         assertEquals(404, call(put, "/v1/sites/$id", wgl, wanted("Theirs")).response.status)
         assertEquals("Sample Camp 2", json(call(put, "/v1/sites/$id", hyd, wanted("Sample Camp 2", "naka")))["name"].asText())
-        assertTrue(call(get, "/v1/sync?limit=200", tech).response.contentAsString.contains("Sample Camp 2"), "it comes to the phone with the next sync")
+        // the sample district is shared by all tests, so its first sync can have several pages
+        var page = json(call(get, "/v1/sync?limit=200", tech)); val synced = StringBuilder(page.toString())
+        while (page["has_more"].asBoolean()) { page = json(call(get, "/v1/sync?limit=200&since=" + page["next_cursor"].asText(), tech)); synced.append(page) }
+        assertTrue(synced.contains("Sample Camp 2"), "it comes to the phone with the next sync")
         val r = checkIn(fx, payload(fx, at(fx), site = UUID.fromString(id)))
         assertEquals(201, r.response.status, r.response.contentAsString); assertTrue(flags(r).isEmpty())
     }
