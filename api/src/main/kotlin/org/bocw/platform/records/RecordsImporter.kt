@@ -177,9 +177,11 @@ class RecordsImporter(
             val free = alike.filter { it.workerId !in claimed && fits(it, w, index) }
             // the mobile or the receipt is new. Same name, village and camp, and nobody else in this copy is that person: it is them
             known = if (keys.sure.isEmpty()) alike.firstOrNull { BlindIndex.equal(it.mark, mark) } ?: free.firstOrNull() else free.singleOrNull()?.takeIf { keys.campsAreEnough }
-            // name, village and camp of somebody who was erased, and nothing more: left out, and the report says that it is a guess
-            if (known == null && (keys.sure.isEmpty() || keys.campsAreEnough) && keys.camps.any(::suppressed)) return left("maybe_removed_earlier")
+            // somebody of this name from this village, or at this camp on that day, was erased: left out, and the report says that it is a guess
+            if (known == null && (keys.telling.any(::suppressed) || (keys.sure.isEmpty() && keys.camps.any(::suppressed)))) return left("maybe_removed_earlier")
             if (known == null && free.isNotEmpty()) joined += Finding(w.refs.first(), "maybe_here_already")
+            // only the name and the district are the same, which says little: added, and the report says so, because an erased person must not come back unseen
+            else if (known == null && keys.camps.any(::suppressed)) joined += Finding(w.refs.first(), "added_but_name_was_removed")
         }
         if (known?.removed == true) return left()
 
@@ -273,16 +275,20 @@ class RecordsImporter(
 
     private fun suppressed(mark: ByteArray) = jdbc.queryForObject("SELECT count(*) FROM camp_suppressed WHERE mark = ?", Int::class.java, mark)!! > 0
 
-    /** [sure]: the name with the mobile or the receipt. [camps]: the name with the village and a camp, which two people can have in common. */
-    private class Keys(val sure: List<ByteArray>, val camps: List<ByteArray>, val campsAreEnough: Boolean)
+    /**
+     * [sure]: the name with the mobile or the receipt. [camps]: the name with the village and a camp, which two people can have in common.
+     * [telling]: those of the camps that say more than the name and the district, because the village is there, or the day and the site.
+     */
+    private class Keys(val sure: List<ByteArray>, val camps: List<ByteArray>, val telling: List<ByteArray>, val campsAreEnough: Boolean)
 
     private fun keysOf(w: CampWorker): Keys {
         val name = TextNormalizer.nameForBlindIndex(w.name)
         fun key(rest: String) = blind.hash("camp_person", "$name|$rest")
         val camps = w.camps.ifEmpty { listOf(null) }
+        val marks = camps.map { c -> key("c|${w.district}|${w.village.orEmpty().lowercase()}|${c?.let { "${it.date}|${it.site.orEmpty().lowercase()}" }}") }
         return Keys(
             listOfNotNull(w.phone?.let { key("m|$it") }, w.receiptNo?.takeIf { it.length >= 5 }?.let { key("r|$it") }),
-            camps.map { c -> key("c|${w.district}|${w.village.orEmpty().lowercase()}|${c?.let { "${it.date}|${it.site.orEmpty().lowercase()}" }}") },
+            marks, marks.filterIndexed { i, _ -> !w.village.isNullOrBlank() || camps[i]?.let { it.date != null && !it.site.isNullOrBlank() } == true },
             !w.village.isNullOrBlank() && camps.all { it != null && it.date != null && !it.site.isNullOrBlank() },
         )
     }
