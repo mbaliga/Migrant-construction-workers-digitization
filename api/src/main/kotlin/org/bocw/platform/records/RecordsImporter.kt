@@ -214,7 +214,7 @@ class RecordsImporter(
             val free = alike.filter { it.workerId !in claimed && fits(it, w, index) }; val here = free.filter { !it.removed }
             // the mobile or the receipt is new. Same name, village and camp, and nobody else in this copy is that person: it is them
             known = if (keys.sure.isEmpty()) alike.firstOrNull { BlindIndex.equal(it.mark, mark) } ?: here.firstOrNull() else here.singleOrNull()?.takeIf { keys.campsAreEnough }
-            if (known == null && gone == Seen.SAME) return left()
+            if (known == null && gone == Seen.SAME) return left(hiddenOr(name, mobile))
             if (known == null && gone == Seen.SIMILAR) return left("maybe_removed_earlier")
             // somebody of this name from this village, or at this camp on that day, was erased or is hidden: left out, and the report says that it is a guess
             if (known == null && here.isNotEmpty()) joined += Finding(w.refs.first(), "maybe_here_already")
@@ -225,7 +225,7 @@ class RecordsImporter(
             if (known == null && (gone == Seen.MOBILE || RemovedPerson.mobile(blind, mobile)?.let(::suppressed) == true)) joined += Finding(w.refs.first(), "added_but_mobile_was_removed")
             if (known == null && gone == Seen.CARD) joined += Finding(w.refs.first(), "added_but_card_was_removed")
         }
-        if (known?.removed == true) return left()
+        if (known?.removed == true) return left(hiddenOr(name, mobile))
 
         val id = known?.workerId ?: UUID.fromString(Uuid7.generate())
         used += id
@@ -368,10 +368,15 @@ class RecordsImporter(
     private fun lives(keys: Keys, name: String, key: String?, registration: ByteArray?, mobile: ByteArray?): Boolean =
         keys.sure.any { k -> byKey(k).any { !it.removed } } ||
             (registration != null && find("r.registration_bidx = ?", registration).any { !it.removed && agrees(it, name) }) || (key != null && withNumber(key)?.let { agrees(it, name) } == true) ||
-            (mobile != null && jdbc.query(
-                "SELECT id, full_name_enc FROM worker WHERE phone_bidx = ? AND deleted_at IS NULL",
-                { rs, _ -> Known(rs.getObject(1, UUID::class.java), null, null, removed = false, imported = false, name = rs.getBytes(2)) }, mobile,
-            ).any { sameName(it, name) })
+            onMobile(mobile).any { sameName(it, name) }
+
+    private fun onMobile(mobile: ByteArray?): List<Known> = if (mobile == null) emptyList() else jdbc.query(
+        "SELECT id, full_name_enc FROM worker WHERE phone_bidx = ? AND deleted_at IS NULL",
+        { rs, _ -> Known(rs.getObject(1, UUID::class.java), null, null, removed = false, imported = false, name = rs.getBytes(2)) }, mobile,
+    )
+
+    /** Why the line of a hidden record is left out. Somebody in use on that mobile with nearly the same name may be the one it is about. */
+    private fun hiddenOr(name: String, mobile: ByteArray?) = if (onMobile(mobile).any { agrees(it, name) }) "removed_but_similar_in_use" else "removed_earlier"
 
     private fun suppressed(mark: ByteArray) = jdbc.queryForObject("SELECT count(*) FROM camp_suppressed WHERE mark = ?", Int::class.java, mark)!! > 0
 
@@ -439,7 +444,9 @@ class CampRecordErasure(private val jdbc: JdbcTemplate, private val columns: Enc
                     val name = blind.name(rc.dec("full_name_enc", rs.getBytes(1))); val phone = blind.phone(rc.dec("phone_enc", rs.getBytes(2)))
                     val districts = listOf(rs.getString(3), rs.getString(4)) + camps
                     listOfNotNull(RemovedPerson.withMobile(blind, name, phone), RemovedPerson.mobile(blind, phone)) + districts.mapNotNull { RemovedPerson.inDistrict(blind, name, it) }
-                } catch (e: Exception) {
+                } catch (e: org.bocw.platform.crypto.CryptoException) {
+                    // anything else stops the deletion, which is tried again: without the marks they could come back
+                    if (e !is org.bocw.platform.crypto.KeyDestroyedException && e !is org.bocw.platform.crypto.KeyNotFoundException) throw e
                     log.info("erased before, no new marks worker={} type={}", workerId, e.javaClass.simpleName)
                     emptyList()
                 }

@@ -458,7 +458,7 @@ class RecordsApiTest : EnrollmentTestBase() {
         load(s, line(7, card = 7)); val hidden = find(s, 7, superToken())!!
         delete("/v1/workers/$hidden", tech.token, "reason" to "entered twice").expect(204)
         createWorker(tech, workerBody("Rajesh Kumar ${s.letters}", s.phone(7)))
-        load(s, line(7, card = 7)).let { assertEquals(1, it.skipped); assertTrue(it.findings.any { f -> f.code == "removed_earlier" }) }
+        load(s, line(7, card = 7)).let { assertEquals(1, it.skipped); assertTrue(it.findings.any { f -> f.code == "removed_but_similar_in_use" }) }
     }
 
     @Test

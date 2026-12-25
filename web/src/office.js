@@ -179,7 +179,12 @@ window.AnkitaOffice = function (app) {
         (r.masked ? !may('view_pii') ? '' : '<form id="why" class="search" novalidate data-id="' + esc(id) + '"><label class="wide">Why do you need the full details? This is logged with your name.<input name="reason" maxlength="200" autocomplete="off"></label><button class="btn" type="submit">Show full details</button></form>'
           : !may('manage_claims') ? '' : '' + (r.pin_paused ? '<p class="note">Too many wrong tries: the worker’s PIN does not work for now. With a code from you they can make a new one.</p>' : '') + '<p>For a worker without a phone of their own, or who forgot their PIN, once you know who they are:</p><button class="btn quiet" type="button" data-signin="' + esc(id) + '">Give a sign-in code</button>') + '<div class="given" aria-live="polite"></div>' + (r.masked || !may('manage_claims') ? '' : cardStep(id, r, list) + casePart(both[2]) + movePart(id, both[3])) + recordSteps(id) + '</div>'; box.focus();
     }).catch(function (x) { 
-      if (mine !== asked) { if (saved) late = id; throw { code: 'ended' }; } asked = shown;
+      if (mine !== asked) {
+        if (saved && shown && shown.id === id && asked === shown) return openRecord(id, reason);      // the one asked for after it did not open
+        if (saved) late = id;
+        throw { code: 'ended' };
+      }
+      asked = shown;
       // the other record does not open, and what was saved meanwhile on this one is not on the page yet
       var unseen = shown && late === shown.id; late = ''; if (!unseen) throw x;
       return openRecord(shown.id, shown.why).then(function () { throw x; }, function (y) { throw y.code === 'ended' ? y : x; });
@@ -443,7 +448,7 @@ window.AnkitaOffice = function (app) {
     return send(f, function () {
       if (reason.length < 3) return Promise.reject({ status: 422 });
       return (hide ? app.api('DELETE', '/v1/workers/' + id + '?reason=' + encodeURIComponent(reason)) : app.api('POST', '/v1/workers/' + id + '/erasure', { reason: reason })).then(function () {
-        stillHere(id); if (hide) asked = shown = null;
+        if (hide) { if (!shown || shown.id !== id) throw { code: 'ended' }; if (asked === shown) asked = null; shown = null; } else stillHere(id);
         if (hide) main.querySelector('#one').innerHTML = '<p class="note" role="status">The record is hidden. You find it under “Hidden and deleted records”.</p>'; else (f.isConnected ? f : main.querySelector('#one [data-what=ask]') || f).closest('details').outerHTML = '<p class="note" role="status">Asked. The worker says yes on their own page, and a field tech in the Field app.</p>';
       });
     });
