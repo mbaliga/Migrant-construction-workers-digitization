@@ -103,7 +103,15 @@ internal fun CaseStep(workerId: String) {
     var saved by remember(workerId) { mutableStateOf<Int?>(null) }
     val work = rememberWork(workerId)
     suspend fun load() { case = app.core.api.case(workerId) }
-    val change: (Int, suspend () -> Unit) -> Unit = { done, block -> saved = null; work.go { block(); load(); saved = done } }
+    // Written down is written down, also when the signal goes before the page is read again: the parts close then, so that nobody sends the same twice.
+    val change: (Int, suspend () -> Unit) -> Unit = { done, block ->
+        saved = null
+        work.go {
+            block()
+            try { load() } catch (e: Exception) { case = null }
+            saved = done
+        }
+    }
     fun toggle(name: String) { part = if (part == name && case != null) null else name; saved = null; if (case == null) work.go { load() } }
 
     PartTitle(R.string.f_case_claims, part == "claims" && case != null, !work.busy) { toggle("claims") }

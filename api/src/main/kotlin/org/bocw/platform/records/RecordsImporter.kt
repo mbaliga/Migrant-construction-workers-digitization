@@ -203,7 +203,7 @@ class RecordsImporter(
         // line was hidden or erased, a relative with a similar name on the same phone must not get what it says.
         if (known == null || known.removed) {
             val same = keys.sure.flatMap(::byKey).filter { it.workerId !in used }
-            val exact = erased || known != null || same.any { it.removed } || (gone != null && gone <= Seen.MOBILE)
+            val exact = erased || known != null || same.any { it.removed } || (gone != null && gone <= Seen.SIMILAR)
             val inUse = same.firstOrNull { !it.removed }
                 ?: mobile?.let { m -> alreadyOnPlatform(m, name, w, index, exact) { it !in used && it !in claimed } }
                 ?: key?.takeIf { exact && !clash }?.let(::withNumber)?.takeIf { it.workerId !in used && sameName(it, name) }

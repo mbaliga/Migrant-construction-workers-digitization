@@ -192,7 +192,7 @@ try {
   await admin.js(`(() => { window.fetch = window.real; })()`); await admin.click('[data-view=claims]'); await admin.see('[name=stage]'); await admin.click('[data-view=sites]'); await admin.see('form.site[data-id]');
   await admin.js(`(() => { window.held = []; window.fetch = (u, o) => o && o.method === 'PUT' ? new Promise((_, no) => held.push(() => no(new TypeError('no signal')))) : real(u, o); document.querySelector('form.site[data-id]').closest('details').open = true; })()`);
   await admin.click('form.site[data-id] .btn'); await admin.until('held.length > 0', 'the site is not sent'); await admin.click('[data-view=claims]'); await admin.see('[name=stage]'); await admin.js('held.splice(0).forEach((go) => go())');
-  await admin.until(`/did not go through/.test(document.querySelector('#note')?.textContent || '')`, 'a save that failed after somebody went on is not told');
+  await admin.until(`/may not have gone through/.test(document.querySelector('#note')?.textContent || '')`, 'a save that failed after somebody went on is not told');
   await admin.js('(() => { window.fetch = window.real; })()'); ok('office: saved without the page after it, and a save that fails after somebody has gone on, are both told');
 
   // hide, and bring back
