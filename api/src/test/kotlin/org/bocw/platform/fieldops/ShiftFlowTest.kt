@@ -315,6 +315,14 @@ class ShiftFlowTest : FieldopsTestBase() {
     }
 
     @Test
+    fun `a check-in with a clock that was a day ahead can be ended once the clock is right`() {
+        val fx = fixture()
+        assertEquals(201, checkIn(fx, payload(fx, at(fx, 86_400))).response.status)
+        assertEquals("timestamp_before_check_in", code(checkOut(fx, payload(fx, at(fx, -600)))))
+        assertEquals(200, checkOut(fx, payload(fx, at(fx, 60))).response.status)
+    }
+
+    @Test
     fun `malformed bodies and validation`() {
         val fx = fixture()
         val tok = techToken(fx.techId, fx.deviceId, fx.region)

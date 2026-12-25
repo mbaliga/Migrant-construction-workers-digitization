@@ -74,6 +74,7 @@ class ImportReport(
 class RecordsImporter(
     private val jdbc: JdbcTemplate, private val rls: RlsTransactions, private val columns: EncryptedColumns, private val workers: WorkerRepository,
     private val audit: AuditService, private val guard: ImportGuard, private val clock: Clock,
+    private val eligibility: org.bocw.platform.eligibility.EligibilityRecomputeService, private val tokens: org.bocw.platform.identity.TokenService,
 ) {
     private val blind: BlindIndex get() = columns.blind
 
@@ -169,17 +170,23 @@ class RecordsImporter(
         val shared = phone != null && jdbc.queryForObject("SELECT count(*) FROM worker WHERE phone_bidx = ? AND id <> ? AND deleted_at IS NULL", Int::class.java, phone, id)!! > 0
         // whoever had it alone until now can no longer get in by SMS alone: the report says so, because they may need a code from staff
         if (shared && jdbc.update("UPDATE worker SET phone_shared = true WHERE phone_bidx = ? AND id <> ? AND NOT phone_shared", phone, id) > 0) joined += Finding(w.refs.first(), "mobile.now_shared")
+        val before = if (known?.imported == true) jdbc.query("SELECT phone_bidx FROM worker WHERE id = ?", { rs, _ -> java.util.Optional.ofNullable(rs.getBytes(1)) }, id).firstOrNull()?.orElse(null) else null
         val cols = workers.columnsFor(id, mapOf("full_name" to w.name, "phone" to w.phone, "present_district" to w.district)).also {
             it["phone_shared"] = shared; it["record_source"] = "import"
         }
         if (known == null) workers.insert(id, regionId, null, cols + ("is_migrant" to false))
-        else if (known.imported) workers.update(id, workers.currentVersion(id)!!, cols)   // a person staff have edited since keeps the staff's version
+        else if (known.imported) {   // a person staff have edited since keeps the staff's version
+            workers.update(id, workers.currentVersion(id)!!, cols)
+            if (before != null && (phone == null || !BlindIndex.equal(before, phone))) tokens.revokeForSubject("worker", id, "phone_changed")      // whoever holds the old phone
+        }
         record(known?.recordId, id, w, index, person, mark, flags)
         jdbc.update("DELETE FROM camp_visit WHERE worker_id = ?", id)
         jdbc.batchUpdate(
             "INSERT INTO camp_visit (id, worker_id, camp_date, district, mandal, site, field_worker) VALUES (?, ?, ?, ?, ?, ?, ?)",
             w.camps.map { c -> arrayOf<Any?>(UUID.fromString(Uuid7.generate()), id, c.date?.let(java.sql.Date::valueOf), c.district, c.mandal, c.site, c.fieldWorker) },
         )
+        // their first look at the app is not an empty page: what they can get, or what is missing for it, is worked out here and now
+        eligibility.recomputeInTx(id, Biz.todayJava(clock))
         return if (known == null) Outcome.ADDED else Outcome.CHANGED
     }
 

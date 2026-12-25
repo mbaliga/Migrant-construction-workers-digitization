@@ -56,3 +56,8 @@ INSERT INTO scheme_rule (id, scheme_id, waiting_days, min_age, max_age, applies_
 ('018f4001-0000-7000-8000-000000000015', '018f4000-0000-7000-8000-000000000005', 365, 18, 45, 'dependant',
  '{"requires": ["approved", "not_lapsed"], "relation": ["daughter"], "max_claims_per_worker": 2}', DATE '2020-01-01', NULL, true,
  'PLACEHOLDER — NEEDS NGO VERIFICATION against current TS BOCW notification: daughter of the worker, waiting 365 days, first two deliveries');
+
+-- everybody's answers are worked out again in the next night; the nightly run also finds whoever has none for a new benefit
+SELECT set_config('app.role', 'system', true);
+UPDATE eligibility SET recheck_on = current_date;
+SELECT set_config('app.role', '', true);

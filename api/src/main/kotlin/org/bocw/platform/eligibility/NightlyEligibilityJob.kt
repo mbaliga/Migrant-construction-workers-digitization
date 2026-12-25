@@ -30,6 +30,7 @@ data class NightlyResult(
  *  1. Lapse: approved enrollments with `valid_until < today` become `lapsed` (status transition + audit), and a worker whose last valid
  *     registration lapsed becomes `lapsed` (`active -> lapsed`, the same transition the enrollment module uses). Each affected worker is recomputed.
  *  2. Recompute every worker that has an eligibility row with `recheck_on <= today` (a waiting period ended, an age limit was crossed, a rule window opened or closed).
+ *     Then everybody who has no row for a benefit that is offered.
  *  3. Notifications as `notification` jobs (de-duplicated through `eligibility_notice`, so re-running is harmless): "scheme unlocked" for rows that
  *     became active on/just before today, and "renewal due" for registrations whose `renewal_due_on <= today <= valid_until`.
  *
@@ -83,7 +84,7 @@ class NightlyEligibilityJob(
     private fun doRun(): NightlyResult {
         val today = Biz.todayJava(clock)
         val (lapsedEnrollments, lapsedWorkers) = lapseExpired(today)
-        val recomputed = recomputeDue(today)
+        val recomputed = recomputeDue(today) + fillGaps(today)
         val unlock = noticeUnlocked(today)
         val renewal = noticeRenewals(today)
         log.info("nightly eligibility run date={} lapsedEnrollments={} lapsedWorkers={} recomputed={} unlockNotices={} renewalNotices={}", today, lapsedEnrollments, lapsedWorkers, recomputed, unlock, renewal)
@@ -136,6 +137,28 @@ class NightlyEligibilityJob(
                 named.query(
                     "SELECT DISTINCT worker_id FROM eligibility WHERE recheck_on <= :today AND (CAST(:after AS uuid) IS NULL OR worker_id > CAST(:after AS uuid)) ORDER BY worker_id LIMIT :n",
                     MapSqlParameterSource().addValue("today", Date.valueOf(today)).addValue("after", after?.toString()).addValue("n", props.batchSize),
+                ) { rs, _ -> rs.getObject(1, UUID::class.java) }
+            }
+            ids.forEach { recompute.recompute(it, today) }
+            n += ids.size
+            if (ids.size < props.batchSize) break
+            after = ids.last()
+        }
+        return n
+    }
+
+    /** Whoever has no answer yet for a benefit that is offered: an update brought a new one, or the record came in some other way. */
+    private fun fillGaps(today: LocalDate): Int {
+        var after: UUID? = null
+        var n = 0
+        while (true) {
+            val ids = tx.run(RlsContext.system()) {
+                named.query(
+                    """SELECT w.id FROM worker w
+                        WHERE w.deleted_at IS NULL AND (CAST(:after AS uuid) IS NULL OR w.id > CAST(:after AS uuid))
+                          AND EXISTS (SELECT 1 FROM scheme s WHERE s.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM eligibility e WHERE e.worker_id = w.id AND e.scheme_id = s.id))
+                        ORDER BY w.id LIMIT :n""",
+                    MapSqlParameterSource().addValue("after", after?.toString()).addValue("n", props.batchSize),
                 ) { rs, _ -> rs.getObject(1, UUID::class.java) }
             }
             ids.forEach { recompute.recompute(it, today) }

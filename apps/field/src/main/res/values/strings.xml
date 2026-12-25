@@ -220,6 +220,8 @@
     <string name="f_card_refused_next">The board did not approve the form. The next step is a new form. If they got a card after all, write it down here.</string>
     <string name="f_card_renewed">It was renewed on this date</string>
     <string name="f_card_renewed_done">Written down: the card is renewed.</string>
+    <string name="f_card_fix">Something is wrong with the card they have now</string>
+    <string name="f_card_fix_not">Back to the form at the board</string>
     <string name="f_card_right">Put number, date or years right</string>
     <string name="f_card_right_done">Written down: the card is put right.</string>
     <string name="f_card_write">Write down the card</string>

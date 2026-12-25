@@ -557,3 +557,6 @@ One line per decision, grouped by module. Newest decisions are appended to their
 - Staff can write down that a worker wants no reminders and no benefits worked out. The yes comes only from the worker again
 - A card can be put right while its renewal is with the board; the renewal is not touched
 - After a change without signal the Field app keeps its list in sight and fetches everything again at the next sync
+- Whoever comes in with the NGO's list has their benefits worked out during the import, and the nightly run finds everybody who has no answer for a benefit yet. An update that changes a benefit ends with `UPDATE eligibility SET recheck_on = current_date`
+- A newer copy of the list that changes a mobile signs the old phone out too
+- Whoever may work on forms and claims may put a worker's name, age, mobile and card right: the page has one tick for all of it, and every change is logged

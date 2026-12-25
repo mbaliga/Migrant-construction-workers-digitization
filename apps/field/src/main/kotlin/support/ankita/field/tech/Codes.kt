@@ -66,6 +66,7 @@ internal fun CardStep(workerId: String) {
     var on by remember(workerId) { mutableStateOf("") }
     var term by remember(workerId) { mutableStateOf("") }
     var no by remember(workerId) { mutableStateOf(false) }
+    var fix by remember(workerId) { mutableStateOf(false) }      // the card they have now, while its renewal is with the board: its own values in the boxes
     var back by remember(workerId) { mutableStateOf<String?>(null) }
     var saved by remember(workerId) { mutableStateOf<Int?>(null) }
     var error by remember(workerId) { mutableStateOf<Int?>(null) }
@@ -77,6 +78,7 @@ internal fun CardStep(workerId: String) {
         on = d.card?.enrolledOn?.takeIf { d.waiting?.status != "submitted" }?.let(BoardDate::write).orEmpty()
         term = (d.waiting?.takeIf { it.status == "submitted" } ?: d.card ?: d.newest)?.membershipTerm.orEmpty()
         no = false
+        fix = false
         back = null
         open = true
     }
@@ -116,6 +118,7 @@ internal fun CardStep(workerId: String) {
             stringResource(
                 when {
                     way?.status == "captured" -> R.string.f_card_filled
+                    fix -> R.string.f_card_wrong_now
                     way != null -> R.string.f_card_waiting
                     card != null -> R.string.f_card_change
                     dates.newest?.status == "rejected" -> R.string.f_card_refused_next
@@ -141,14 +144,21 @@ internal fun CardStep(workerId: String) {
             Choice(term == "5y", stringResource(R.string.f_term_5)) { term = "5y" }
             when {
                 way?.status == "captured" -> QuietButton(stringResource(R.string.f_card_right), enabled = whole, onClick = { write(false, R.string.f_card_right_done, right = true) })
+                fix -> {
+                    BigButton(stringResource(R.string.f_card_right), enabled = whole, onClick = { write(false, R.string.f_card_right_done, right = true) })
+                    QuietButton(stringResource(R.string.f_card_fix_not), enabled = !busy, onClick = { go(null) {} })
+                }
                 way != null -> {
                     BigButton(stringResource(R.string.f_card_yes), enabled = whole, onClick = { write(card != null, R.string.f_card_yes_done) })
                     if (!no) QuietButton(stringResource(R.string.f_card_no_answer), enabled = !busy, onClick = { no = true })
                     else QuietButton(stringResource(R.string.f_card_no_sure), enabled = !busy, onClick = { go(R.string.f_card_refused) { app.core.api.cardStep(way.id, way.version, "rejected") } })
-                    if (card != null) {
-                        Text(stringResource(R.string.f_card_wrong_now), style = MaterialTheme.typography.bodyLarge)
-                        QuietButton(stringResource(R.string.f_card_right), enabled = whole, onClick = { write(false, R.string.f_card_right_done, right = true) })
-                    }
+                    if (card != null) QuietButton(stringResource(R.string.f_card_fix), enabled = !busy, onClick = {
+                        fix = true
+                        saved = null
+                        number = card.registrationNo.orEmpty()
+                        on = card.enrolledOn?.let(BoardDate::write).orEmpty()
+                        term = card.membershipTerm.orEmpty()
+                    })
                 }
                 card != null -> {
                     BigButton(stringResource(R.string.f_card_renewed), enabled = whole && on != card.enrolledOn?.let(BoardDate::write), onClick = { write(true, R.string.f_card_renewed_done) })

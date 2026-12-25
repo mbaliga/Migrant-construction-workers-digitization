@@ -62,7 +62,7 @@ class AnalyticsRollupService(
             WITH r AS (SELECT :from::date AS d0, :to::date AS d1),
             shifts AS (
                 SELECT s.tech_id, (s.check_in_at AT TIME ZONE 'Asia/Kolkata')::date AS day,
-                       sum(extract(epoch FROM (CASE WHEN s.check_in_device_at IS NOT NULL AND s.check_out_device_at IS NOT NULL THEN s.check_out_device_at - s.check_in_device_at ELSE s.check_out_at - s.check_in_at END)) / 3600.0) AS hours  -- by the phone: events made without signal arrive together
+                       sum(extract(epoch FROM (CASE WHEN s.check_out_device_at >= s.check_in_device_at THEN s.check_out_device_at - s.check_in_device_at ELSE s.check_out_at - s.check_in_at END)) / 3600.0) AS hours  -- by the phone: events made without signal arrive together
                   FROM shift s, r
                  WHERE s.deleted_at IS NULL AND s.check_out_at IS NOT NULL AND s.check_out_at >= s.check_in_at
                    AND (s.check_in_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN r.d0 AND r.d1

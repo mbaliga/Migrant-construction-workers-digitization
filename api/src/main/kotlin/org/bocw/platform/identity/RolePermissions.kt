@@ -40,7 +40,7 @@ object RolePermissions {
      */
     val CHOICES: Map<Role, List<String>> = run {
         val office = listOf(
-            Perms.VIEW_PII, Perms.WORK_CASES, Perms.OVERRIDE_WORKER, Perms.HIDE_WORKER, Perms.MANAGE_TECHS, Perms.EMULATE_TECH, Perms.EXPORT_DATA,
+            Perms.VIEW_PII, Perms.WORK_CASES, Perms.HIDE_WORKER, Perms.MANAGE_TECHS, Perms.EMULATE_TECH, Perms.EXPORT_DATA,
         )
         mapOf(
             Role.STATE_ADMIN to office + Perms.VIEW_SOCIAL_CATEGORY,

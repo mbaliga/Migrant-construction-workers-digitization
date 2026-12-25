@@ -21,7 +21,6 @@ class RecordsApiTest : EnrollmentTestBase() {
     @Autowired lateinit var tokens: org.bocw.platform.identity.TokenService
     @Autowired lateinit var importer: RecordsImporter
     @Autowired lateinit var props: AppProperties
-    @Autowired lateinit var eligibility: org.bocw.platform.eligibility.EligibilityRecomputeService
 
     /**
      * The sample people under names, mobiles and numbers of this run only, because the database is shared with the other tests.
@@ -255,7 +254,6 @@ class RecordsApiTest : EnrollmentTestBase() {
         assertEquals("waiting", record()["card_status"].asText())
         // the board approved this one, says the list: "get a card first" would be wrong, only its date is missing
         fun why(digit: Int) = get("/v1/workers/${find(s, digit, tech.token)!!}/case", tech.token).expect(200).body()["benefits"].associate { it["scheme_code"].asText() to it["reason_code"].asText() }
-        for (d in listOf(3, 4)) eligibility.recompute(find(s, d, tech.token)!!)
         assertEquals("card_date_missing", why(4)["MATERNITY"]); assertEquals("no_registration", why(3)["MATERNITY"])
         card("approved_on" to today.minusDays(30)).expect(422)                                  // nothing says for how long
         card("approved_on" to today.plusDays(2), "membership_term" to "1y").expect(422)
