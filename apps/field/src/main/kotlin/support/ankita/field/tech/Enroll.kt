@@ -14,6 +14,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -136,7 +137,8 @@ fun EnrollScreen(onDone: () -> Unit, again: FormSource? = null) {
         }
     }
 
-    FScreen(stringResource(if (again == null) R.string.f_enroll_title else R.string.f_form_correct), onBack = onDone) {
+    // a new step starts at its top
+    key(step, sent != null) { FScreen(stringResource(if (again == null) R.string.f_enroll_title else R.string.f_form_correct), onBack = onDone) {
         val s = sent
         when {
             s != null -> Finished(app, s, onDone)
@@ -211,7 +213,7 @@ fun EnrollScreen(onDone: () -> Unit, again: FormSource? = null) {
             }
         }
         error?.let { Text("⚠ $it", color = MaterialTheme.colorScheme.error) }
-    }
+    } }
 }
 
 private const val CONSENT = 0

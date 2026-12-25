@@ -280,6 +280,121 @@ def tech():
     done('field tech: signed check-in accepted')
 
 
+def sign():
+    """Signs, once the app has found where the phone is and the phone asks for its PIN."""
+    tap('Sign with fingerprint and send', scroll=True)
+    end = time.time() + 45
+    while 'support.ankita.field' in shell('dumpsys window | grep mCurrentFocus', check=False) and time.time() < end:
+        adb('emu', 'geo', 'fix', '78.4867', '17.3850')
+        time.sleep(1)
+    unlock()
+
+
+def form(name, phone):
+    """Enrols a made-up worker: the notice in Telugu, the worker's own yes, the details, the signature."""
+    te = next(l for l in json.load(open(os.path.dirname(os.path.abspath(__file__)) + '/field/src/main/res/raw/consent_notice.json'))['languages'] if l['code'] == 'te')
+    tap('^Enroll a worker$', scroll=True)
+    tap('^' + te['name'] + '$', scroll=True)
+    see('^' + re.escape(te['title']) + '$')
+    if any(re.search('Full name', w) for w in words()):
+        fail('the details are asked before the worker has said yes')
+    shot('field-notice')
+    tap('^I have read all of it out', scroll=True, seconds=90)
+    tap('^' + re.escape(te['yes']) + '$', scroll=True)
+    see('2\\. Details')
+    fill(0, name.replace(' ', '%s'))
+    fill(1, phone)
+    fill(2, '34')
+    shell('input', 'keyevent', '111')
+    tap('^1 year$', scroll=True)
+    shot('field-form')
+    tap('^Next$', scroll=True)
+    sign()
+
+
+def can_sign_in(phone):
+    try:
+        call('POST', '/v1/auth/worker/otp/request', body={'phone': phone})
+        return bool(call('POST', '/v1/auth/worker/otp/verify', body={'phone': phone, 'code': SECRETS['BETA_TESTER_OTP']})['access_token'])
+    except urllib.error.HTTPError:
+        return False
+
+
+def signal(on):
+    shell('cmd', 'connectivity', 'airplane-mode', 'disable' if on else 'enable')
+    time.sleep(10 if on else 4)
+
+
+def enrol():
+    """A form ends as a worker who can sign in, with signal and without, and nothing signed is lost by closing the app or signing out."""
+    tap('^Back$', scroll=True)
+    if can_sign_in('6000009303'):
+        raise SystemExit('FAIL: the test worker is there already')
+    form('Sample Helper', '6000009303')
+    see('Done: the worker has a record', seconds=40)
+    shot('field-form-done')
+    if not can_sign_in('6000009303'):
+        fail('the enrolled worker cannot sign in')
+    done('field tech: enrolled a worker, who can sign in at once')
+    tap('^Back$', scroll=True)
+    form('Sample Twin', '6000009303')
+    see('Somebody with this mobile has a record already', seconds=40)
+    tap('^Back$', scroll=True)
+    tap('^Forms to finish: 1$', scroll=True)
+    tap('^Open and correct$', scroll=True)
+    see('^Full name$')
+    see('6000009303', seconds=40)
+    n = next(i for i, b in enumerate(b for b in nodes() if b.get('class') == 'android.widget.EditText') if '6000009303' in (b.get('text') or ''))
+    shell('input', 'tap', *map(str, middle([b for b in nodes() if b.get('class') == 'android.widget.EditText'][n])))
+    shell('input', 'keyevent', 'KEYCODE_MOVE_END')
+    for _ in range(4):
+        shell('input', 'keyevent', '67')
+    shell('input', 'text', '9305')
+    shell('input', 'keyevent', '111')
+    tap('^Save and make the record$', scroll=True)
+    see('Done: the worker has a record', seconds=40)
+    done('field tech: a mobile that somebody has already is said, corrected, and the form becomes a record')
+    tap('^Back$', scroll=True)
+    tap('^Back$', scroll=True)
+
+    signal(False)
+    fresh_start('field')
+    see('^On shift since')
+    done('field tech: without signal the app still knows the open shift')
+    form('Sample Painter', '6000009304')
+    see('No signal: signed and saved', seconds=60)
+    tap('^Back$', scroll=True)
+    tap('^Check out$', scroll=True)
+    for _ in range(3):
+        adb('emu', 'geo', 'fix', '78.4867', '17.3850')
+        time.sleep(1)
+    see('Location ±', seconds=60)
+    sign()
+    see('No signal: signed and saved', seconds=60)
+    tap('^Back$', scroll=True)
+    tap('^Me$')
+    tap('^Sign out$', scroll=True)
+    see('Not sent yet: 2')
+    shot('field-unsent')
+    tap('^Sign out and keep them here$', scroll=True)
+    see('Sign in with fingerprint')
+    signal(True)
+    tap('Sign in with fingerprint')
+    unlock()
+    see('Check in|Check out|On shift', seconds=40)
+    tap('Sync now', scroll=True)
+    for left in (3, 2, 1, 0):      # a number gets five codes an hour
+        time.sleep(12)
+        if can_sign_in('6000009304'):
+            break
+        if not left:
+            fail('the form that was signed without signal is not on the server')
+    tap('^Workers$')
+    tap('^Today$')
+    see('^Not checked in$', seconds=30)
+    done('field tech: a form and a check-out signed without signal are kept through signing out, and sent afterwards')
+
+
 def three_checks():
     """Nobody alone, and no two of them, can delete a record for good."""
     admin = staff_token('6000009101')
@@ -397,6 +512,7 @@ def main():
     worker()
     office()
     tech()
+    enrol()
     three_checks()
     family()
     crash = adb('logcat', '-d', '-b', 'crash').decode(errors='replace')

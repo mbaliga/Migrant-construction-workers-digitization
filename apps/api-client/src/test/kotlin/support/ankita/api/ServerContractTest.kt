@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import support.ankita.api.model.BundleCreated
 import support.ankita.api.model.DashboardResponse
 import support.ankita.api.model.EmulationStartResponse
 import support.ankita.api.model.ListenResponse
@@ -33,6 +34,16 @@ class ServerContractTest {
         assertEquals("EMP-0007", r.session.techEmployeeCode)
         assertEquals("eyJ.fake.token", r.accessToken)
         assertEquals(600, r.expiresIn)
+    }
+
+    @Test
+    fun `a sent form - the record it became is inside the bundle`() {
+        val r = decode<BundleCreated>("bundle_created.sample.json")
+        assertEquals("0190a1b2-0000-7000-8000-000000000001", r.bundle.id)
+        assertEquals("0190a1b2-0000-7000-8000-000000000002", r.bundle.workerId)
+        assertEquals(2, r.bundle.version)
+        assertNull(r.bundle.recordProblem)
+        assertTrue(r.uploads.isEmpty())
     }
 
     @Test

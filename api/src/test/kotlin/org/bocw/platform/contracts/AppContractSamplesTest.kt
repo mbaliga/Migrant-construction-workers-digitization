@@ -13,6 +13,8 @@ import java.util.UUID
 import org.bocw.platform.analytics.DashboardResponse
 import org.bocw.platform.analytics.DashboardTile
 import org.bocw.platform.analytics.ResultColumn
+import org.bocw.platform.capture.BundleCreatedResponse
+import org.bocw.platform.capture.BundleSummary
 import org.bocw.platform.identity.EmulationSessionView
 import org.bocw.platform.identity.EmulationStartResponse
 import org.bocw.platform.identity.OidcStartResponse
@@ -49,6 +51,18 @@ class AppContractSamplesTest {
                 "Tech reports an empty worker list since Monday", "read", t0, t0.plusSeconds(600), null, null, true,
             ),
             accessToken = "eyJ.fake.token", expiresIn = 600,
+        ),
+    )
+
+    @Test
+    fun `a form that became a record`() = same(
+        "bundle_created.sample.json",
+        BundleCreatedResponse(
+            BundleSummary(
+                id = id(1), status = "accepted", reviewStatus = "accepted", version = 2, capturedAt = t0, receivedAt = t0.plusSeconds(5), workerId = id(2), shiftId = null, sigVerified = true,
+                scanCount = 0, voiceNoteCount = 0, recordProblem = null, techCode = "EMP-0007", district = "Hyderabad",
+            ),
+            uploads = emptyList(),
         ),
     )
 

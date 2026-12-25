@@ -1,0 +1,17 @@
+{
+  "bundle": {
+    "id": "0190a1b2-0000-7000-8000-000000000001",
+    "status": "accepted",
+    "review_status": "accepted",
+    "version": 2,
+    "captured_at": "2026-12-09T10:00:00Z",
+    "received_at": "2026-12-09T10:00:05Z",
+    "worker_id": "0190a1b2-0000-7000-8000-000000000002",
+    "sig_verified": true,
+    "scan_count": 0,
+    "voice_note_count": 0,
+    "tech_code": "EMP-0007",
+    "district": "Hyderabad"
+  },
+  "uploads": []
+}

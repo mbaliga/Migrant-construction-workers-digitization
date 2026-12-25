@@ -463,3 +463,16 @@ One line per decision, grouped by module. Newest decisions are appended to their
 - A worker who cannot answer (died, cannot be reached) is replaced by four steps in order: hidden, the family's yes with papers a field tech has seen, one admin, another admin. The order is in the service, in CHECKs on `erase_request` and in a trigger (V87), because staff alone must not be able to skip the family. The papers are ticked, not photographed: a copy of a death certificate would be one more thing to protect and delete
 - The person checks read the worker's mobile from the encrypted number: a hidden record has given up its index, and a field tech could otherwise have confirmed for themselves
 - A captured form without a worker still has nobody to ask, so deleting one stays off
+
+
+## Forms that end as records, work that is never lost, and an honest notice
+
+- A typed form becomes a worker's record when it arrives (`FormIntake`): worker, family, consents, enrolment and `active` in one transaction, so the worker can sign in minutes after saying yes. A form that cannot (`duplicate_phone`, `consent_missing`, `validation_failed`) keeps the reason in `capture_bundle.record_problem` and waits under "Forms to finish" in the Field app and on the office page. Nothing merges two people by itself: adding a form to an existing record is somebody's choice
+- `accept: true` on a form without a worker is refused (409 `no_record_yet`); it used to look finished and leave the worker without a record
+- Office staff write a form's record under a named delegation (`WriteDelegation.formIntake`) for their own districts; field techs finish their own forms
+- The worker's consent is part of the signed form: which notice, in which language, played or read out, and tapped by the worker. The notice is built from the website's privacy texts (`apps/tools/consent_notice.py --check` runs in the Android workflow), in all eight languages. Its version says `draft` until every language is checked. The app asks for no details before the yes, and "no" writes nothing down
+- Check-ins, check-outs and forms go into one list on the phone (`Outbox`), signed and stored before they are sent. The server refusing one for good sets that one aside with its reason; the others go on. A check-out never overtakes its check-in
+- The open shift is remembered on the phone from the last answer of the server plus what is not sent yet, so a day without signal can be started and ended. Hours are counted from the times on the phone when both ends have one, because an event signed without signal arrives hours later
+- Signing out keeps unsent work on the phone, locked, for the same tech; another tech on the same phone does not see it. A stored file that cannot be read is put aside, never deleted, and the Me page says so
+- Sign-in attempts are limited for each network address and for the whole service as well as for each number. The numbers are high enough for a camp behind one mobile connection. They are in `AppProperties.Identity`, and `docs/SIGN_IN.md` lists them
+- The privacy page names what is locked and what is not, and says that a deleted record stays in backups for up to 14 days (7 on the server, 7 more in the provider's snapshots). `ankita restore` lists the records that were deleted since that backup, to be deleted again
