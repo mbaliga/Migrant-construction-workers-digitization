@@ -156,19 +156,21 @@ class FormIntake(
             mapOf("worker_id" to id.toString(), "village" to plain("village_enc", 2), "district" to rs.getString(5), "age" to age, "card_ends" to (rs.getString(8) ?: plain("registration_no_enc", 3))?.takeLast(4), "phone_ends" to plain("phone_enc", 4)?.takeLast(3))
                 .filterValues { it != null }
         }
-        val elsewhere = same.size < LOOKED_AT && all(name, born) > same.size
+        val elsewhere = same.size < LOOKED_AT && everywhere("SELECT count(*) FROM worker w WHERE $SAME_PERSON", mapOf("n" to name, "y" to born)) > same.size
         val shown = same.filter { cardEnds == null || (it["card_ends"] as String?)?.endsWith(cardEnds) == true }
         if (same.isNotEmpty()) throw ConflictException("Somebody with this name has a record already", "maybe_listed",
             mapOf("listed" to shown.take(LISTED), "more" to (shown.size > LISTED), "elsewhere" to elsewhere))
-        if (elsewhere) throw ConflictException("Somebody with this name has a record in another district", "other_district", mapOf("by" to "name"))
+        if (!elsewhere) return
+        // the mobile is asked about together with the name, or the same question would come twice
+        val byMobile = phone != null && !sharesPhone && everywhere("SELECT count(*) FROM worker w WHERE w.phone_bidx = :b AND w.deleted_at IS NULL", mapOf("b" to phone)) > 0
+        // asked with the form in hand, so that it does not wait for an answer when the worker has left
+        if (!byMobile && form.fields[NEW_HERE] == "yes") return
+        throw ConflictException("Somebody with this name has a record in another district", "other_district", mapOf("by" to if (byMobile) "mobile" else "name"))
     }
 
     /** How many there are in every district. Only the number: nobody is told who, or where. */
-    private fun all(name: ByteArray, born: Int?): Int = try {
-        tx.run(org.bocw.platform.common.RlsContext.system()) {
-            named.queryForObject("SELECT count(*) FROM worker w WHERE $SAME_PERSON",
-                org.springframework.jdbc.core.namedparam.MapSqlParameterSource().addValue("n", name).addValue("y", born), Int::class.java)!!
-        }
+    private fun everywhere(sql: String, values: Map<String, Any?>): Int = try {
+        tx.run(org.bocw.platform.common.RlsContext.system()) { named.queryForObject(sql, values, Int::class.java)!! }
     } finally {
         tx.apply(org.bocw.platform.common.RlsContext.of(CurrentActor.require()))
     }
@@ -324,6 +326,8 @@ class FormIntake(
     companion object {
         /** What a form can wait for. The rest (still being read, somebody's already, no right to do it) says nothing about the form. */
         private val WAITS_FOR = setOf("duplicate_phone", "maybe_listed", "other_district", "consent_missing", "validation_failed")
+        /** The worker says that they never registered with Ankita before. */
+        private const val NEW_HERE = "worker_says.new_here"
         private const val LISTED = 6
         private const val LOOKED_AT = 200
         private const val SAME_AGE_YEARS = 3

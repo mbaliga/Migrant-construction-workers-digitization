@@ -59,6 +59,7 @@
     <string name="f_worker_schemes">Schemes (needs signal)</string>
     <string name="f_trade">Trade</string>
     <string name="f_district">District</string>
+    <string name="f_moved_district">Do they live in another district now? The district office moves the whole record.</string>
     <string name="f_save_offline">Save (sends when there is signal)</string>
     <string name="f_queued">Saved on this phone; waiting to send</string>
     <string name="f_read_only">Read-only while viewing as a tech</string>
@@ -82,6 +83,9 @@
     <string name="f_term">How long should the card run?</string>
     <string name="f_term_1">1 year</string>
     <string name="f_term_5">5 years</string>
+    <string name="f_new_here">Did they register with Ankita before, here or in another district?</string>
+    <string name="f_new_here_yes">No, this is the first time</string>
+    <string name="f_new_here_no">Yes, or they are not sure</string>
     <string name="f_form_done">Done: the worker has a record</string>
     <string name="f_form_done_note">They can sign in to the Ankita app now with their mobile number.</string>
     <string name="f_form_done_code">They have no mobile of their own. Give them a code now: they sign in with it once and make a PIN. After that, on a shared mobile, the code by SMS and their PIN are enough. Without any mobile, they need a new code from you each time, until the number of their card is in their record (you can write it down on their page under Workers); then that number and their PIN are enough.</string>
@@ -173,7 +177,7 @@
     <string name="f_reason">Reason (at least 10 characters, kept in the audit log)</string>
     <string name="f_reason_short">Please give a longer reason</string>
     <string name="f_view_as_title">View as %1$s</string>
-    <string name="f_view_as_hint">Read-only for up to 30 minutes. Everything you open is audited under your name.</string>
+    <string name="f_view_as_hint">Read-only for up to 10 minutes. Everything you open is audited under your name.</string>
     <string name="f_start">Start</string>
     <string name="f_conflicts_title">Changes that collided</string>
     <string name="f_conflicts_none">Nothing waits. The office page on the web decides which change stays.</string>

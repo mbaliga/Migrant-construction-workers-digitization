@@ -64,6 +64,9 @@ class BocwApiTest {
         assertEquals(setOf("version", "status"), Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject.keys)
         val channel = ApiJson.encodeToString(support.ankita.api.model.TechInviteRequest.serializer(), support.ankita.api.model.TechInviteRequest("sms"))
         assertEquals("""{"channel":"sms"}""", channel)
+        server.enqueue(json(200, """{"items":[],"has_more":false}"""))
+        api().formsToSend()
+        assertEquals("/v1/records?card_status=filled&limit=100", server.takeRequest().path)
     }
 
     @Test

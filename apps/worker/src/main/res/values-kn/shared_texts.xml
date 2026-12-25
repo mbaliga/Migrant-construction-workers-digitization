@@ -21,7 +21,6 @@
     <string name="w_q_claim">ನನ್ನ ಅರ್ಜಿ ಏನಾಯಿತು?</string>
     <string name="w_q_renew">ಕಾರ್ಡ್ ಹೇಗೆ ರಿನ್ಯೂ ಮಾಡಿಸೋದು?</string>
     <string name="w_q_nominee">ನನ್ನ ನಂತರ ದುಡ್ಡು ಯಾರಿಗೆ?</string>
-    <string name="w_q_school">ಮಗುವಿನ ಸ್ಕೂಲಿಗೆ ದುಡ್ಡು</string>
     <string name="w_q_help">ನನಗೆ ಯಾರ ಜೊತೆಯಾದರೂ ಮಾತಾಡಬೇಕು</string>
     <string name="w_help_complaint">ಅಂಕಿತಾ ಬಗ್ಗೆ ಕಂಪ್ಲೇಂಟ್</string>
     <string name="w_help_complaint_soon">ನಮ್ಮಲ್ಲಿ ಕಂಪ್ಲೇಂಟ್ ನೋಡಿಕೊಳ್ಳುವವರ ಹೆಸರು ಮತ್ತು ನಂಬರ್ ಬೇಗ ಇಲ್ಲಿ ಬರುತ್ತದೆ.</string>
@@ -41,6 +40,16 @@
     <string name="w_consent_ask">ನಮ್ಮವರು ನಿಮ್ಮ ಫಾರಂ ತುಂಬುವಾಗ ಇದನ್ನು ಕೇಳುತ್ತಾರೆ.</string>
     <string name="w_b_marriage">ಮದುವೆ</string>
     <string name="w_b_pension">ಪೆನ್ಷನ್</string>
+    <string name="w_b_hospital">ಆಸ್ಪತ್ರೆ</string>
+    <string name="w_b_disability">ಅಂಗವೈಕಲ್ಯ ಆದರೆ</string>
+    <string name="w_b_aids">ವಿಕಲಚೇತನರಿಗೆ ಸಲಕರಣೆ</string>
+    <string name="w_b_training">ಕೆಲಸ ಕಲಿಯುವ ಟ್ರೈನಿಂಗ್</string>
+    <string name="w_b_birth_p">ಮಹಿಳಾ ಕೆಲಸಗಾರರಿಗೆ, ಕೆಲಸಗಾರರ ಹೆಂಡತಿಗೆ ಅಥವಾ ಕೆಲಸಗಾರರ ಹೆಣ್ಣುಮಕ್ಕಳಿಗೆ (ಹೆಚ್ಚು ಅಂದರೆ 2 ಜನರಿಗೆ). ಹೆಚ್ಚು ಅಂದರೆ 2 ಹೆರಿಗೆಗೆ.</string>
+    <string name="w_b_marriage_p">ಇನ್ನೂ ಮದುವೆ ಆಗದ ಮಹಿಳಾ ಕೆಲಸಗಾರರಿಗೆ. ಕೆಲಸಗಾರರ ಹೆಣ್ಣುಮಕ್ಕಳಿಗೂ, ಹೆಚ್ಚು ಅಂದರೆ 2 ಜನರಿಗೆ.</string>
+    <string name="w_b_hospital_p">ಆಕ್ಸಿಡೆಂಟ್ ಆಗಿ ಅಥವಾ ವಾಸಿ ಆಗದ ಕಾಯಿಲೆ ಬಂದು ನೀವು ಆಸ್ಪತ್ರೆಯಲ್ಲಿ ಇದ್ದಾಗ.</string>
+    <string name="w_b_disability_p">ಆಕ್ಸಿಡೆಂಟ್ ಆಗಿ ಜೀವನಪೂರ್ತಿ ವಿಕಲಚೇತನರಾದಾಗ.</string>
+    <string name="w_b_aids_p">ವಿಕಲಚೇತನ ಕೆಲಸಗಾರರಿಗೆ ಸಹಾಯ ಆಗುವ ಸಾಮಾನು.</string>
+    <string name="w_b_training_p">ಕೆಲಸಗಾರರ ಮನೆಯವರಿಗೆ.</string>
     <string name="w_r_active">ನೀವು ಇದನ್ನು ಕೇಳಬಹುದು. ತೀರ್ಮಾನ ಬೋರ್ಡಿನದ್ದು.</string>
     <string name="w_r_active_unlocked">ಕಾಯುವ ಸಮಯ ಮುಗಿಯಿತು. ತೀರ್ಮಾನ ಬೋರ್ಡಿನದ್ದು.</string>
     <string name="w_r_unlock_wait">ಕಾರ್ಡ್ ಬಂದ ಮೇಲೆ ಸ್ವಲ್ಪ ಕಾಲ ಕಾಯಬೇಕು.</string>

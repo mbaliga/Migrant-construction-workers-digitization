@@ -237,7 +237,7 @@ class RecordsService(
                                      ORDER BY (x.status = 'approved') DESC, CASE WHEN x.status = 'approved' THEN x.valid_until END DESC NULLS LAST, x.created_at DESC, x.id DESC LIMIT 1) e ON true
                  LEFT JOIN LATERAL (SELECT CASE WHEN bool_or(x.status = 'submitted') THEN 'waiting' WHEN bool_or(x.status = 'captured') THEN 'filled' END AS on_its_way FROM enrollment x
                                      WHERE x.worker_id = w.id AND x.deleted_at IS NULL) o ON true"""
-        const val STATUS = """CASE WHEN e.status = 'approved' OR (e.status IN ('captured', 'submitted') AND r.card_status = 'approved') THEN 'approved'
+        const val STATUS = """CASE WHEN e.status = 'approved' OR (e.status IN ('captured', 'submitted', 'rejected') AND r.card_status = 'approved') THEN 'approved'
                  WHEN e.status = 'rejected' THEN 'rejected' WHEN e.status = 'lapsed' THEN 'lapsed' WHEN e.status = 'captured' THEN 'filled' WHEN e.status = 'submitted' THEN 'waiting'
                  ELSE coalesce(r.card_status, 'not_applied') END"""
         const val RECEIVED = "coalesce(r.card_received, 'unknown')"

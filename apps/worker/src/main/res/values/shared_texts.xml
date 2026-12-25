@@ -21,7 +21,6 @@
     <string name="w_q_claim">Where is my claim?</string>
     <string name="w_q_renew">How do I renew my card?</string>
     <string name="w_q_nominee">Who gets the money after me?</string>
-    <string name="w_q_school">Money for my child\'s school</string>
     <string name="w_q_help">I want to talk to someone</string>
     <string name="w_help_complaint">A complaint about Ankita</string>
     <string name="w_help_complaint_soon">The name and number of our complaint officer will be here soon.</string>
@@ -41,6 +40,16 @@
     <string name="w_consent_ask">Our person asks you this when they fill in your form.</string>
     <string name="w_b_marriage">Marriage</string>
     <string name="w_b_pension">Pension</string>
+    <string name="w_b_hospital">Hospital</string>
+    <string name="w_b_disability">Disability</string>
+    <string name="w_b_aids">Aids for disability</string>
+    <string name="w_b_training">Skill training</string>
+    <string name="w_b_birth_p">For a woman worker, a worker’s wife, or up to 2 daughters of a worker. For up to 2 births.</string>
+    <string name="w_b_marriage_p">For a woman worker who is not yet married. Also for up to 2 daughters of a worker.</string>
+    <string name="w_b_hospital_p">When you are in hospital after an accident or with an illness that cannot be cured.</string>
+    <string name="w_b_disability_p">When an accident leaves you disabled for life.</string>
+    <string name="w_b_aids_p">Equipment that helps a disabled worker.</string>
+    <string name="w_b_training_p">For a worker’s family.</string>
     <string name="w_r_active">You can ask for this. The board decides.</string>
     <string name="w_r_active_unlocked">The waiting time is over. The board decides.</string>
     <string name="w_r_unlock_wait">There is a waiting time after you get the card.</string>

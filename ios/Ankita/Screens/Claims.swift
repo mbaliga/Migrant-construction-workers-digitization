@@ -82,7 +82,7 @@ struct StartClaimScreen: View {
             }
             if let picked {
                 Ask(picture: SchemeLook.picture(picked.schemeCode),
-                    question: { SchemeLook.name(picked.schemeCode, $0, server: picked.name) + "\n" + $0("c_q") },
+                    question: { w in [SchemeLook.name(picked.schemeCode, w, server: picked.name), SchemeLook.condition(picked.schemeCode, w), w("c_q")].compactMap { $0 }.joined(separator: "\n") },
                     detail: { $0("c_q_p") }, yes: { $0("claim_start") }, isBusy: work.isBusy, onYes: start) {
                         app.speaker.stop()
                         if code == nil { self.picked = nil } else { app.back() }

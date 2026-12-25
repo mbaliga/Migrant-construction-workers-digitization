@@ -132,7 +132,7 @@ class GraphOntologyTest : AnalyticsTestBase() {
 
         val preds = owner.queryForList("SELECT predicate FROM graph.edge WHERE src = ?", String::class.java, w.id).toSet()
         assertTrue(preds.containsAll(listOf(ns + "inRegion", ns + "hasDependant", ns + "hasNominee", ns + "hasEnrollment", ns + "gaveConsent", ns + "eligibleFor")), preds.toString())
-        assertEquals(7, owner.queryForObject("SELECT count(*) FROM graph.edge WHERE src = ? AND predicate = ?", Int::class.java, w.id, ns + "eligibleFor"))
+        assertEquals(11, owner.queryForObject("SELECT count(*) FROM graph.edge WHERE src = ? AND predicate = ?", Int::class.java, w.id, ns + "eligibleFor"))
         // the nominee is the spouse dependant
         assertEquals(1, owner.queryForObject("SELECT count(*) FROM graph.edge WHERE worker_id = ? AND predicate = ?", Int::class.java, w.id, ns + "nomineeIsDependant"))
 
@@ -146,7 +146,7 @@ class GraphOntologyTest : AnalyticsTestBase() {
         assertEquals(0, count("district_coordinator", listOf(newRegion())))
         assertEquals(0, count("worker", emptyList(), w.id))
         assertEquals(0, withRls("worker", emptyList(), w.id) { c -> c.createStatement().use { s -> s.executeQuery("SELECT count(*) FROM graph.node").use { rs -> rs.next(); rs.getInt(1) } } })
-        assertEquals(7, withRls("district_coordinator", listOf(UUID.randomUUID())) { c -> c.createStatement().use { s -> s.executeQuery("SELECT count(*) FROM graph.node WHERE kind = 'scheme'").use { rs -> rs.next(); rs.getInt(1) } } })
+        assertEquals(11, withRls("district_coordinator", listOf(UUID.randomUUID())) { c -> c.createStatement().use { s -> s.executeQuery("SELECT count(*) FROM graph.node WHERE kind = 'scheme'").use { rs -> rs.next(); rs.getInt(1) } } })
 
         // a later change flows through change_log: a soft-deleted dependant leaves the graph
         val dep = owner.queryForObject("SELECT id FROM dependant WHERE worker_id = ? AND relation = 'daughter'", UUID::class.java, w.id)!!

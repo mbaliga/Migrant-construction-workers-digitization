@@ -21,7 +21,6 @@
     <string name="w_q_claim">నా అప్లికేషన్ ఎంతవరకు వచ్చింది?</string>
     <string name="w_q_renew">కార్డ్ రెన్యూవల్ ఎలా చేయించాలి?</string>
     <string name="w_q_nominee">నా తర్వాత పైసలు ఎవరికి వస్తాయి?</string>
-    <string name="w_q_school">పిల్లల స్కూల్ కోసం పైసలు</string>
     <string name="w_q_help">నేను ఎవరితోనైనా మాట్లాడాలి</string>
     <string name="w_help_complaint">అంకిత మీద కంప్లైంట్</string>
     <string name="w_help_complaint_soon">మా కంప్లైంట్ ఆఫీసర్ పేరు, నంబర్ త్వరలో ఇక్కడ ఉంటాయి.</string>
@@ -41,6 +40,16 @@
     <string name="w_consent_ask">మా మనిషి మీ ఫారం నింపేటప్పుడు ఇది మిమ్మల్ని అడుగుతారు.</string>
     <string name="w_b_marriage">పెళ్ళి</string>
     <string name="w_b_pension">పెన్షన్</string>
+    <string name="w_b_hospital">హాస్పిటల్</string>
+    <string name="w_b_disability">వైకల్యం</string>
+    <string name="w_b_aids">దివ్యాంగులకి సాయపడే వస్తువులు</string>
+    <string name="w_b_training">పని ట్రైనింగ్</string>
+    <string name="w_b_birth_p">మహిళా కార్మికులకి, కార్మికుల భార్యలకి, లేదా ఒక కార్మికుడి లేదా కార్మికురాలి ఇద్దరు కూతుళ్ళ వరకు. 2 కాన్పుల వరకు.</string>
+    <string name="w_b_marriage_p">ఇంకా పెళ్ళి కాని మహిళా కార్మికులకి. ఒక కార్మికుడి లేదా కార్మికురాలి ఇద్దరు కూతుళ్ళ వరకు కూడా.</string>
+    <string name="w_b_hospital_p">యాక్సిడెంట్ అయ్యి, లేదా నయం కాని జబ్బుతో మీరు హాస్పిటల్‌లో ఉన్నప్పుడు.</string>
+    <string name="w_b_disability_p">యాక్సిడెంట్ వల్ల జీవితాంతం ఉండే వైకల్యం వస్తే.</string>
+    <string name="w_b_aids_p">దివ్యాంగులైన కార్మికులకి సాయపడే వస్తువులు.</string>
+    <string name="w_b_training_p">కార్మికుల కుటుంబం వాళ్ళకి.</string>
     <string name="w_r_active">మీరు దీన్ని అడగొచ్చు. నిర్ణయం బోర్డుది.</string>
     <string name="w_r_active_unlocked">ఆగాల్సిన సమయం అయిపోయింది. నిర్ణయం బోర్డుది.</string>
     <string name="w_r_unlock_wait">కార్డ్ వచ్చాక కొంత కాలం ఆగాలి.</string>

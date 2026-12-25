@@ -45,7 +45,7 @@ class ConsentNoticeTest {
 
     @Test
     fun `a form is complete with a name, a mobile or none, an age the board takes and a term`() {
-        val f = WorkerForm("Test Mason", "9000000001", age = "34", term = "1y", language = "te")
+        val f = WorkerForm("Test Mason", "9000000001", age = "34", term = "1y", language = "te", newHere = "yes")
         assertTrue(f.complete)
         assertFalse(f.copy(phone = "").complete); assertTrue(f.copy(phone = "", noPhone = true).complete)
         assertFalse(f.copy(age = "17").complete); assertFalse(f.copy(age = "60").complete); assertFalse(f.copy(term = "").complete); assertFalse(f.copy(name = " ").complete)

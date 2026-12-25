@@ -21,7 +21,6 @@
     <string name="w_q_claim">என் மனு என்ன ஆச்சு?</string>
     <string name="w_q_renew">கார்டை எப்படிப் புதுப்பிப்பது?</string>
     <string name="w_q_nominee">எனக்குப் பிறகு பணம் யாருக்கு?</string>
-    <string name="w_q_school">குழந்தையின் ஸ்கூலுக்குப் பணம்</string>
     <string name="w_q_help">நான் ஒருவரிடம் பேச வேண்டும்</string>
     <string name="w_help_complaint">அங்கிதா மேல் புகார்</string>
     <string name="w_help_complaint_soon">புகாரைக் கவனிக்கும் எங்கள் அதிகாரியின் பெயரும் நம்பரும் சீக்கிரம் இங்கே வரும்.</string>
@@ -41,6 +40,16 @@
     <string name="w_consent_ask">எங்கள் ஊழியர் உங்கள் ஃபார்ம் நிரப்பும்போது இதை உங்களிடம் கேட்பார்.</string>
     <string name="w_b_marriage">கல்யாணம்</string>
     <string name="w_b_pension">பென்ஷன்</string>
+    <string name="w_b_hospital">ஆஸ்பத்திரி</string>
+    <string name="w_b_disability">உடல் குறைபாடு</string>
+    <string name="w_b_aids">மாற்றுத்திறனாளிகளுக்கு உதவும் பொருட்கள்</string>
+    <string name="w_b_training">தொழில் பயிற்சி</string>
+    <string name="w_b_birth_p">பெண் தொழிலாளிக்கு, தொழிலாளியின் மனைவிக்கு, அல்லது தொழிலாளியின் மகள்களுக்கு (அதிகம் போனால் 2 பேருக்கு). 2 பிரசவம் வரைக்கும்.</string>
+    <string name="w_b_marriage_p">இன்னும் கல்யாணம் ஆகாத பெண் தொழிலாளிக்கு. தொழிலாளியின் மகள்களுக்கும், அதிகம் போனால் 2 பேருக்கு.</string>
+    <string name="w_b_hospital_p">விபத்துக்குப் பிறகு, அல்லது குணப்படுத்த முடியாத நோயோடு நீங்கள் ஆஸ்பத்திரியில் இருக்கும்போது.</string>
+    <string name="w_b_disability_p">விபத்தால் உங்கள் உடலில் வாழ்நாள் முழுக்க இருக்கும் குறைபாடு ஏற்பட்டால்.</string>
+    <string name="w_b_aids_p">மாற்றுத்திறனாளி தொழிலாளிக்கு உதவும் பொருட்கள்.</string>
+    <string name="w_b_training_p">தொழிலாளியின் குடும்பத்துக்கு.</string>
     <string name="w_r_active">இதை நீங்கள் கேட்கலாம். முடிவு போர்டுடையது.</string>
     <string name="w_r_active_unlocked">காத்திருக்கும் காலம் முடிந்தது. முடிவு போர்டுடையது.</string>
     <string name="w_r_unlock_wait">கார்டு வந்த பிறகு கொஞ்ச காலம் காத்திருக்க வேண்டும்.</string>

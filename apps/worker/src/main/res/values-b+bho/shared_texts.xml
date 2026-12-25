@@ -21,7 +21,6 @@
     <string name="w_q_claim">हमार क्लेम के का भइल?</string>
     <string name="w_q_renew">कार्ड रिन्यू कइसे कराईं?</string>
     <string name="w_q_nominee">हमरा बाद पइसा केकरा मिली?</string>
-    <string name="w_q_school">बच्चा के स्कूल खातिर पइसा</string>
     <string name="w_q_help">हमरा केहू से बात करे के बा</string>
     <string name="w_help_complaint">अंकिता से कवनो शिकायत</string>
     <string name="w_help_complaint_soon">हमनी इहाँ शिकायत सुने वाला अफसर के नाम आ नंबर जल्दिए एह पेज पर आई।</string>
@@ -41,6 +40,16 @@
     <string name="w_consent_ask">हमनी के आदमी राउर फॉर्म भरे के बेरा रउआ से ई पूछी।</string>
     <string name="w_b_marriage">बियाह</string>
     <string name="w_b_pension">पेंशन</string>
+    <string name="w_b_hospital">अस्पताल</string>
+    <string name="w_b_disability">विकलांग भइला पर</string>
+    <string name="w_b_aids">विकलांग खातिर सामान</string>
+    <string name="w_b_training">हुनर के ट्रेनिंग</string>
+    <string name="w_b_birth_p">महिला मजदूर, मजदूर के पत्नी, चाहे मजदूर के 2 गो बेटी तक खातिर। जादे से जादे 2 बेर बच्चा भइला पर।</string>
+    <string name="w_b_marriage_p">ओह महिला मजदूर खातिर, जिनकर बियाह अभी नइखे भइल। मजदूर के 2 गो बेटी तक खातिर भी।</string>
+    <string name="w_b_hospital_p">जब रउआ एक्सीडेंट के बाद, चाहे कबो ठीक ना होखे वाला बेमारी से, अस्पताल में भरती होखीं।</string>
+    <string name="w_b_disability_p">जब एक्सीडेंट से रउआ जिनगी भर खातिर विकलांग हो जाईं।</string>
+    <string name="w_b_aids_p">अइसन सामान, जवना से विकलांग मजदूर के मदद मिलेला।</string>
+    <string name="w_b_training_p">मजदूर के परिवार खातिर।</string>
     <string name="w_r_active">रउआ ई माँग सकेनी। फैसला बोर्ड करेला।</string>
     <string name="w_r_active_unlocked">इंतजार के समय पूरा हो गइल। फैसला बोर्ड करेला।</string>
     <string name="w_r_unlock_wait">कार्ड बनला के बाद कुछ दिन रुके के पड़ेला।</string>

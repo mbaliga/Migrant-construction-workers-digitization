@@ -83,6 +83,10 @@ fun benefitPicture(schemeCode: String): Int = when (schemeCode) {
     "MATERNITY" -> Pictures.pic_birth
     "MARRIAGE_ASSISTANCE" -> Pictures.pic_marriage
     "PENSION" -> Pictures.pic_pension
+    "HOSPITAL" -> Pictures.pic_hospital
+    "DISABILITY" -> Pictures.pic_disability
+    "DISABILITY_AIDS" -> Pictures.pic_aids
+    "SKILL_TRAINING" -> Pictures.pic_training
     else -> Pictures.pic_benefits
 }
 
@@ -96,8 +100,24 @@ fun benefitName(schemeCode: String, server: String? = null): String = when (sche
     "MATERNITY" -> R.string.w_b_birth
     "MARRIAGE_ASSISTANCE" -> R.string.w_b_marriage
     "PENSION" -> R.string.w_b_pension
+    "HOSPITAL" -> R.string.w_b_hospital
+    "DISABILITY" -> R.string.w_b_disability
+    "DISABILITY_AIDS" -> R.string.w_b_aids
+    "SKILL_TRAINING" -> R.string.w_b_training
     else -> null
 }?.let { stringResource(it) } ?: server ?: stringResource(R.string.w_tab_home)
+
+/** Who it is for or when, in the website's words: "you can ask" is only half of it for money that comes after an accident. */
+@Composable
+fun benefitCondition(schemeCode: String): String? = when (schemeCode) {
+    "MATERNITY" -> R.string.w_b_birth_p
+    "MARRIAGE_ASSISTANCE" -> R.string.w_b_marriage_p
+    "HOSPITAL" -> R.string.w_b_hospital_p
+    "DISABILITY" -> R.string.w_b_disability_p
+    "DISABILITY_AIDS" -> R.string.w_b_aids_p
+    "SKILL_TRAINING" -> R.string.w_b_training_p
+    else -> null
+}?.let { stringResource(it) }
 
 /** Why, in the worker's language when the server's code is known, otherwise the server's own sentence. */
 @Composable
@@ -138,7 +158,8 @@ fun HomeScreen(onScheme: (String) -> Unit, onAsk: () -> Unit, onRenewal: () -> U
     val chips = (state as? Load.Ready<Fetched<List<SchemeChip>>>)?.value?.value?.let(SchemeChips::forHome).orEmpty()
     val labels = chips.map { chipLabel(it) }
     val names = chips.map { benefitName(it.chip.schemeCode, it.chip.name) }
-    val listen = names.zip(labels).joinToString(" ") { (name, l) -> "$name: ${l.word}." }
+    val conditions = chips.map { c -> benefitCondition(c.chip.schemeCode).takeIf { c.kind == ChipKind.ACTIVE } }
+    val listen = names.indices.joinToString(" ") { i -> "${names[i]}: ${labels[i].word}. ${conditions[i].orEmpty()}" }
     WScreen(stringResource(R.string.w_home_title), listen, onBack = null) {
         when (state) {
             is Load.Loading -> Loading(Modifier.heightIn(min = 200.dp))
@@ -154,6 +175,7 @@ fun HomeScreen(onScheme: (String) -> Unit, onAsk: () -> Unit, onRenewal: () -> U
                             Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(names[i], style = MaterialTheme.typography.titleMedium)
                                 StateChip(label.glyph, label.word)
+                                conditions[i]?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
                             }
                         }
                     }
@@ -177,14 +199,15 @@ fun SchemeDetailScreen(code: String, onBack: () -> Unit, onStartClaim: () -> Uni
     val label = home?.let { chipLabel(it) }
     val amountInr = chip?.amountInr
     val amount = when {
-        chip == null || amountInr == null -> null
+        chip == null || amountInr == null || chip.benefitType == "in-kind" -> null       // a thing or a course, not money
         chip.amountIsPlaceholder || chip.needsVerification -> stringResource(R.string.w_amount_placeholder)
         else -> stringResource(R.string.w_amount, "%,d".format(amountInr))
     }
     val nomineeLines = chip?.nomineeDisplay?.map { stringResource(R.string.w_nominee_for, it.name, it.sharePercent.toBigDecimal().stripTrailingZeros().toPlainString()) }.orEmpty()
     // "you can ask for this" is not true of the family's money
     val why = chip?.takeIf { !(it.state == "active" && SchemeChips.isForFamily(it.schemeCode)) }?.let { reason(it) }?.takeIf { it.isNotBlank() }
-    val listen = listOfNotNull(label?.word, why, amount).plus(nomineeLines).joinToString(". ")
+    val condition = benefitCondition(code)
+    val listen = listOfNotNull(label?.word, condition, why, amount).plus(nomineeLines).joinToString(". ")
     WScreen(benefitName(code, chip?.name), listen, onBack = onBack, schemeCode = code) {
         when (val s = load.state) {
             is Load.Loading -> Loading(Modifier.heightIn(min = 200.dp))
@@ -192,6 +215,7 @@ fun SchemeDetailScreen(code: String, onBack: () -> Unit, onStartClaim: () -> Uni
             is Load.Ready -> if (chip != null && home != null && label != null) {
                 Picture(benefitPicture(chip.schemeCode), size = 112.dp)
                 StateChip(label.glyph, label.word)
+                condition?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
                 why?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
                 CheckingNotice()
                 amount?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
@@ -273,7 +297,6 @@ fun AskScreen(onBack: () -> Unit, onNavigate: (String) -> Unit) {
         PictureRow(Pictures.pic_form, stringResource(R.string.w_q_claim)) { onNavigate(Routes.CLAIMS) }
         PictureRow(Pictures.pic_renew, stringResource(R.string.w_q_renew)) { onNavigate(Routes.RENEWAL) }
         PictureRow(Pictures.pic_nominee, stringResource(R.string.w_q_nominee)) { onNavigate(Routes.NOMINEE) }
-        PictureRow(Pictures.pic_training, stringResource(R.string.w_q_school)) { onNavigate(Routes.scheme("EDU_SCHOLARSHIP")) }
         PictureRow(Pictures.pic_help, stringResource(R.string.w_q_help)) { onNavigate(Routes.HELP) }
         heard?.let { Text(stringResource(R.string.w_ask_heard, it), style = MaterialTheme.typography.bodyLarge) }
         message?.let { Text("⚠ $it", style = MaterialTheme.typography.bodyLarge) }

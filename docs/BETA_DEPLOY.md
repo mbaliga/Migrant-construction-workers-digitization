@@ -125,7 +125,7 @@ The beta must not hold them. This is a decision for the NGO, and each line below
 | **Anyone with the tester code can sign in** as any sample worker | A DLT-registered SMS provider, and the `prod` profile (it refuses the tester code) |
 | **The sample staff numbers share one PIN** and everybody's code is the same | Real SMS codes. Then every person has their own number, code and PIN; the sample staff exist only on test servers |
 | **Aadhaar** checks are simulated and there is no Aadhaar vault | The licensed AUA/KUA partner connected, and UIDAI's storage rules met. Until then collect no Aadhaar numbers |
-| **Scheme amounts and rules are placeholders**, so the app can tell a worker something false about money | Each scheme checked against the board's current notification |
+| **Scheme amounts and rules are placeholders**, so the app can tell a worker something false about money | Each scheme checked against the board's current notification. Money for school is switched off, because the board's list on the website does not have it. If the board pays it: `UPDATE scheme SET deleted_at = NULL WHERE code = 'EDU_SCHOLARSHIP'; UPDATE eligibility SET recheck_on = current_date;`, and workers see it from the next night on |
 | **Form reading, speech and translation are canned samples** | Real engines, measured on real Form XXVII scans |
 | **Encryption keys sit on the same server as the data** | A cloud key service with separate access |
 | **Backups are on the same machine**, no point-in-time recovery | Managed Postgres and off-server backups in India, with a tested restore |

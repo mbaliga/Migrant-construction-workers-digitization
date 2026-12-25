@@ -295,6 +295,11 @@ class RecordsApiTest : EnrollmentTestBase() {
         val sent = post("/v1/workers/$balaiah/enrollments", tech.token, mapOf("membership_term" to "1y")).expect(201).body()["enrollment"]["id"].asText()
         owner.update("UPDATE enrollment SET status = 'submitted' WHERE id = ?", UUID.fromString(sent))
         org.junit.jupiter.api.Assertions.assertNull(onList("filled")); assertEquals(was.first to was.second + 1, count())
+        // the board says no to a new form, and the list still has a good card: nobody is told that they have none
+        owner.update("UPDATE enrollment SET status = 'rejected' WHERE worker_id = ?", balaiah); owner.update("UPDATE camp_record SET card_status = 'approved' WHERE worker_id = ?", balaiah)
+        assertEquals("approved", record()["card_status"].asText())
+        owner.update("UPDATE camp_record SET card_status = 'not_approved' WHERE worker_id = ?", balaiah); assertEquals("rejected", record()["card_status"].asText())
+        owner.update("UPDATE enrollment SET status = 'submitted' WHERE id = ?", UUID.fromString(sent))
         assertEquals("form_sent_already", delete("/v1/enrollments/$sent", tech.token, "reason" to "too late").expect(409).body()["code"].asText())
     }
 

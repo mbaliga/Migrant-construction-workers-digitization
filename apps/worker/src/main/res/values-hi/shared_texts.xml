@@ -21,7 +21,6 @@
     <string name="w_q_claim">मेरी अर्जी का क्या हुआ?</string>
     <string name="w_q_renew">कार्ड रिन्यू कैसे कराऊं?</string>
     <string name="w_q_nominee">मेरे बाद पैसा किसे मिलेगा?</string>
-    <string name="w_q_school">बच्चे के स्कूल के लिए पैसा</string>
     <string name="w_q_help">मुझे किसी से बात करनी है</string>
     <string name="w_help_complaint">अंकिता के बारे में शिकायत</string>
     <string name="w_help_complaint_soon">शिकायत सुनने वाले हमारे अफसर का नाम और नंबर जल्दी ही यहां आएगा।</string>
@@ -41,6 +40,16 @@
     <string name="w_consent_ask">हमारे कार्यकर्ता आपका फॉर्म भरते समय आपसे यह पूछेंगे।</string>
     <string name="w_b_marriage">शादी</string>
     <string name="w_b_pension">पेंशन</string>
+    <string name="w_b_hospital">अस्पताल</string>
+    <string name="w_b_disability">विकलांगता</string>
+    <string name="w_b_aids">विकलांग मजदूर के लिए मदद का सामान</string>
+    <string name="w_b_training">हुनर की ट्रेनिंग</string>
+    <string name="w_b_birth_p">महिला मजदूर, मजदूर की पत्नी या मजदूर की 2 बेटियों तक के लिए। ज्यादा से ज्यादा 2 बार बच्चा होने पर।</string>
+    <string name="w_b_marriage_p">उस महिला मजदूर के लिए, जिसकी अभी शादी नहीं हुई है। मजदूर की 2 बेटियों तक के लिए भी।</string>
+    <string name="w_b_hospital_p">जब आप हादसे के बाद, या ऐसी बीमारी में जो ठीक नहीं हो सकती, अस्पताल में भर्ती हों।</string>
+    <string name="w_b_disability_p">जब हादसे की वजह से आप जिंदगी भर के लिए विकलांग हो जाएं।</string>
+    <string name="w_b_aids_p">ऐसा सामान जिससे विकलांग मजदूर को मदद मिलती है।</string>
+    <string name="w_b_training_p">मजदूर के परिवार के लिए।</string>
     <string name="w_r_active">आप यह मांग सकते हैं। फैसला बोर्ड करता है।</string>
     <string name="w_r_active_unlocked">इंतजार का समय पूरा हो गया। फैसला बोर्ड करता है।</string>
     <string name="w_r_unlock_wait">कार्ड बनने के बाद कुछ समय रुकना पड़ता है।</string>

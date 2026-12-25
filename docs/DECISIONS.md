@@ -542,3 +542,8 @@ One line per decision, grouped by module. Newest decisions are appended to their
 - The question "is it the same person?" shows six people at most, says when there are more, and narrows them by the end of the card number
 - The Field app signs with a key that needs the phone's own lock. Android 11 and newer: a PIN, a pattern or a fingerprint. Android 8 to 10: a fingerprint only
 - While the server restarts, the apps show what they have saved, and nobody is signed out
+- The apps and the pages after sign-in offer the benefits that the website lists, no more and no fewer (a test compares the two). Each says who it is for or when, because "you can ask" is only half of it. Money for school is not on the board's list as we know it, so it is switched off until the NGO has asked
+- Help after an accident, an illness or a death is open from the day of the card. No SMS says "now you can ask" about it
+- The form asks the worker whether they registered with Ankita before, while they are still there. With a "no", a name that another district has too does not hold the form up; a mobile that another district has still does
+- When the office gives a field tech other districts, their open check-in ends. A lost phone is signed out and loses its key with one button; a new PIN alone does not take the key away, because forms that were not sent yet are signed with it
+- A refused form takes away no card that the NGO's list still has

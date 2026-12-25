@@ -8,6 +8,7 @@ import org.bocw.platform.identity.RolePermissions
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -148,6 +149,11 @@ class FormIntakeTest : CaptureTestBase() {
         for ((f, by) in listOf(form to "mobile", without to "name")) record(f.id, techTok(here)).let {
             assertEquals(409, it.response.status); assertEquals(by, json(it)["by"].asText()); assertFalse(it.response.contentAsString.contains(worker.toString()), "not who, only that there is somebody")
         }
+        // the same name with "never here before", asked on the form: no question is left for later, when the worker has gone
+        assertEquals("other_district", json(createBundle(here, BundleSpec(fields = typed(null, ravi, "worker_says.new_here" to "no"))))["bundle"]["record_problem"].asText())
+        val new = json(createBundle(fixture(), BundleSpec(fields = typed(null, ravi, "worker_says.new_here" to "yes"))))["bundle"]
+        assertNotNull(new["worker_id"], new.toString()); assertNotEquals(worker.toString(), new["worker_id"].asText())
+        assertEquals("other_district", json(createBundle(here, BundleSpec(fields = typed(phone, ravi, "worker_says.new_here" to "yes"))))["bundle"]["record_problem"].asText(), "the same mobile says otherwise")
         assertEquals(422, record(form.id, techTok(here), worker).response.status, "nobody takes a record from a district they do not see")
         // somebody who sees both districts adds the form, and the record belongs to the new one
         val both = jwt.issue(AuthenticatedPrincipal(UUID.randomUUID(), Role.STATE_ADMIN, listOf(before.region, here.region), RolePermissions.forRole(Role.STATE_ADMIN))).token
@@ -155,6 +161,7 @@ class FormIntakeTest : CaptureTestBase() {
         val added = json(record(form.id, both, worker))
         assertEquals(worker.toString(), added["worker_id"].asText()); assertEquals(owner.queryForObject("SELECT district FROM region WHERE id = ?", String::class.java, here.region), added["moved_to"].asText())
         assertEquals(here.region, owner.queryForObject("SELECT region_id FROM worker WHERE id = ?", UUID::class.java, worker))
+        assertEquals(setOf(here.region), owner.queryForList("SELECT region_id FROM capture_bundle WHERE worker_id = ?", UUID::class.java, worker).toSet(), "the forms go along")
         fun seen(fx: Fx) = mvc.perform(get("/v1/workers/$worker/record").header("Authorization", "Bearer ${techTok(fx)}")).andReturn().response.status
         assertEquals(404, seen(before)); assertEquals(200, seen(here))
         assertEquals(1, owner.queryForObject("SELECT count(*) FROM audit_log WHERE action = 'worker.move' AND entity_id = ?", Int::class.java, worker))

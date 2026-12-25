@@ -40,7 +40,13 @@ abstract class PostgresTestBase {
                 .placeholders(mapOf("app_db_password" to APP_PASSWORD))
                 .load()
                 .migrate()
+            // off since V92, until the NGO has asked the board; kept working by the tests, which switch it on again the way the NGO would
+            ownerConnection("UPDATE scheme SET deleted_at = NULL WHERE code = 'EDU_SCHOLARSHIP'")
             true
+        }
+
+        private fun ownerConnection(sql: String) {
+            java.sql.DriverManager.getConnection(postgres.jdbcUrl, OWNER_USER, OWNER_PASSWORD).use { c -> c.createStatement().use { it.executeUpdate(sql) } }
         }
 
         private fun ensureReady() {

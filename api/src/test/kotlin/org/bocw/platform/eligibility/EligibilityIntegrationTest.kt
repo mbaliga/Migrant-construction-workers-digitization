@@ -79,7 +79,7 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
     @Test
     fun `seeded schemes are all flagged as placeholders needing NGO verification`() {
         val rows = owner.queryForList("SELECT code, name_en, amount_inr, amount_verified, needs_verification, verification_note, description_en FROM scheme ORDER BY code")
-        assertEquals(setOf("DEATH_ACCIDENTAL", "DEATH_NATURAL", "EDU_SCHOLARSHIP", "FUNERAL_EXPENSES", "MARRIAGE_ASSISTANCE", "MATERNITY", "PENSION"), rows.map { it["code"] }.toSet())
+        assertEquals(setOf("DEATH_ACCIDENTAL", "DEATH_NATURAL", "DISABILITY", "DISABILITY_AIDS", "EDU_SCHOLARSHIP", "FUNERAL_EXPENSES", "HOSPITAL", "MARRIAGE_ASSISTANCE", "MATERNITY", "PENSION", "SKILL_TRAINING"), rows.map { it["code"] }.toSet())
         rows.forEach {
             assertEquals(11111, it["amount_inr"]); assertEquals(false, it["amount_verified"]); assertEquals(true, it["needs_verification"])
             assertTrue((it["name_en"] as String).contains("PLACEHOLDER")); assertTrue((it["verification_note"] as String).startsWith("PLACEHOLDER — NEEDS NGO VERIFICATION against current TS BOCW notification"))
@@ -95,6 +95,22 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         }
     }
 
+    /** The website lists the board's benefits; what the apps offer has to be the same list, by the same names (site/src/text/en.json). */
+    @Test
+    fun `the apps offer the benefits that the website lists, and nobody gets an SMS about help for an accident`() {
+        val site = mapOf("marriage" to setOf("MARRIAGE_ASSISTANCE"), "birth" to setOf("MATERNITY"), "hospital" to setOf("HOSPITAL"), "disability" to setOf("DISABILITY"), "aids" to setOf("DISABILITY_AIDS"),
+            "death" to setOf("DEATH_NATURAL", "DEATH_ACCIDENTAL"), "funeral" to setOf("FUNERAL_EXPENSES"), "training" to setOf("SKILL_TRAINING"), "pension" to setOf("PENSION"))
+        val text = mapper.readTree(java.io.File("../site/src/text/en.json"))
+        assertEquals(site.keys, text.fieldNames().asSequence().filter { it.matches(Regex("b_[a-z]+")) && text.has(it + "_p") }.map { it.removePrefix("b_") }.toSet())
+        // deleted_reason: what V92 switched off (the tests switch it on again, see PostgresTestBase)
+        assertEquals(site.values.flatten().toSet(), owner.queryForList("SELECT code FROM scheme WHERE deleted_reason IS NULL", String::class.java).toSet())
+
+        val w = enrolled(); drainAll()
+        listOf("HOSPITAL", "DISABILITY", "DISABILITY_AIDS", "SKILL_TRAINING").forEach { assertEquals("active", eligibility(w.id)[it]!!["state"], it) }
+        sms.clear(); nightly.run(); drainAll()
+        assertTrue(sms.messagesTo(w.phone).isEmpty(), sms.messagesTo(w.phone).toString())
+    }
+
     // ================================================================== recompute from queue
 
     @Test
@@ -103,7 +119,7 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         assertEquals(1, jobCount(w.id), "the worker, family and enrollment events are coalesced into one job")
         assertEquals(1, drainAll().coerceAtLeast(1))
         val before = eligibility(w.id)
-        assertEquals(7, before.size)
+        assertEquals(11, before.size)
         assertEquals("unlocks_on", before["DEATH_NATURAL"]!!["state"]); assertNull(before["DEATH_NATURAL"]!!["unlocks_on"])
         assertEquals("Unlocks after board approval of the registration", before["DEATH_NATURAL"]!!["reason"])
         assertEquals("pending_approval", before["PENSION"]!!["reason_code"])
@@ -148,7 +164,7 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         start.countDown(); pool.shutdown(); assertTrue(pool.awaitTermination(60, TimeUnit.SECONDS))
         assertTrue(errors.isEmpty(), errors.toString())
         val rows = eligibility(w.id)
-        assertEquals(7, rows.size)
+        assertEquals(11, rows.size)
         assertEquals("unlocks_on", rows["EDU_SCHOLARSHIP"]!!["state"])
         val live = rls.run(org.bocw.platform.common.RlsContext.system()) { recompute.evaluateAsOf(w.id, recompute.today())!! }.associateBy { it.schemeCode }
         rows.forEach { (code, row) -> assertEquals(live[code]!!.state.wire, row["state"], code); assertEquals(live[code]!!.reason, row["reason"], code) }
@@ -160,14 +176,14 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         val drains = Executors.newFixedThreadPool(4); val done = (1..4).map { drains.submit<Int> { runner.drain() } }
         done.forEach { it.get(60, TimeUnit.SECONDS) }; drains.shutdown()
         drainAll()
-        others.forEach { assertEquals(7, eligibility(it.id).size) }
+        others.forEach { assertEquals(11, eligibility(it.id).size) }
         assertEquals(0, owner.queryForObject("SELECT count(*) FROM job WHERE kind = 'eligibility_recompute' AND status IN ('queued', 'running')", Int::class.java))
     }
 
     @Test
     fun `a deleted worker loses the eligibility rows`() {
         val w = enrolled(); drainAll()
-        assertEquals(7, eligibility(w.id).size)
+        assertEquals(11, eligibility(w.id).size)
         delete("/v1/workers/${w.id}", superToken(), "reason" to "duplicate record").expect(204)
         drainAll()
         assertEquals(0, eligibility(w.id).size)
@@ -183,7 +199,7 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
 
         val r = get("/v1/me/schemes", ta).expect(200)
         val list = r.body()
-        assertEquals(7, list.size())
+        assertEquals(11, list.size())
         val byCode = list.associateBy { it["scheme_code"].asText() }
         val death = byCode["DEATH_NATURAL"]!!
         assertEquals("active", death["state_chip"].asText()); assertEquals("active", death["state"].asText()); assertEquals("cash", death["benefit_type"].asText())
@@ -195,7 +211,7 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         assertFalse(byCode["PENSION"]!!.has("nominee_display")); assertFalse(byCode["EDU_SCHOLARSHIP"]!!.has("nominee_display"))
         assertEquals("unlocks_on", byCode["MARRIAGE_ASSISTANCE"]!!["state_chip"].asText()); assertEquals(today().plusDays(365).toString(), byCode["MARRIAGE_ASSISTANCE"]!!["unlocks_on"].asText())
         assertTrue(byCode["MARRIAGE_ASSISTANCE"]!!["reason"].asText().startsWith("Unlocks "))
-        assertEquals(listOf("DEATH_NATURAL", "DEATH_ACCIDENTAL", "FUNERAL_EXPENSES", "EDU_SCHOLARSHIP", "MATERNITY", "MARRIAGE_ASSISTANCE", "PENSION"), list.map { it["scheme_code"].asText() })
+        assertEquals(listOf("DEATH_NATURAL", "DEATH_ACCIDENTAL", "FUNERAL_EXPENSES", "HOSPITAL", "DISABILITY", "DISABILITY_AIDS", "SKILL_TRAINING", "EDU_SCHOLARSHIP", "MATERNITY", "MARRIAGE_ASSISTANCE", "PENSION"), list.map { it["scheme_code"].asText() })
         assertTrue(r.response.getHeader("Cache-Control")!!.let { "no-cache" in it && "private" in it })
         // reading the nominee name is audit logged (no personal data in the entry)
         assertEquals(auditBefore + 1, owner.queryForObject("SELECT count(*) FROM audit_log WHERE action = 'me.schemes.read' AND entity_id = ?", Int::class.java, a.id))
@@ -270,7 +286,7 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         val other = newTechIn()
         assertEquals(404, get("/v1/workers/${w.id}/schemes", other.token).status())
         val tech = get("/v1/workers/${w.id}/schemes", w.tech.token).expect(200)
-        assertEquals(7, tech.body().size()); assertTrue(tech.text().contains("Fakenomineec Three"))
+        assertEquals(11, tech.body().size()); assertTrue(tech.text().contains("Fakenomineec Three"))
         assertEquals(1, auditCountFor("worker.schemes.read", w.id))
         val admin = get("/v1/workers/${w.id}/schemes", superToken()).expect(200)
         assertFalse(admin.text().contains("Fakenomineec")); assertTrue(admin.text().contains("F***"))
@@ -499,7 +515,7 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         assertEquals(1, owner.queryForObject("SELECT count(*) FROM job WHERE kind = 'eligibility_recompute' AND status = 'queued' AND payload->>'fanout' = 'true'", Int::class.java))
         // draining with the real handler finishes the walk: every worker has rows
         drainAll()
-        ws.forEach { assertEquals(7, eligibility(it.id).size) }
+        ws.forEach { assertEquals(11, eligibility(it.id).size) }
         events.hashCode() // bean wiring check
     }
 

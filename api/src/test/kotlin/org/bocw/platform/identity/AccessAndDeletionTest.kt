@@ -7,6 +7,7 @@ import org.bocw.platform.enrollment.EnrollmentTestBase
 import org.bocw.platform.enrollment.WorkerService
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -115,6 +116,32 @@ class AccessAndDeletionTest : EnrollmentTestBase() {
         val late = randomPhone(); addPerson(late, roleId("State office"), newRegion())
         owner.update("UPDATE staff_login SET setup_until = now() - interval '1 minute' WHERE pin_hash IS NULL AND setup_until IS NOT NULL AND set_at IS NULL")
         assertEquals("setup_closed", verify(late, "office").expect(403).body()["code"].asText())
+    }
+
+    @Test
+    fun `a lost phone is signed out and its key opens nothing, and the same person goes on with another one`() {
+        val phone = randomPhone(); val id = addPerson(phone, roleId("Field tech"), newRegion())
+        val s = login(phone, "field").expect(200).body(); val old = UUID.fromString(s["device_id"].asText())
+        assertEquals(403, post("/v1/admin/access/people/field/$id/lost-phone", s["access_token"].asText()).status())
+        post("/v1/admin/access/people/field/$id/lost-phone", superToken()).expect(200)
+        assertNotNull(owner.queryForObject("SELECT revoked_at FROM device WHERE id = ?", java.sql.Timestamp::class.java, old))
+        post("/v1/auth/refresh", null, mapOf("refresh_token" to s["refresh_token"].asText())).expect(401)
+        val next = login(phone, "field").expect(200).body()                                          // same number, same PIN
+        assertNotEquals("$old", next["device_id"].asText())
+        assertEquals(1, owner.queryForObject("SELECT count(*) FROM audit_log WHERE action = 'staff.lost_phone' AND entity_id = ?", Int::class.java, id))
+    }
+
+    @Test
+    fun `a field tech who moves to another district while checked in can check in there`() {
+        val here = fixture(); val there = newRegion()
+        assertEquals(201, checkIn(here, payload(here, clock.now)).response.status)
+        fun open() = owner.queryForObject("SELECT count(*) FROM shift WHERE tech_id = ? AND check_out_at IS NULL", Int::class.java, here.techId)
+        val change = { version: Int, regions: List<UUID> -> patch("/v1/admin/access/people/field/${here.techId}", superToken(), mapOf("version" to version, "name" to "Fake Mover", "role_id" to roleId("Field tech"), "region_ids" to regions.map { "$it" }, "active" to true)) }
+        change(version("field", here.techId), listOf(here.region)).expect(200); assertEquals(1, open(), "a new name ends no check-in")
+        change(version("field", here.techId), listOf(there)).expect(200); assertEquals(0, open())
+        val site = newSite(there, LAT_B, LNG_A); later()
+        val r = checkIn(here, payload(here, clock.now, lat = LAT_B, site = site), token = techToken(here.techId, here.deviceId, there))
+        assertEquals(201, r.response.status, r.response.contentAsString)
     }
 
     // ================================================================== roles and people

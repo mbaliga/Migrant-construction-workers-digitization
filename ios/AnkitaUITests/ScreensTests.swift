@@ -123,7 +123,7 @@ final class ScreensTests: XCTestCase {
         see("listen")
         shot("05 benefits")
         tap("scheme-FUNERAL_EXPENSES"); see("nominee"); XCTAssertFalse(app.buttons["start-claim"].exists, "a living worker is offered the money for their own funeral"); shot("05 for the family"); tap("back")
-        tap("scheme-EDU_SCHOLARSHIP"); see("start-claim"); shot("06 one benefit")
+        tap("scheme-HOSPITAL"); see("start-claim"); shot("06 one benefit")
         tap("start-claim"); see("yes"); shot("07 start a claim")
         tap("yes"); see("back"); sleep(1); shot("08 one claim")
         tap("back"); see("start-claim"); sleep(1); shot("09 claims")

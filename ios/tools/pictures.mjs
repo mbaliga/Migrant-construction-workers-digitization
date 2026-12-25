@@ -8,7 +8,7 @@ const { Resvg } = createRequire(process.cwd() + '/')('@resvg/resvg-js');
 
 const out = new URL('../Ankita/Assets.xcassets/', import.meta.url);
 // The rule in site/BRAND.md: a picture has its colour square only where it is a tile of its own in a grid or a list. Everywhere else it stands straight on the page.
-const TILES = 'marriage birth training pension death accident funeral woman cheat nominee family renew place agree web benefits form help'.split(' ');
+const TILES = 'marriage birth training pension death accident funeral hospital disability aids woman cheat nominee family renew place agree web benefits form help'.split(' ');
 const STRAIGHT = 'sms code secret card benefits form register help renew calendar nominee family agree list place board pay complaint stop field'.split(' ');
 const json = (dir, body) => { mkdirSync(new URL(dir, out), { recursive: true }); writeFileSync(new URL(dir + 'Contents.json', out), JSON.stringify({ ...body, info: { author: 'xcode', version: 1 } }, null, 2) + '\n'); };
 const png = (svg, width) => new Resvg(svg, { fitTo: { mode: 'width', value: width } }).render().asPng();

@@ -21,7 +21,6 @@
     <string name="w_q_claim">ମୋ ଦରଖାସ୍ତର କ’ଣ ହେଲା?</string>
     <string name="w_q_renew">କାର୍ଡର ତାରିଖ କେମିତି ବଢ଼ାଇବି?</string>
     <string name="w_q_nominee">ମୋ ପରେ ଟଙ୍କା କିଏ ପାଇବ?</string>
-    <string name="w_q_school">ପିଲାର ସ୍କୁଲ ପାଇଁ ଟଙ୍କା</string>
     <string name="w_q_help">ମୁଁ କାହା ସହ କଥା ହେବାକୁ ଚାହୁଁଛି</string>
     <string name="w_help_complaint">ଅଙ୍କିତା ବିଷୟରେ ଅଭିଯୋଗ</string>
     <string name="w_help_complaint_soon">ଆମ ଅଭିଯୋଗ ଅଫିସରଙ୍କ ନାଁ ଓ ନମ୍ବର ଶୀଘ୍ର ଏଠାରେ ଆସିବ।</string>
@@ -41,6 +40,16 @@
     <string name="w_consent_ask">ଆମ ଲୋକ ଆପଣଙ୍କ ଫର୍ମ ପୂରଣ କଲାବେଳେ ଆପଣଙ୍କୁ ଏହା ପଚାରିବେ।</string>
     <string name="w_b_marriage">ବାହାଘର</string>
     <string name="w_b_pension">ପେନସନ</string>
+    <string name="w_b_hospital">ହସ୍ପିଟାଲ</string>
+    <string name="w_b_disability">ଭିନ୍ନକ୍ଷମ ହେଲେ</string>
+    <string name="w_b_aids">ଭିନ୍ନକ୍ଷମଙ୍କ ପାଇଁ ଜିନିଷ</string>
+    <string name="w_b_training">କାମ ଶିଖିବା ଟ୍ରେନିଂ</string>
+    <string name="w_b_birth_p">ମହିଳା ଶ୍ରମିକ, ଶ୍ରମିକଙ୍କ ସ୍ତ୍ରୀ କିମ୍ବା ଶ୍ରମିକଙ୍କ ଅତି ବେଶିରେ 2 ଜଣ ଝିଅଙ୍କ ପାଇଁ। ଅତି ବେଶିରେ 2 ଥର ପିଲା ଜନ୍ମ ପାଇଁ।</string>
+    <string name="w_b_marriage_p">ଏଯାଏଁ ବାହା ହୋଇ ନ ଥିବା ମହିଳା ଶ୍ରମିକଙ୍କ ପାଇଁ। ଶ୍ରମିକଙ୍କ ଅତି ବେଶିରେ 2 ଜଣ ଝିଅଙ୍କ ପାଇଁ ବି।</string>
+    <string name="w_b_hospital_p">ଦୁର୍ଘଟଣା ପରେ, କିମ୍ବା ଭଲ ହୋଇ ପାରୁ ନ ଥିବା ରୋଗ ପାଇଁ ଆପଣ ହସ୍ପିଟାଲରେ ଭର୍ତ୍ତି ହେଲେ।</string>
+    <string name="w_b_disability_p">ଦୁର୍ଘଟଣା ଯୋଗୁଁ ଆପଣ ସାରା ଜୀବନ ପାଇଁ ଭିନ୍ନକ୍ଷମ ହୋଇଗଲେ।</string>
+    <string name="w_b_aids_p">ଭିନ୍ନକ୍ଷମ ଶ୍ରମିକଙ୍କୁ ସାହାଯ୍ୟ କରୁଥିବା ଜିନିଷ।</string>
+    <string name="w_b_training_p">ଶ୍ରମିକଙ୍କ ଘର ଲୋକଙ୍କ ପାଇଁ।</string>
     <string name="w_r_active">ଆପଣ ଏହା ମାଗିପାରିବେ। ବୋର୍ଡ ଠିକ୍ କରେ।</string>
     <string name="w_r_active_unlocked">ଅପେକ୍ଷା ସମୟ ସରିଗଲା। ବୋର୍ଡ ଠିକ୍ କରେ।</string>
     <string name="w_r_unlock_wait">କାର୍ଡ ପାଇବା ପରେ କିଛି ଦିନ ଅପେକ୍ଷା କରିବାକୁ ପଡ଼େ।</string>

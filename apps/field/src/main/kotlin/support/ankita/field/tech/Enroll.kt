@@ -115,6 +115,7 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
     var noPhone by rememberSaveable { mutableStateOf(old.isNotEmpty() && old[WorkerForm.PHONE].isNullOrBlank()) }
     var age by rememberSaveable { mutableStateOf(old[WorkerForm.AGE].orEmpty()) }
     var term by rememberSaveable { mutableStateOf(old[WorkerForm.TERM].orEmpty()) }
+    var newHere by rememberSaveable { mutableStateOf(old[WorkerForm.NEW_HERE].orEmpty()) }
     var version by rememberSaveable { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -126,7 +127,7 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
     var said by remember { mutableStateOf(FormRecordBody()) }
     var reload by remember { mutableIntStateOf(0) }
 
-    fun form() = WorkerForm(name, phone, noPhone, age, term, language.ifBlank { old[WorkerForm.LANGUAGE].orEmpty() })
+    fun form() = WorkerForm(name, phone, noPhone, age, term, language.ifBlank { old[WorkerForm.LANGUAGE].orEmpty() }, newHere)
     fun work(block: suspend () -> Unit) {
         busy = true
         error = null
@@ -188,7 +189,7 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
         if (version == 0) work {
             val b = app.core.api.bundle(onServer.id)
             val f = WorkerForm.of { key -> b.value(key) }
-            name = f.name; phone = f.phone; noPhone = f.noPhone; age = f.age; term = f.term; language = f.language
+            name = f.name; phone = f.phone; noPhone = f.noPhone; age = f.age; term = f.term; language = f.language; newHere = f.newHere
             version = b.version
             if (reload > 0) error = changed
         }
@@ -226,7 +227,11 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
                     Choice(term == "1y", stringResource(R.string.f_term_1)) { term = "1y" }
                     Choice(term == "5y", stringResource(R.string.f_term_5)) { term = "5y" }
                     if (onServer == null) {
-                        BigButton(stringResource(R.string.f_next), { step = SIGN }, enabled = form().complete)
+                        // asked while the worker is there: a name that another district has too would keep the form waiting later
+                        Text(stringResource(R.string.f_new_here), style = MaterialTheme.typography.titleMedium)
+                        Choice(newHere == "yes", stringResource(R.string.f_new_here_yes)) { newHere = "yes" }
+                        Choice(newHere == "no", stringResource(R.string.f_new_here_no)) { newHere = "no" }
+                        BigButton(stringResource(R.string.f_next), { step = SIGN }, enabled = form().complete && newHere.isNotEmpty())
                     } else {
                         BigButton(stringResource(R.string.f_form_finish), icon = Icons.Filled.Check, enabled = !busy && version > 0 && form().complete, onClick = { make(FormRecordBody()) })
                         clash?.let { c ->

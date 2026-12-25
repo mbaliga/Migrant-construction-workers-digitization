@@ -361,6 +361,7 @@ def form(name, phone, asks=False):
     fill(2, '34')
     shell('input', 'keyevent', '111')
     tap('^1 year$', scroll=True)
+    tap('^No, this is the first time$', scroll=True)
     shot('field-form')
     tap('^Next$', scroll=True)
     sign(asks)

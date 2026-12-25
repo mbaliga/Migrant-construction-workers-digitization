@@ -450,6 +450,8 @@ class WorkerService(
             named.update("INSERT INTO change_log (entity, entity_id, region_id, op, version) SELECT 'worker', id, CAST(:old AS uuid), 'update', version FROM worker WHERE id = :w", p)
             for (t in listOf("dependant", "nominee", "enrollment", "consent", "claim")) for (r in listOf("old", "new"))
                 named.update("INSERT INTO change_log (entity, entity_id, region_id, op, version) SELECT '$t', id, CAST(:$r AS uuid), 'update', version FROM $t WHERE worker_id = :w", p)
+            // their forms are part of the record: read there from now on, and no longer here
+            named.update("UPDATE capture_bundle SET region_id = :new WHERE worker_id = :w", p)
             named.update("UPDATE conflict_review SET region_id = :new, version = version + 1 WHERE worker_id = :w AND status = 'open'", p)
             events.eligibilityRecompute(id, "worker.moved")
             name

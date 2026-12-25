@@ -133,11 +133,11 @@ final class APITests: XCTestCase {
     func testClaimNomineeConsentAndDetails() async throws {
         let (api, _, _) = try await signedIn()
         await refused(422) { _ = try await api.startClaim("FUNERAL_EXPENSES") } // the family's, after the worker's death
-        let claim = try await api.startClaim("EDU_SCHOLARSHIP")
+        let claim = try await api.startClaim("HOSPITAL")
         XCTAssertEqual(claim.status, "draft")
-        let chip = try await api.schemes().value.first { $0.schemeCode == "EDU_SCHOLARSHIP" }
+        let chip = try await api.schemes().value.first { $0.schemeCode == "HOSPITAL" }
         XCTAssertEqual(chip?.stateChip, "claim_in_progress")
-        await refused(422) { _ = try await api.startClaim("EDU_SCHOLARSHIP") }
+        await refused(422) { _ = try await api.startClaim("HOSPITAL") }
 
         let old = try await api.nominees().value
         let new = [NomineeDraft(name: "Asha", relation: .daughter, share: "33.33", age: "12", guardian: "Raju"), NomineeDraft(name: "Kiran", relation: .son, share: "66.67", age: "20")].compactMap(\.input)

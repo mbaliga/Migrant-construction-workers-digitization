@@ -134,7 +134,7 @@ fun ClaimStartScreen(code: String?, onBack: () -> Unit, onStarted: (String) -> U
     val active = (load.state as? Load.Ready<List<SchemeChip>>)?.value.orEmpty()
     val chosen = picked ?: active.firstOrNull { it.schemeCode == code }.takeIf { code != null && picked == null && message == null }
     if (chosen != null) {
-        FullSheetConfirm(stringResource(R.string.w_claim_start_confirm, benefitName(chosen.schemeCode, chosen.name)), stringResource(R.string.w_start_claim), onConfirm = {
+        FullSheetConfirm(listOfNotNull(stringResource(R.string.w_claim_start_confirm, benefitName(chosen.schemeCode, chosen.name)), benefitCondition(chosen.schemeCode)).joinToString("\n\n"), stringResource(R.string.w_start_claim), onConfirm = {
             scope.launch {
                 try {
                     val claim = app.core.api.createClaim(ClaimCreateRequest(workerId = app.workerId ?: return@launch, schemeCode = chosen.schemeCode, claimantType = "worker"))

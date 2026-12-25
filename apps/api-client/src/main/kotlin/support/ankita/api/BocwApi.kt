@@ -357,7 +357,7 @@ class BocwApi(
     })
 
     /** Forms that are filled in and that nobody has sent to the board yet, renewals too: a list to work on. */
-    suspend fun formsToSend(): RecordPage = send("GET", "/v1/records?card_status=filled&limit=100")
+    suspend fun formsToSend(): RecordPage = send("GET", url("/v1/records") { addQueryParameter("card_status", "filled"); addQueryParameter("limit", "100") })
 
     suspend fun workerRecord(id: String): WorkerRecord = send("GET", "/v1/workers/${seg(id)}/record")
 
@@ -425,8 +425,10 @@ class BocwApi(
 
     fun currentSession(): Session? = tokens.current()
 
-    private fun url(path: String, query: HttpUrl.Builder.() -> Unit = {}): HttpUrl =
-        base.newBuilder().addEncodedPathSegments(path.trimStart('/')).apply(query).build()
+    private fun url(path: String, query: HttpUrl.Builder.() -> Unit = {}): HttpUrl {
+        require('?' !in path) { "a question belongs in query: as part of the path it is sent as %3F and nothing is found" }
+        return base.newBuilder().addEncodedPathSegments(path.trimStart('/')).apply(query).build()
+    }
 
     private fun seg(s: String): String {
         require(s.isNotEmpty() && s.all { it.isLetterOrDigit() || it == '-' || it == '_' }) { "invalid path segment" }

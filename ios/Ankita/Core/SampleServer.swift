@@ -224,7 +224,10 @@ actor SampleServer: Transport {
                 scheme("DEATH_NATURAL", "cash", state("active"), new ? wait : "active"),
                 scheme("DEATH_ACCIDENTAL", "cash", state("active"), new ? wait : "active"),
                 scheme("FUNERAL_EXPENSES", "cash", state("active"), new ? wait : "active"),
-                scheme("EDU_SCHOLARSHIP", "cash", state("active"), new ? wait : "active_unlocked"),
+                scheme("HOSPITAL", "cash", state("active"), new ? wait : "active"),
+                scheme("DISABILITY", "cash", state("active"), new ? wait : "active"),
+                scheme("DISABILITY_AIDS", "in-kind", state("active"), new ? wait : "active"),
+                scheme("SKILL_TRAINING", "in-kind", state("active"), new ? wait : "active"),
                 scheme("MATERNITY", "cash", state(woman ? "claimed" : "unlocks_on"), new ? wait : woman ? "claimed" : wait, opens: day(120)),
                 scheme("MARRIAGE_ASSISTANCE", "cash", state("unlocks_on"), wait, opens: day(120)),
                 scheme("PENSION", "cash", "not_eligible", "unlock_age"),
@@ -239,8 +242,8 @@ actor SampleServer: Transport {
                                status: new ? "submitted" : "approved")],
             consents: [Consent(id: "c1", purpose: "enrollment", givenAt: day(-55)), Consent(id: "c2", purpose: "benefit_tracking", givenAt: day(-55))],
             claims: new ? [] : [
-                Claim(id: "k1", schemeCode: "EDU_SCHOLARSHIP", filedOn: day(-21), status: "under_review", boardRefNo: "SAMPLE-104"),
-                Claim(id: "k2", schemeCode: woman ? "MATERNITY" : "EDU_SCHOLARSHIP", filedOn: day(-210), status: "paid", boardRefNo: "SAMPLE-061"),
+                Claim(id: "k1", schemeCode: "HOSPITAL", filedOn: day(-21), status: "under_review", boardRefNo: "SAMPLE-104"),
+                Claim(id: "k2", schemeCode: woman ? "MATERNITY" : "HOSPITAL", filedOn: day(-210), status: "paid", boardRefNo: "SAMPLE-061"),
             ],
             // Handed over, not handed over, and nobody wrote it down: the three things the NGO's list can say
             record: WorkerRecord(name: given + " Sample", registrationNo: number, receiptNo: new ? "SAMPLE-R-000\(n)" : nil, cardStatus: new ? "waiting" : "approved",

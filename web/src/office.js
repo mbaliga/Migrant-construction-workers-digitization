@@ -203,7 +203,7 @@ window.AnkitaOffice = function (app) {
         return '<form class="search person" novalidate' + (p ? ' data-id="' + esc(p.id) + '" data-kind="' + p.kind + '" data-version="' + p.version + '"' : '') + '><label class="wide">Name<input name="name" maxlength="200" autocomplete="off" value="' + esc(p ? p.name : '') + '"></label>' +
           '<label class="wide">' + (p && p.phone ? 'New mobile number, or leave empty to keep the one that ends in ' + esc(p.phone) : 'Mobile number') + '<input name="phone" type="tel" inputmode="numeric" maxlength="16" autocomplete="off"></label>' +
           '<label class="wide">Role<select name="role_id">' + (p ? '' : option('', 'Choose a role')) + may.map(function (x) { return option(x.id, x.name, p && p.role_id === x.id); }).join('') + '</select></label><fieldset class="wide where"></fieldset>' +
-          (p ? tickbox('active', '1', 'May sign in', p.active) : '') + '<p class="wrong wide" role="alert"></p><button class="btn" type="submit">' + (p ? 'Save' : 'Add') + '</button>' + (p && p.phone && p.active ? '<button class="btn quiet" type="button" data-newpin="' + esc(p.id) + '">Let them make a new PIN</button>' : '') + (p ? '<button class="btn quiet" type="button" data-shut>Close</button>' : '') + '</form>';
+          (p ? tickbox('active', '1', 'May sign in', p.active) : '') + '<p class="wrong wide" role="alert"></p><button class="btn" type="submit">' + (p ? 'Save' : 'Add') + '</button>' + (p && p.phone && p.active ? '<button class="btn quiet" type="button" data-newpin="' + esc(p.id) + '">Let them make a new PIN</button>' : '') + (p && p.active && !p.you ? '<button class="btn quiet" type="button" data-lost="' + esc(p.id) + '">Their phone is lost</button>' : '') + (p ? '<button class="btn quiet" type="button" data-shut>Close</button>' : '') + '</form>';
       }
       // Where: one district for the field, any number for the office, everywhere for an admin.
       function whereFor(f, chosen) {
@@ -234,6 +234,7 @@ window.AnkitaOffice = function (app) {
         if ((id = b.getAttribute('data-role'))) { box = main.querySelector('#role'); box.innerHTML = '<div class="record"><h3>' + esc(role(id).name) + '</h3>' + roleForm(role(id)) + '</div>'; permsFor(box.querySelector('form'), role(id)); box.focus(); }
         if (b.hasAttribute('data-shut')) b.closest('.record').remove();
         if ((id = b.getAttribute('data-newpin'))) send(b.form, function () { return app.api('POST', '/v1/admin/access/people/' + b.form.getAttribute('data-kind') + '/' + id + '/setup').then(function () { return again('The old PIN has stopped working. They have 7 days to make a new one at the next sign-in.'); }); });
+        if ((id = b.getAttribute('data-lost'))) send(b.form, function () { return app.api('POST', '/v1/admin/access/people/' + b.form.getAttribute('data-kind') + '/' + id + '/lost-phone').then(function () { return again('Signed out everywhere, and the app on that phone is closed. They sign in again on another phone, with a new SIM for the same number and their PIN. If the PIN may be known too, press Change and then the button for a new PIN.'); }); });
         if ((id = b.getAttribute('data-unrole'))) send(b.form, function () { return app.api('DELETE', '/v1/admin/access/roles/' + id).then(function () { return again('The role is gone.'); }); });
       });
       root.addEventListener('submit', function (e) {
@@ -545,7 +546,7 @@ window.AnkitaOffice = function (app) {
   var go = function (view) { return { figures: figures, claims: claims, forms: forms, sites: sites, changes: changes, people: people, deleting: deleting }[view](); };
 
   /* ---------- the page ---------- */
-  var SCHEME = { DEATH_NATURAL: 'When a worker dies', DEATH_ACCIDENTAL: 'Death in an accident', FUNERAL_EXPENSES: 'Last rites', EDU_SCHOLARSHIP: 'Children’s education', MATERNITY: 'Childbirth', MARRIAGE_ASSISTANCE: 'Marriage', PENSION: 'Pension' };
+  var SCHEME = { DEATH_NATURAL: 'When a worker dies', DEATH_ACCIDENTAL: 'Death in an accident', FUNERAL_EXPENSES: 'Last rites', EDU_SCHOLARSHIP: 'Children’s education', MATERNITY: 'Childbirth', MARRIAGE_ASSISTANCE: 'Marriage', PENSION: 'Pension', HOSPITAL: 'Hospital', DISABILITY: 'Disability', DISABILITY_AIDS: 'Aids for disability', SKILL_TRAINING: 'Skill training' };
   var where = app.me.all_regions ? 'All districts' : app.me.regions.map(function (r) { return r.district || r.state; }).slice(0, 4).join(', ') + (app.me.regions.length > 4 ? ' and ' + (app.me.regions.length - 4) + ' more' : ''), turn = 0;
   function choose(p, el) {
     main.querySelectorAll('.periods button').forEach(function (b) { b.setAttribute('aria-pressed', b === el); }); main.querySelectorAll('.periods select').forEach(function (s) { s.classList.toggle('on', s === el); if (s !== el) s.value = ''; });

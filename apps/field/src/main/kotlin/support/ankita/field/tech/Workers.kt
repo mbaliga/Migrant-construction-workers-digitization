@@ -367,7 +367,6 @@ fun WorkerDetailScreen(id: String, onBack: () -> Unit) {
     val context = LocalContext.current
     val row = remember(id) { app.mirror.get("worker", id) }
     var trade by remember { mutableStateOf(row?.str("trade").orEmpty()) }
-    var district by remember { mutableStateOf(row?.str("present_district").orEmpty()) }
     var saved by remember { mutableStateOf(false) }
     val remoteName = rememberLoad(id, row == null) { if (row == null) app.core.api.worker(id).value.fullName else null }
     val schemes = rememberLoad(id) { app.core.api.workerSchemes(id) }
@@ -377,14 +376,14 @@ fun WorkerDetailScreen(id: String, onBack: () -> Unit) {
         ProvenanceTag(onPhone = row != null)
         if (row != null && !readOnly) {
             InputField(trade, { trade = it.take(60); saved = false }, stringResource(R.string.f_trade))
-            InputField(district, { district = it.take(60); saved = false }, stringResource(R.string.f_district))
+            row.str("present_district")?.let { Text(stringResource(R.string.f_district) + ": " + it, style = MaterialTheme.typography.bodyLarge) }
+            Text(stringResource(R.string.f_moved_district))
             if (saved) {
                 StateChip(StateGlyph.HALF, stringResource(R.string.f_queued))
             } else {
                 BigButton(stringResource(R.string.f_save_offline), icon = Icons.Filled.Check, onClick = {
                     val patch = buildMap {
                         if (trade != row.str("trade").orEmpty()) put("trade", JsonPrimitive(trade.trim()))
-                        if (district != row.str("present_district").orEmpty()) put("present_district", JsonPrimitive(district.trim()))
                     }
                     if (patch.isNotEmpty()) {
                         val p = JsonObject(patch)

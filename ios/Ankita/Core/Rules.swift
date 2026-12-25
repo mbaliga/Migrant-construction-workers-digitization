@@ -252,6 +252,10 @@ enum SchemeLook {
         case "MATERNITY": "birth"
         case "MARRIAGE_ASSISTANCE": "marriage"
         case "PENSION": "pension"
+        case "HOSPITAL": "hospital"
+        case "DISABILITY": "disability"
+        case "DISABILITY_AIDS": "aids"
+        case "SKILL_TRAINING": "training"
         default: "benefits"
         }
     }
@@ -259,10 +263,16 @@ enum SchemeLook {
     private static let names = [
         "DEATH_NATURAL": "b_death_nat", "DEATH_ACCIDENTAL": "b_death_acc", "FUNERAL_EXPENSES": "b_funeral", "EDU_SCHOLARSHIP": "b_school",
         "MATERNITY": "b_birth", "MARRIAGE_ASSISTANCE": "b_marriage", "PENSION": "b_pension",
+        "HOSPITAL": "b_hospital", "DISABILITY": "b_disability", "DISABILITY_AIDS": "b_aids", "SKILL_TRAINING": "b_training",
     ]
 
     static func name(_ code: String, _ words: Words, server: String? = nil) -> String {
         names[code].map { words($0) } ?? server ?? words("m_benefits")
+    }
+
+    /// Who it is for or when, in the website's words: "you can ask" is only half of it for money that comes after an accident.
+    static func condition(_ code: String, _ words: Words) -> String? {
+        names[code].map { $0 + "_p" }.flatMap { words.has($0) ? words($0) : nil }
     }
 
     /// The reason in the worker's language when the server's code is known, otherwise the server's own sentence.

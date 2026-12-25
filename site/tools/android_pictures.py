@@ -14,7 +14,7 @@ from fontTools.svgLib.path import parse_path
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = ROOT / 'apps/core-android/src/main/res/drawable'
-NAMES = ['birth', 'marriage', 'pension', 'benefits', 'death', 'accident', 'funeral', 'training', 'woman', 'cheat', 'help', 'form', 'renew', 'nominee',
+NAMES = ['birth', 'marriage', 'pension', 'benefits', 'death', 'accident', 'funeral', 'training', 'hospital', 'disability', 'aids', 'woman', 'cheat', 'help', 'form', 'renew', 'nominee',
          # with no ground, for the top of a page (site/BRAND.md)
          'workerclear', 'fieldclear', 'smsclear', 'codeclear', 'secretclear', 'deskclear']
 INHERITED = ('fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'fill-opacity', 'stroke-opacity', 'opacity')

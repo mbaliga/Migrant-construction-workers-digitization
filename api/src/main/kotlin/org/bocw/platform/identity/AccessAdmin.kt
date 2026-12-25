@@ -278,6 +278,8 @@ class AccessAdminService(
                         WHERE id = ? AND version = ? AND deleted_at IS NULL""",
                     name, role.base.wire, custom, regions?.toTypedArray(), phone?.let { encPhone(kind, id, it) }, bidx, role.id == cur.roleId, if (active) "active" else "disabled", ts(clock.instant()), id, version,
                 )
+                // the check-in belongs to a site of the district they leave: left open, it would block every check-in in the new one
+                if (changed == 1 && kind == "field" && regions != null && regions.toSet() != cur.regionIds.toSet()) endShift(jdbc, id, ts(clock.instant()))
                 // a field tech who is switched off is stopped on every phone at once
                 if (changed == 1 && kind == "field" && !active) jdbc.update("UPDATE device SET revoked_at = ?, version = version + 1 WHERE tech_id = ? AND revoked_at IS NULL", ts(clock.instant()), id)
                 changed
@@ -303,6 +305,16 @@ class AccessAdminService(
         pins.open(bidx, a.subject, replace = true)
         people().filter { it.kind == kind && it.id == id }.forEach { endSessions(it.kind, it.id, "pin_reset") }
         audit.record("staff.open_setup", kind, id)
+        return find(kind, id)
+    }
+
+    /** The phone is lost or stolen: its key opens nothing any more. The number and the PIN stay; the next sign-in, on another phone, makes a new key. */
+    fun lostPhone(kind: String, id: UUID): PersonView {
+        admin()
+        find(kind, id)
+        if (kind == "field") rls.run(RlsContext.system()) { jdbc.update("UPDATE device SET revoked_at = ?, version = version + 1 WHERE tech_id = ? AND revoked_at IS NULL", ts(clock.instant()), id) }
+        endSessions(kind, id, "phone_lost")
+        audit.record("staff.lost_phone", kind, id)
         return find(kind, id)
     }
 
@@ -389,4 +401,8 @@ class AccessAdminController(private val access: AccessAdminService) {
     @PostMapping("/people/{kind}/{id}/setup")
     @Operation(summary = "Lost PIN: let this person make a new one within seven days")
     fun openSetup(@PathVariable kind: String, @PathVariable id: UUID): PersonView = access.openSetup(kind, id)
+
+    @PostMapping("/people/{kind}/{id}/lost-phone")
+    @Operation(summary = "Lost or stolen phone: sign it out and close the app on it", description = "Ends every session and takes the phone's signing key away. The number and the PIN stay. Forms that this phone had not sent are lost with it.")
+    fun lostPhone(@PathVariable kind: String, @PathVariable id: UUID): PersonView = access.lostPhone(kind, id)
 }

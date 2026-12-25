@@ -21,7 +21,6 @@
     <string name="w_q_claim">میری درخواست کا کیا ہوا؟</string>
     <string name="w_q_renew">کارڈ رینیو کیسے کراؤں؟</string>
     <string name="w_q_nominee">میرے بعد پیسے کس کو ملیں گے؟</string>
-    <string name="w_q_school">بچے کے اسکول کے لیے پیسے</string>
     <string name="w_q_help">مجھے کسی سے بات کرنی ہے</string>
     <string name="w_help_complaint">انکیتا کی شکایت</string>
     <string name="w_help_complaint_soon">ہمارے شکایت سننے والے افسر کا نام اور نمبر جلد ہی یہاں آئے گا۔</string>
@@ -41,6 +40,16 @@
     <string name="w_consent_ask">ہمارے کارکن آپ کا فارم بھرتے وقت آپ سے یہ پوچھیں گے۔</string>
     <string name="w_b_marriage">شادی</string>
     <string name="w_b_pension">پنشن</string>
+    <string name="w_b_hospital">اسپتال</string>
+    <string name="w_b_disability">معذوری</string>
+    <string name="w_b_aids">معذوری میں کام آنے والا سامان</string>
+    <string name="w_b_training">ہنر کی ٹریننگ</string>
+    <string name="w_b_birth_p">مزدور عورت، مزدور کی بیوی، یا مزدور کی 2 بیٹیوں تک کے لیے۔ زیادہ سے زیادہ 2 بار بچہ ہونے پر۔</string>
+    <string name="w_b_marriage_p">اس مزدور عورت کے لیے جس کی شادی ابھی نہیں ہوئی۔ مزدور کی 2 بیٹیوں تک کے لیے بھی۔</string>
+    <string name="w_b_hospital_p">جب آپ ایکسیڈنٹ کے بعد، یا ایسی بیماری میں جو ٹھیک نہیں ہو سکتی، اسپتال میں بھرتی ہوں۔</string>
+    <string name="w_b_disability_p">جب ایکسیڈنٹ کی وجہ سے آپ عمر بھر کے لیے معذور ہو جائیں۔</string>
+    <string name="w_b_aids_p">ایسا سامان جس سے معذور مزدور کو مدد ملے۔</string>
+    <string name="w_b_training_p">مزدور کے گھر والوں کے لیے۔</string>
     <string name="w_r_active">آپ یہ مانگ سکتے ہیں۔ فیصلہ بورڈ کرتا ہے۔</string>
     <string name="w_r_active_unlocked">انتظار کا وقت پورا ہو گیا۔ فیصلہ بورڈ کرتا ہے۔</string>
     <string name="w_r_unlock_wait">کارڈ بننے کے بعد کچھ وقت رکنا پڑتا ہے۔</string>

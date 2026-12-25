@@ -70,7 +70,7 @@ final class RulesTests: XCTestCase {
 
     func testAClaimCanBeStartedInTheMonthACardMustBeRenewed() {
         func can(_ code: String, _ chip: String, _ state: String? = "active") -> Bool { SchemeState.canAsk(SchemeChip(schemeCode: code, name: code, stateChip: chip, state: state)) }
-        XCTAssertTrue(can("PENSION", "active") && can("EDU_SCHOLARSHIP", "renewal_due"))
+        XCTAssertTrue(can("PENSION", "active") && can("HOSPITAL", "renewal_due"))
         XCTAssertFalse(can("DEATH_NATURAL", "renewal_due") || can("PENSION", "claim_in_progress") || can("PENSION", "claimed") || can("PENSION", "not_eligible", "not_eligible") || can("PENSION", "active", nil))
     }
 

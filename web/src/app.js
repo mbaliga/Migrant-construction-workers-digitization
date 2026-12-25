@@ -123,13 +123,14 @@
   }
 
   // Benefits by the server's code: picture, and the name in this language.
-  var SCHEMES = { DEATH_NATURAL: ['death', 'b_death'], DEATH_ACCIDENTAL: ['accident', 's_accident'], FUNERAL_EXPENSES: ['funeral', 'b_funeral'], EDU_SCHOLARSHIP: ['training', 's_scholarship'], MATERNITY: ['birth', 'b_birth'], MARRIAGE_ASSISTANCE: ['marriage', 'b_marriage'], PENSION: ['pension', 'b_pension'] };
+  var SCHEMES = { DEATH_NATURAL: ['death', 'b_death'], DEATH_ACCIDENTAL: ['accident', 's_accident'], FUNERAL_EXPENSES: ['funeral', 'b_funeral'], EDU_SCHOLARSHIP: ['training', 's_scholarship'], MATERNITY: ['birth', 'b_birth'], MARRIAGE_ASSISTANCE: ['marriage', 'b_marriage'], PENSION: ['pension', 'b_pension'],
+    HOSPITAL: ['hospital', 'b_hospital'], DISABILITY: ['disability', 'b_disability'], DISABILITY_AIDS: ['aids', 'b_aids'], SKILL_TRAINING: ['training', 'b_training'] };
   var schemeName = function (code, name) { return SCHEMES[code] ? esc(T[SCHEMES[code][1]]) : esc(name || code); };
   var schemePic = function (code) { return PIC[(SCHEMES[code] || ['benefits'])[0]]; };
 
   function cardState(list) {
     var now = today(), by = function (s) { return list.filter(function (e) { return s.indexOf(e.status) >= 0; }); };
-    var held = by(['approved', 'lapsed']).filter(function (e) { return e.valid_until; }).sort(function (a, b) { return a.valid_until < b.valid_until ? 1 : -1; })[0];
+    var held = by(['approved', 'lapsed']).filter(function (e) { return e.valid_until; }).sort(function (a, b) { return (b.status === 'approved') - (a.status === 'approved') || (a.valid_until < b.valid_until ? 1 : -1); })[0];   // a card that holds, before one that is over
     var sent = by(['submitted'])[0] ? 'checked' : by(['captured'])[0] ? 'filled' : null;
     if (held && held.status === 'approved' && held.valid_until >= now) return sent || !(held.renewal_due_on && held.renewal_due_on <= now) ? ['ok', held, sent] : ['soon', held];   // nobody is told to renew a second time
     if (sent) return [sent];
@@ -146,12 +147,13 @@
   function workerHome(me) {
     var id = me.subject;
     return Promise.all([get('/v1/workers/' + id), get('/v1/workers/' + id + '/enrollments'), get('/v1/me/schemes'), get('/v1/claims?limit=50'), get('/v1/me/record'), get('/v1/me/erasure')]).then(function (r) {
-      var who = r[0], rec = r[4], card = cardState(r[1]); if (card[0] === 'none') card = listState(rec);
+      var who = r[0], rec = r[4], card = cardState(r[1]); if (card[0] === 'none' || (card[0] === 'refused' && rec.card_status === 'approved')) card = listState(rec);   // a refused renewal takes away no card that the list still has
       var k = card[0], e = card[1], until = e && e.valid_until && day(e.valid_until), groups = { now_h: [], with_h: [], family_h: [], later_h: [], open_h: [], got_h: [], not_h: [] };
       r[2].forEach(function (s) {
         var c = s.state_chip, g = c === 'active' || c === 'renewal_due' ? 'now_h' : c === 'claim_in_progress' ? 'with_h' : c === 'unlocks_on' ? 'later_h' : c === 'claimed' ? 'got_h' : ASK_US.indexOf(s.reason_code) >= 0 ? 'open_h' : 'not_h';
         if (g === 'now_h' && /^(DEATH|FUNERAL)_/.test(s.scheme_code) && who.status !== 'deceased') g = 'family_h';   // the worker is covered, but it is not theirs to ask for
         var why = c === 'unlocks_on' && s.unlocks_on ? say('p', 'opens', '', day(s.unlocks_on)) : g === 'later_h' || g === 'open_h' || g === 'not_h' ? (T['r_' + s.reason_code] ? say('p', 'r_' + s.reason_code) : '') : '';
+        if (g === 'now_h' && SCHEMES[s.scheme_code] && T[SCHEMES[s.scheme_code][1] + '_p']) why = say('p', SCHEMES[s.scheme_code][1] + '_p');   // who it is for or when: "you can ask" is only half of it
         var nominees = (s.nominee_display || []).map(function (n) { return '<li>' + esc(n.name) + ' <bdi>' + esc(n.share_percent) + '%</bdi></li>'; }).join('');
         groups[g].push('<li>' + schemePic(s.scheme_code) + '<div><h3 data-say>' + schemeName(s.scheme_code, s.name) + '</h3>' + why + (nominees ? '<p class="soft">' + esc(T.nom_h) + '</p><ul class="nominees">' + nominees + '</ul>' : '') + '</div></li>');
       });

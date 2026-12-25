@@ -155,7 +155,7 @@ class NightlyEligibilityJob(
                 val rows = named.query(
                     """INSERT INTO eligibility_notice (worker_id, kind, ref_id, ref_date)
                        SELECT e.worker_id, 'scheme_unlocked', e.scheme_id, e.unlocks_on
-                         FROM eligibility e JOIN worker ON worker.id = e.worker_id
+                         FROM eligibility e JOIN worker ON worker.id = e.worker_id JOIN scheme ON scheme.id = e.scheme_id AND NOT scheme.when_needed
                         WHERE e.state = 'active' AND e.unlocks_on BETWEEN :from AND :today AND worker.deleted_at IS NULL AND worker.status <> 'deceased' AND ${EligibilityRecomputeService.TRACKED}
                           AND NOT EXISTS (SELECT 1 FROM eligibility_notice n WHERE n.worker_id = e.worker_id AND n.kind = 'scheme_unlocked'
                                            AND n.ref_id = e.scheme_id AND n.ref_date = e.unlocks_on)
