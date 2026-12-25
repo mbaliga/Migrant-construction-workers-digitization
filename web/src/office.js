@@ -142,9 +142,9 @@ window.AnkitaOffice = function (app) {
   var GOT = { yes: 'Yes', no: 'No', unknown: 'Not written down' }, CHECK = { registration_clash: 'The card number is also on somebody else', registration_odd: 'The card number is not written as usual', maybe_twice: 'Maybe listed twice' };
   var pick = function (name, label, map) { return '<label>' + label + '<select name="' + name + '"><option value="">Any</option>' + Object.keys(map).map(function (k) { return '<option value="' + k + '">' + map[k] + '</option>'; }).join('') + '</select></label>'; };
   function recordsPart(sum) {
-    var t = sum.total, line = function (r) { return '<tr><td>' + esc(r.district || 'Not written down') + '</td>' + [r.workers, r.approved, r.card_received, r.waiting, r.needs_check, r.without_phone].map(function (v) { return '<td>' + show(v) + '</td>'; }).join('') + '</tr>'; };
+    var t = sum.total, line = function (r) { return '<tr><td>' + esc(r.district || 'Not written down') + '</td>' + [r.workers, r.approved, r.card_received, r.to_send, r.waiting, r.needs_check, r.without_phone].map(function (v) { return '<td>' + show(v) + '</td>'; }).join('') + '</tr>'; };
     return '<section class="records"><div class="wrap"><h2>Workers and their cards</h2><p>' + show(t.workers) + ' workers. ' + show(t.approved) + ' cards approved, and ' + show(t.card_received) + ' written down as received.</p>' +
-      '<div class="scroll by-district"><table><thead><tr><th scope="col">District</th><th scope="col">Workers</th><th scope="col">Approved</th><th scope="col">Card received</th><th scope="col">With the board</th><th scope="col">To check</th><th scope="col">No mobile</th></tr></thead><tbody>' + sum.districts.map(line).join('') + '</tbody></table></div>' +
+      '<div class="scroll by-district"><table><thead><tr><th scope="col">District</th><th scope="col">Workers</th><th scope="col">Approved</th><th scope="col">Card received</th><th scope="col">Not sent yet</th><th scope="col">With the board</th><th scope="col">To check</th><th scope="col">No mobile</th></tr></thead><tbody>' + sum.districts.map(line).join('') + '</tbody></table></div>' +
       '<form id="search" class="search" novalidate><label class="wide">Card number, phone number or full name<input name="q" autocomplete="off" spellcheck="false" maxlength="80"></label>' + pick('card_status', 'Card', CARD) + pick('card_received', 'Received', GOT) +
       '<label class="tick"><input type="checkbox" name="needs_check"> Only records to check</label><button class="btn" type="submit">Search</button></form><div id="hits" aria-live="polite"></div></div></section>';
   }
@@ -155,7 +155,7 @@ window.AnkitaOffice = function (app) {
     return app.api('GET', '/v1/records?' + p).then(function (l) {
       if (!l.items.length) { hits.innerHTML = '<p class="empty">No worker in your districts fits this.</p>'; return; }
       hits.innerHTML = '<p class="soft">Names are shortened here. Every record you open is logged.</p><div class="scroll"><table class="hits"><thead><tr><th scope="col">Name</th><th scope="col">Record</th><th scope="col">District</th><th scope="col">Card</th><th scope="col">Received</th><th scope="col">Last camp</th><th scope="col">To check</th></tr></thead><tbody>' +
-        l.items.map(function (r) { return '<tr><td>' + esc(r.display_name) + '</td><td><button class="btn quiet small" type="button" data-open="' + esc(r.worker_id) + '">Open</button></td><td>' + esc(r.district || '') + '</td><td>' + CARD[r.card_status] + '</td><td>' + GOT[r.card_received] + '</td><td>' + (r.last_camp ? nice(r.last_camp, true) : '-') + '</td><td>' + (r.needs_check.map(function (c) { return CHECK[c] || esc(c); }).join('. ') || '-') + '</td></tr>'; }).join('') +
+        l.items.map(function (r) { return '<tr><td>' + esc(r.display_name) + '</td><td><button class="btn quiet small" type="button" data-open="' + esc(r.worker_id) + '">Open</button></td><td>' + esc(r.district || '') + '</td><td>' + CARD[r.card_status] + (r.form_on_its_way && ['filled', 'waiting'].indexOf(r.card_status) < 0 ? '. A new form is ' + (r.form_on_its_way === 'filled' ? 'filled in, not sent yet' : 'with the board') : '') + '</td><td>' + GOT[r.card_received] + '</td><td>' + (r.last_camp ? nice(r.last_camp, true) : '-') + '</td><td>' + (r.needs_check.map(function (c) { return CHECK[c] || esc(c); }).join('. ') || '-') + '</td></tr>'; }).join('') +
         '</tbody></table></div>' + (l.has_more ? '<p><button class="btn quiet" type="button" data-more="' + esc(l.next_after) + '">Next 25</button></p>' : '') + '<div id="one" tabindex="-1"></div>';
     });
   }
@@ -182,7 +182,7 @@ window.AnkitaOffice = function (app) {
     export_data: 'Download data', view_social_category: 'See the social category', confirm_erase: 'Say yes for the field team when a record is deleted for good', manage_users: 'Manage people and roles, and finish deleting a record' };
   var BASE = { super_admin: 'Everywhere, on the web', state_admin: 'A whole state, on the web', district_coordinator: 'Chosen districts, on the web', field_tech: 'One district, in the Field app and on the web' };
   var PINS = { set: 'Made', open: 'Can make one now', closed: 'Ran out of time' };
-  var REFUSED = { duplicate_phone: 'Somebody with this mobile number is on the list already.', duplicate_name: 'There is a role with this name already.', role_in_use: 'Give the people with this role another one first.', own_access: 'Another admin has to change your own access.', last_admin: 'There has to be at least one admin.',
+  var REFUSED = { already_resolved: 'Somebody has decided about this already. Open this page again.', patch_unavailable: 'The change can no longer be read.', duplicate_phone: 'Somebody with this mobile number is on the list already.', duplicate_name: 'There is a role with this name already.', role_in_use: 'Give the people with this role another one first.', own_access: 'Another admin has to change your own access.', last_admin: 'There has to be at least one admin.',
     version_conflict: 'Somebody else changed this. Open it again.', checks_missing: 'Somebody else has to say yes first. Open this page again.', approved_already: 'Another admin has approved already. Open this page again to finish it.', not_family: 'The worker answers for themselves here.', same_person: 'Each yes has to come from a different person.', worker_hidden: 'This record is hidden. Bring it back first, so that the worker can sign in and say yes.', already_asked: 'Somebody has asked for this already.', person_off: 'Switch this person on first.', claim_exists: 'There is an open claim for this already.', scheme_not_active: 'This is not open for this worker now. Open the record again.', claim_not_draft: 'This claim has gone to the board already. Open this page again.', invalid_transition: 'Somebody else changed this claim. Open this page again.', nominee_chosen: 'The worker chose a nominee before they died. That stays.', claim_filed: 'The family’s claim is with the board. Take the claim back first.', birth_date_known: 'The date of birth is written down, so the age follows from it.', worker_deceased: 'The worker has died.', other_kind: 'Field and office access are kept apart. Switch this one off and add the person again.' };
   var FIELDS = { 'worker.age_declared': 'Write the age in years, 18 or more.', 'dependant.age': 'Write the age in years.', 'nominees[0].age': 'Write the age in years.', 'nominees[0].guardian_name': 'The nominee is under 18: write the name of an adult who looks after the money.', died_on: 'This date cannot be right. Look at the certificate once more.', board_ref_no: 'Write the board’s number with letters and digits only.', amount_inr: 'Write how much was paid, in whole rupees.', name: 'Write a name.', phone: 'Write a mobile number with 10 digits.', region_ids: 'Choose where this person works.', role_id: 'Choose a role.', perms: 'This role cannot do that.' };
   function refusal(e) { var f = e.more && e.more.errors && e.more.errors[0]; return REFUSED[e.code] || (f && FIELDS[f.field]) || (e.status === 422 ? 'Write a reason of at least 3 letters.' : e.status === 404 ? 'This is not in the list any more.' : app.trouble(e)); }
@@ -335,7 +335,7 @@ window.AnkitaOffice = function (app) {
   };
   function claimSteps(f, b) {
     b = b || f.querySelector('[data-to]'); var to = b.getAttribute('data-to'), why = f.elements.reason, wrong = function (text) { f.querySelector('.wrong').textContent = text; }, path = '/v1/claims/' + f.getAttribute('data-id');
-    if (b.hasAttribute('data-asks') && why.value.trim().length < 3) { why.parentNode.hidden = false; why.focus(); return wrong('Write why, in a few words. Then press “' + b.textContent + '” again.'); }
+    if (b.hasAttribute('data-asks') && why.value.trim().length < 3) { why.parentNode.hidden = false; why.previousSibling.textContent = to === 'rejected' ? 'What did the board say? The worker reads this too. Write no names.' : 'Why? Write no names.'; why.focus(); return wrong('Write why, in a few words. Then press “' + b.textContent + '” again.'); }
     var body = { version: +f.getAttribute('data-version'), status: to };
     if (b.hasAttribute('data-asks')) body.reason = why.value.trim();
     if (to === 'paid') { body.amount_inr = +f.elements.amount.value.replace(/[\s,₹]/g, ''); body.board_ref_no = f.elements.ref.value.trim(); if (!(body.amount_inr > 0) || body.amount_inr % 1) return wrong('Write how much was paid, in whole rupees.'); if (!body.board_ref_no) return wrong('Write the board’s number for the claim.'); }
@@ -358,7 +358,7 @@ window.AnkitaOffice = function (app) {
     if (!c) return '';
     var dead = c.status === 'deceased', open = c.claims.filter(function (x) { return x.status !== 'paid' && x.status !== 'rejected'; }).length, can = c.benefits.filter(function (b) { return b.claim_for; }), gaps = !c.gender || c.age === undefined || c.age === null || !c.nominees.length;
     var family = function (b) { return !dead && /^(DEATH|FUNERAL)_/.test(b.scheme_code) && (b.state_chip === 'active' || b.state_chip === 'renewal_due'); }, later = c.benefits.filter(family);
-    var rest = c.benefits.filter(function (b) { return !b.claim_for && b.state_chip !== 'claim_in_progress' && !family(b); }), at = ' data-id="' + esc(c.worker_id) + '"', who = function (p) { return esc(p.name) + ', ' + (REL[p.relation] || esc(p.relation)).toLowerCase() + (p.age === null ? '' : ', ' + p.age) + (p.is_student ? ', goes to school' + (p.school_class ? ', class ' + esc(p.school_class) : '') : ''); };
+    var rest = c.benefits.filter(function (b) { return !b.claim_for && b.state_chip !== 'claim_in_progress' && !family(b); }), at = ' data-id="' + esc(c.worker_id) + '"', who = function (p) { return esc(p.name) + ', ' + (REL[p.relation] || esc(p.relation)).toLowerCase() + (p.age === null || p.age === undefined ? '' : ', ' + p.age) + (p.is_student ? ', goes to school' + (p.school_class ? ', class ' + esc(p.school_class) : '') : ''); };
     return '<details class="step claims-of"><summary>Benefits and claims' + (open ? ': ' + open + ' open' : '') + '</summary>' + (c.stopped ? '<p class="note">The worker has stopped this: no benefits are worked out and no SMS is sent, until they say yes again.</p>' : '') +
         c.claims.map(function (x) { return claimForm(x); }).join('') +
         (can.length ? '<p class="strong">Can be asked for now</p>' + can.map(function (b) { return '<form class="search start" novalidate' + at + ' data-code="' + esc(b.scheme_code) + '" data-for="' + b.claim_for + '"><p class="wide">' + esc(b.name) + (b.claim_for === 'nominee' ? ', for the nominee' : '') + '</p>' + (b.claim_for === 'nominee' ? '<label' + (c.nominees.length < 2 ? ' hidden' : '') + '>Who asks for it<select name="who">' + c.nominees.filter(function (n) { return !b.claim_nominees || b.claim_nominees.indexOf(n.id) >= 0; }).map(function (n) { return option(n.id, n.name + (c.nominees.length > 1 ? ', ' + (+n.share_percent) + ' percent' : '')); }).join('') + '</select></label>' : '') + '<button class="btn small" type="submit">Start a claim</button><p class="wrong wide" role="alert"></p></form>'; }).join('') : '') +
@@ -430,10 +430,14 @@ window.AnkitaOffice = function (app) {
   var FORM_FIELDS = [['worker.full_name', 'Name'], ['worker.phone', 'Mobile number, or empty if they have none'], ['worker.age_declared', 'Age, 18 to 59'], ['enrollment.membership_term', 'Card for']], TERM = { '1y': '1 year', '5y': '5 years' };
   var formWhy = function (code) { return FORM_WHY[code] || 'Nobody has made a record from it yet.'; };
   function forms() {
-    return app.api('GET', '/v1/bundles?open=true&limit=100').then(function (l) {
+    return Promise.all([app.api('GET', '/v1/bundles?open=true&limit=100'), app.api('GET', '/v1/records?card_status=filled&limit=100')]).then(function (both) {
+      var l = both[0], send1 = both[1];
       app.show(frame('forms', 'Forms to finish', '<p>A form from the field becomes a worker’s record by itself. These could not, and wait for somebody to put them right.</p>') + '<section><div class="wrap">' + (!l.items.length ? '<p class="empty">No forms are waiting in your districts.</p>' :
         '<div class="scroll"><table class="hits forms"><thead><tr><th scope="col">Filled in on</th><th scope="col">Form</th><th scope="col">District</th><th scope="col">By</th><th scope="col">What is wrong</th></tr></thead><tbody>' + l.items.map(function (b) {
-          return '<tr><td>' + nice(b.captured_at.slice(0, 10), true) + '</td><td><button class="btn quiet small" type="button" data-form="' + esc(b.id) + '">Open</button></td><td>' + esc(b.district || '') + '</td><td>' + esc(b.tech_code || '') + '</td><td>' + esc(formWhy(b.record_problem)) + '</td></tr>'; }).join('') + '</tbody></table></div>') + (l.has_more ? '<p class="soft">The first 100 are shown.</p>' : '') + '<div id="form" tabindex="-1"></div></div></section></div>');
+          return '<tr><td>' + nice(b.captured_at.slice(0, 10), true) + '</td><td><button class="btn quiet small" type="button" data-form="' + esc(b.id) + '">Open</button></td><td>' + esc(b.district || '') + '</td><td>' + esc(b.tech_code || '') + '</td><td>' + esc(formWhy(b.record_problem)) + '</td></tr>'; }).join('') + '</tbody></table></div>') + (l.has_more ? '<p class="soft">The first 100 are shown.</p>' : '') + '<div id="form" tabindex="-1"></div>' +
+        '<h2>Filled in, not sent to the board yet</h2>' + (!send1.items.length ? '<p class="empty">No forms wait to be sent.</p>' : '<p>Send these to the board, renewals before their card ends. Then open the record and write it down under “The card”: “It has gone to the board”.</p><ul class="roles to-send">' + send1.items.map(function (w) {
+          return '<li><h3>' + esc(w.display_name) + '</h3><p class="soft">' + esc(w.district || '') + (w.card_status === 'approved' ? ' A renewal: the card is still good.' : '') + '</p><button class="btn quiet small" type="button" data-open="' + esc(w.worker_id) + '">Open</button></li>'; }).join('') + '</ul>' + (send1.has_more ? '<p class="soft">The first 100 are shown.</p>' : '')) + '<div id="hits"></div><div id="one" tabindex="-1"></div></div></section></div>');
+      records(main.querySelector('.office'));
       var root = main.querySelector('.office'), box = main.querySelector('#form'), done = function (r) { return forms().then(function () { said2((r.new_form === false ? 'Nothing new goes to the board: there is a form on its way, or the card need not be renewed yet, or the form does not say for how long. ' : '') + (r.shares_with ? 'The worker has a record now. Two people use this mobile, so the code by SMS alone no longer opens a record, also not for the one who was there first. Search for the number, open both records, and give a sign-in code to everybody who has no PIN and no card number.' : r.sign_in === 'phone' ? 'The worker has a record now and can sign in with their mobile.' : 'The worker has a record now. They have no mobile of their own: open the record and give them a sign-in code, and let them make a PIN with it.')); }); };
       root.addEventListener('click', function (e) {
         var b = e.target.closest('button'), id; if (!b) return;
@@ -441,7 +445,7 @@ window.AnkitaOffice = function (app) {
         if (b.hasAttribute('data-shut')) box.innerHTML = '';
         if (b.form && b.closest('.same')) {
           var f = b.form, said = f.said; id = b.getAttribute('data-same');
-          if (id) { said.worker_id = id; said.same_person = b.hasAttribute('data-sure'); } else if (b.hasAttribute('data-none')) { said.not_listed = true; said.worker_id = undefined; } else said.shared_phone = true;
+          if (id) { said.worker_id = id; said.same_person = b.hasAttribute('data-sure'); } else if (b.hasAttribute('data-none')) { said.not_listed = true; said.worker_id = undefined; } else { said.shared_phone = true; if (b.hasAttribute('data-other')) { said.worker_id = undefined; said.same_person = undefined; } }      // a record that turned out to be somebody else is not the one any more
           make(f);
         }
       });
@@ -455,7 +459,7 @@ window.AnkitaOffice = function (app) {
         if (x.code === 'maybe_listed') { f.querySelector('.same').innerHTML = (m.listed || []).map(function (w) { return '<p class="wide">On the list: ' + esc([w.village, w.district].filter(Boolean).join(', ') || 'no place is written down') + (w.card_ends ? ', card number ending in <b>' + esc(w.card_ends) + '</b>' : ', no card number') + (w.phone_ends ? ', mobile ending in <b>' + esc(w.phone_ends) + '</b>' : ', no mobile') + '</p><button class="btn quiet" type="button" data-same="' + esc(w.worker_id) + '">It is this person: add the form to their record</button>'; }).join('') + '<button class="btn quiet" type="button" data-none>It is none of them: make a new record</button>'; return; }
         f.querySelector('.same').innerHTML = x.code !== 'duplicate_phone' && !twice ? '' : whose +
           (m.existing_worker_id ? '<button class="btn quiet" type="button" data-same="' + esc(m.existing_worker_id) + '"' + (twice ? ' data-sure' : '') + '>' + (twice ? 'I have looked twice: it is the same person' : 'It is the same person: add the form to their record') + '</button>' : '') +
-          '<button class="btn quiet" type="button" data-shared>It is somebody else who uses the same mobile</button>';
+          '<button class="btn quiet" type="button" data-shared' + (twice ? ' data-other' : '') + '>It is somebody else who uses the same mobile</button>';
       }
       // What the boxes say now is saved first, whichever button makes the record.
       function keep(f) {
@@ -474,13 +478,47 @@ window.AnkitaOffice = function (app) {
         });
       }
       root.addEventListener('submit', function (e) {
-        e.preventDefault(); e.target.said = {}; make(e.target);
+        if (!e.target.matches('.bundle')) return; e.preventDefault(); e.target.said = {}; make(e.target);
+      });
+    });
+  }
+
+  /* ---------- work sites: where field techs check in ---------- */
+  var KIND = { 'construction site': 'Construction site', 'labour camp': 'Labour camp', naka: 'Naka, where workers wait for work' };
+  function sites() {
+    return Promise.all([app.api('GET', '/v1/sites'), app.api('GET', '/v1/me/regions')]).then(function (r) {
+      var places = r[1].filter(function (x) { return x.district; }), form1 = function (s) { return '<form class="search site" novalidate' + (s ? ' data-id="' + esc(s.id) + '"' : '') + '><label class="wide">Name of the site<input name="name" maxlength="120" autocomplete="off" value="' + esc(s ? s.name : '') + '"></label><label>Kind<select name="kind">' + option('', 'Choose', !s) + Object.keys(KIND).map(function (k) { return option(k, KIND[k], !!s && s.site_type === k); }).join('') + '</select></label>' +
+        (s ? '' : '<label>District<select name="region">' + option('', 'Choose', places.length !== 1) + places.map(function (p) { return option(p.id, p.district, places.length === 1); }).join('') + '</select></label>') + '<button class="btn small" type="submit">' + (s ? 'Save' : 'Add the site') + '</button><p class="wrong wide" role="alert"></p></form>'; };
+      app.show(frame('sites', 'Work sites', '<p>Field techs check in at one of these. A new site is on their phone after the next sync.</p>') + '<section><div class="wrap"><h2>Add a site</h2>' + form1() + '<h2>' + (r[0].length ? show(r[0].length) + (r[0].length === 1 ? ' site' : ' sites') : 'No sites yet') + '</h2>' + (r[0].length ? '<ul class="roles sites">' + r[0].map(function (s) { return '<li><h3>' + esc(s.name) + '</h3><p class="soft">' + esc([KIND[s.site_type], s.district].filter(Boolean).join(', ')) + '</p><details class="step"><summary>Put it right</summary>' + form1(s) + '</details></li>'; }).join('') + '</ul>' : '') + '</div></section></div>');
+      main.querySelector('.office').addEventListener('submit', function (e) {
+        e.preventDefault(); var f = e.target, v = f.elements, id = f.getAttribute('data-id'), wrong = function (t) { f.querySelector('.wrong').textContent = t; };
+        if (v.name.value.trim().length < 2) return wrong('Write the name.'); if (!v.kind.value) return wrong('Choose the kind.'); if (!id && !v.region.value) return wrong('Choose the district.');
+        send(f, function () { return app.api(id ? 'PUT' : 'POST', '/v1/sites' + (id ? '/' + id : ''), { name: v.name.value.trim(), site_type: v.kind.value, region_id: id ? undefined : v.region.value }).then(function () { return sites().then(function () { said2(id ? 'Saved.' : 'The site is added.'); }); }); });
+      });
+    });
+  }
+
+  /* ---------- two people changed the same thing: somebody decides ---------- */
+  var THING = { worker: 'A worker', dependant: 'Somebody in a family', nominee: 'The nominees', enrollment: 'A form', claim: 'A claim' }, plain = function (k) { return esc(k.replace(/_/g, ' ')); };
+  var values = function (v) { return v === null || v === undefined ? 'nothing' : typeof v !== 'object' ? esc(v) : Array.isArray(v) ? v.map(values).join('; ') : Object.keys(v).map(function (k) { return plain(k) + ': ' + values(v[k]); }).join(', '); };
+  function changes() {
+    return app.api('GET', '/v1/admin/conflicts?status=open&limit=100').then(function (l) {
+      app.show(frame('changes', 'Changes that collided', '<p>Two people changed the same thing at the same time, often because a phone had no signal. The first change stands. Decide about the second one.</p>') + '<section><div class="wrap">' + (!l.items.length ? '<p class="empty">Nothing waits for a decision.</p>' : '<ul class="roles changes">' + l.items.map(function (c) {
+        return '<li><h3>' + (THING[c.entity] || plain(c.entity)) + '</h3><p class="soft">' + nice(c.created_at.slice(0, 10), true) + '. It changes: ' + c.patch_fields.map(plain).join(', ') + '.</p><form class="search change" novalidate data-id="' + esc(c.id) + '"><label class="wide">Why do you need to see it? This is logged with your name.<input name="reason" maxlength="200" autocomplete="off"></label><button class="btn small" type="submit">Show the change</button><div class="what wide"></div><p class="wrong wide" role="alert"></p></form></li>'; }).join('') + '</ul>') + (l.has_more ? '<p class="soft">The first 100 are shown.</p>' : '') + '</div></section></div>');
+      main.querySelector('.office').addEventListener('submit', function (e) {
+        e.preventDefault(); var f = e.target, id = f.getAttribute('data-id'), b = e.submitter, how = b && b.getAttribute('data-how'), reason = f.elements.reason.value.trim();
+        if (how) return send(f, function () { return app.api('POST', '/v1/admin/conflicts/' + id + '/resolve', { resolution: how }).then(function () { return changes().then(function () { said2(how === 'apply_client' ? 'The second change is made.' : 'The record stays as it is.'); }); }); });
+        if (reason.length < 3) { f.querySelector('.wrong').textContent = 'Write why, in a few words.'; return; }
+        send(f, function () { return app.api('GET', '/v1/admin/conflicts/' + id + '?reason=' + encodeURIComponent(reason)).then(function (d) {
+          var p = d.proposed_patch;
+          f.querySelector('.what').innerHTML = (p ? '<dl>' + Object.keys(p).filter(function (k) { return k !== 'version'; }).map(function (k) { return '<dt>' + plain(k) + '</dt><dd>' + values(p[k]) + '</dd>'; }).join('') + '</dl>' : '<p>The change cannot be shown to you.</p>') +
+            (p ? '<button class="btn small" type="submit" data-how="apply_client">Make this change</button>' : '') + '<button class="btn quiet small" type="submit" data-how="keep_server">Leave the record as it is</button>'; }); });
       });
     });
   }
 
   /* ---------- the way round the office page ---------- */
-  var may = function (c) { return app.me.capabilities.indexOf(c) >= 0; }, VIEWS = [['figures', 'Figures and workers', true], ['claims', 'Claims to work on', may('manage_claims')], ['forms', 'Forms to finish', may('manage_claims')], ['people', 'People and roles', may('manage_users')], ['deleting', 'Hidden and deleted records', may('hide_worker') || may('erase_worker')]].filter(function (v) { return v[2]; });
+  var may = function (c) { return app.me.capabilities.indexOf(c) >= 0; }, VIEWS = [['figures', 'Figures and workers', true], ['claims', 'Claims to work on', may('manage_claims')], ['forms', 'Forms to finish', may('manage_claims')], ['sites', 'Work sites', may('manage_claims')], ['changes', 'Changes that collided', may('review_conflicts')], ['people', 'People and roles', may('manage_users')], ['deleting', 'Hidden and deleted records', may('hide_worker') || may('erase_worker')]].filter(function (v) { return v[2]; });
   var frame = function (view, title, text) {
     return '<div class="office" lang="en" dir="ltr"><section class="office-head"><div class="wrap"><div><h1>' + title + '</h1>' + text + '</div>' + app.leave + '</div>' +
       (VIEWS.length > 1 ? '<nav class="views wrap" aria-label="Office pages">' + VIEWS.map(function (v) { return '<button type="button" data-view="' + v[0] + '"' + (v[0] === view ? ' aria-current="page"' : '') + '>' + v[1] + '</button>'; }).join('') + '</nav>' : '') + '</section><div id="note" class="wrap" role="status"></div>';
@@ -493,7 +531,7 @@ window.AnkitaOffice = function (app) {
   main.onview && main.removeEventListener('ankita:view', main.onview);
   main.onview = function (e) { [].forEach.call(main.querySelectorAll('.views button'), function (b) { b.disabled = true; }); go(e.detail).catch(function (x) { if (x.code !== 'ended') { [].forEach.call(main.querySelectorAll('.views button'), function (b) { b.disabled = false; }); said2(app.trouble(x)); } }); };
   main.addEventListener('ankita:view', main.onview);
-  var go = function (view) { return { figures: figures, claims: claims, forms: forms, people: people, deleting: deleting }[view](); };
+  var go = function (view) { return { figures: figures, claims: claims, forms: forms, sites: sites, changes: changes, people: people, deleting: deleting }[view](); };
 
   /* ---------- the page ---------- */
   var SCHEME = { DEATH_NATURAL: 'When a worker dies', DEATH_ACCIDENTAL: 'Death in an accident', FUNERAL_EXPENSES: 'Last rites', EDU_SCHOLARSHIP: 'Children’s education', MATERNITY: 'Childbirth', MARRIAGE_ASSISTANCE: 'Marriage', PENSION: 'Pension' };

@@ -25,7 +25,7 @@
     <string name="core_err_device_revoked">This phone was removed by the office. Ask for a new invite.</string>
     <string name="core_err_forbidden">You are not allowed to do this.</string>
     <string name="core_err_not_found">Not found.</string>
-    <string name="core_err_conflict">Someone else changed this. The office will review it.</string>
+    <string name="core_err_conflict">Someone else changed this. Look at it once more, then save again.</string>
     <string name="core_err_validation">Please check the highlighted details.</string>
     <string name="core_err_rate_limited">Too many tries. Please wait a little.</string>
     <string name="core_err_not_configured">This sign-in is not set up yet.</string>

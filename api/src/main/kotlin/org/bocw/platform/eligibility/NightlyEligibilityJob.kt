@@ -52,6 +52,9 @@ class NightlyEligibilityJob(
     companion object {
         /** Advisory lock key: stable, arbitrary, unique to this job. */
         const val LOCK_KEY = 0x0B0C_E115_0001L
+
+        /** A form that nobody has sent to the board by then has probably been forgotten: the worker is reminded of the date after all. */
+        const val FORM_REST_DAYS = 7
     }
 
     @Scheduled(cron = "\${bocw.eligibility.nightly-cron:0 30 1 * * *}", zone = "Asia/Kolkata")
@@ -185,7 +188,8 @@ class NightlyEligibilityJob(
                          FROM enrollment en JOIN worker ON worker.id = en.worker_id
                         WHERE en.status = 'approved' AND en.deleted_at IS NULL AND en.renewal_due_on <= :today AND en.valid_until >= :today
                           AND worker.deleted_at IS NULL AND worker.status <> 'deceased' AND ${EligibilityRecomputeService.TRACKED}
-                          AND NOT EXISTS (SELECT 1 FROM enrollment w WHERE w.worker_id = en.worker_id AND w.status IN ('captured', 'submitted') AND w.deleted_at IS NULL)
+                          AND NOT EXISTS (SELECT 1 FROM enrollment w WHERE w.worker_id = en.worker_id AND w.deleted_at IS NULL
+                                           AND (w.status = 'submitted' OR (w.status = 'captured' AND w.created_at >= CAST(:today AS date) - $FORM_REST_DAYS)))
                           AND NOT EXISTS (SELECT 1 FROM eligibility_notice n WHERE n.worker_id = en.worker_id AND n.kind = 'renewal_due'
                                            AND n.ref_id = en.id AND n.ref_date = en.valid_until)
                         ORDER BY en.id LIMIT :n

@@ -64,6 +64,7 @@ data class WorkerRecord(
 data class RecordRow(
     val workerId: UUID, @field:Schema(description = "Initials only") val displayName: String, val district: String?, val cardStatus: String, val cardReceived: String,
     val lastCamp: LocalDate?, val needsCheck: List<String>,
+    @field:Schema(description = "A form that is on its way, whatever the card says: `filled` when nobody has sent it to the board yet, `waiting` when it is there", allowableValues = ["filled", "waiting"]) val formOnItsWay: String? = null,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -72,6 +73,7 @@ data class RecordPage(val items: List<RecordRow>, val limit: Int, val hasMore: B
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class DistrictCount(
     val district: String?, val workers: Int, val approved: Int, val cardReceived: Int, val waiting: Int, val needsCheck: Int, val withoutPhone: Int,
+    @field:Schema(description = "Forms that are filled in and not sent to the board yet, renewals too") val toSend: Int = 0,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -140,7 +142,8 @@ class RecordsService(
         val actor = CurrentActor.require(*STAFF)
         val lookup = listOfNotNull(q.phone, q.registration, q.name).any { it.isNotBlank() }
         // a field tech meets one worker at a time: they look somebody up, they do not page through the district
-        if (actor.role == Role.FIELD_TECH && !lookup) throw PiiAccess.validation("search", "search.required")
+        // what still has to go to the board is a list to work on, and theirs too
+        if (actor.role == Role.FIELD_TECH && !lookup && q.status != "filled") throw PiiAccess.validation("search", "search.required")
         if (q.status != null && q.status !in STATUSES) throw PiiAccess.validation("card_status", "status.invalid")
         if (q.received != null && q.received !in CardReceived.entries.map { it.wire }) throw PiiAccess.validation("card_received", "received.invalid")
         val none = RecordPage(emptyList(), q.limit, false, null)
@@ -155,18 +158,18 @@ class RecordsService(
             where += "(r.registration_bidx = :reg OR e.registration_key = :reg_typed)"
         }
         add("lower(w.present_district) = lower(:district)", "district", q.district?.ifBlank { null })
-        add("$STATUS = :status", "status", q.status)
+        add("($STATUS = :status OR o.on_its_way = :status)", "status", q.status)
         add("$RECEIVED = :received", "received", q.received)
         if (q.needsCheck == true) where += "cardinality(r.needs_check) > 0"
         add("w.id < :after", "after", q.after)
         val rows = rls.runAsCurrent {
             named.query(
-                """SELECT w.id, w.full_name_enc, w.present_district, $STATUS, $RECEIVED, (SELECT max(v.camp_date) FROM camp_visit v WHERE v.worker_id = w.id), r.needs_check
+                """SELECT w.id, w.full_name_enc, w.present_district, $STATUS, $RECEIVED, (SELECT max(v.camp_date) FROM camp_visit v WHERE v.worker_id = w.id), r.needs_check, o.on_its_way
                      $FROM WHERE ${where.joinToString(" AND ")} ORDER BY w.id DESC LIMIT :limit""", p,
             ) { rs, _ ->
                 val id = rs.getObject(1, UUID::class.java)
                 val display = try { Masking.name(columns.forRow("worker", id, id).dec("full_name_enc", rs.getBytes(2))!!) } catch (e: CryptoException) { "(unreadable)" }
-                RecordRow(id, display, rs.getString(3), rs.getString(4), rs.getString(5), rs.getDate(6)?.toLocalDate(), texts(rs, 7))
+                RecordRow(id, display, rs.getString(3), rs.getString(4), rs.getString(5), rs.getDate(6)?.toLocalDate(), texts(rs, 7), rs.getString(8))
             }
         }
         val items = rows.take(q.limit)
@@ -181,15 +184,15 @@ class RecordsService(
         CurrentActor.require(Role.SUPER_ADMIN, Role.STATE_ADMIN, Role.DISTRICT_COORDINATOR)
         val districts = rls.runAsCurrent {
             named.query(
-                """SELECT district, count(*), count(*) FILTER (WHERE status = 'approved'), count(*) FILTER (WHERE received = 'yes'), count(*) FILTER (WHERE status IN ('waiting', 'renewal')),
-                          count(*) FILTER (WHERE odd), count(*) FILTER (WHERE no_phone)
-                     FROM (SELECT w.present_district AS district, $STATUS AS status, $RECEIVED AS received, coalesce(cardinality(r.needs_check) > 0, false) AS odd, w.phone_bidx IS NULL AS no_phone
+                """SELECT district, count(*), count(*) FILTER (WHERE status = 'approved'), count(*) FILTER (WHERE received = 'yes'), count(*) FILTER (WHERE status IN ('waiting', 'renewal') OR on_its_way = 'waiting'),
+                          count(*) FILTER (WHERE odd), count(*) FILTER (WHERE no_phone), count(*) FILTER (WHERE on_its_way = 'filled')
+                     FROM (SELECT w.present_district AS district, $STATUS AS status, $RECEIVED AS received, coalesce(cardinality(r.needs_check) > 0, false) AS odd, w.phone_bidx IS NULL AS no_phone, o.on_its_way
                              $FROM WHERE w.deleted_at IS NULL) x GROUP BY district ORDER BY count(*) DESC, district""", emptyMap<String, Any>(),
-            ) { rs, _ -> DistrictCount(rs.getString(1), rs.getInt(2), rs.getInt(3), rs.getInt(4), rs.getInt(5), rs.getInt(6), rs.getInt(7)) }
+            ) { rs, _ -> DistrictCount(rs.getString(1), rs.getInt(2), rs.getInt(3), rs.getInt(4), rs.getInt(5), rs.getInt(6), rs.getInt(7), rs.getInt(8)) }
         }
         fun sum(f: (DistrictCount) -> Int) = districts.sumOf(f)
         return RecordSummary(
-            DistrictCount(null, sum { it.workers }, sum { it.approved }, sum { it.cardReceived }, sum { it.waiting }, sum { it.needsCheck }, sum { it.withoutPhone }), districts,
+            DistrictCount(null, sum { it.workers }, sum { it.approved }, sum { it.cardReceived }, sum { it.waiting }, sum { it.needsCheck }, sum { it.withoutPhone }, sum { it.toSend }), districts,
         )
     }
 
@@ -231,7 +234,9 @@ class RecordsService(
         const val FROM = """FROM worker w LEFT JOIN camp_record r ON r.worker_id = w.id AND r.deleted_at IS NULL
                  LEFT JOIN LATERAL (SELECT x.status, x.registration_no, x.registration_key, x.application_no, x.valid_until, x.renewal_due_on FROM enrollment x
                                      WHERE x.worker_id = w.id AND x.deleted_at IS NULL 
-                                     ORDER BY (x.status = 'approved') DESC, CASE WHEN x.status = 'approved' THEN x.valid_until END DESC NULLS LAST, x.created_at DESC, x.id DESC LIMIT 1) e ON true"""
+                                     ORDER BY (x.status = 'approved') DESC, CASE WHEN x.status = 'approved' THEN x.valid_until END DESC NULLS LAST, x.created_at DESC, x.id DESC LIMIT 1) e ON true
+                 LEFT JOIN LATERAL (SELECT CASE WHEN bool_or(x.status = 'submitted') THEN 'waiting' WHEN bool_or(x.status = 'captured') THEN 'filled' END AS on_its_way FROM enrollment x
+                                     WHERE x.worker_id = w.id AND x.deleted_at IS NULL) o ON true"""
         const val STATUS = """CASE WHEN e.status = 'approved' OR (e.status IN ('captured', 'submitted') AND r.card_status = 'approved') THEN 'approved'
                  WHEN e.status = 'rejected' THEN 'rejected' WHEN e.status = 'lapsed' THEN 'lapsed' WHEN e.status = 'captured' THEN 'filled' WHEN e.status = 'submitted' THEN 'waiting'
                  ELSE coalesce(r.card_status, 'not_applied') END"""
@@ -259,7 +264,8 @@ class RecordsController(private val records: RecordsService) {
     @GetMapping("/v1/records")
     @Operation(
         summary = "List records, for staff (initials only, audit logged)",
-        description = "Only the caller's districts. Exact lookups: `phone`, `registration_no`, `name` (a field tech must use one: 422 `search.required`). Filters: `district`, `card_status`, " +
+        description = "Only the caller's districts. Exact lookups: `phone`, `registration_no`, `name` (a field tech must use one: 422 `search.required`, except with `card_status=filled`). Filters: `district`, `card_status` (`filled` and `waiting` also find a renewal " +
+            "form on its way beside a card that is still good), " +
             "`card_received`, `needs_check=true`. Follow `next_after` (send it as `after`) while `has_more`.",
     )
     fun list(

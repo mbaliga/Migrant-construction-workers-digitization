@@ -92,10 +92,10 @@ class TechInviteSender(
 
         /** SMS 1 of 2: the link only (no code). */
         fun linkMessage(link: String) =
-            "BOCW Field app invite: open $link on your phone to install the app and join. Your one-time code comes in a separate SMS."
+            "Ankita Field app invite: open $link on your phone to install the app and join. Your one-time code comes in a separate SMS."
 
         /** SMS 2 of 2: the code only (no link). */
         fun codeMessage(code: String, ttlHours: Long) =
-            "BOCW Field app one-time enrolment code: $code (valid $ttlHours h). Type it in the app. Never share it with anyone."
+            "Ankita Field app one-time enrolment code: $code (valid $ttlHours h). Type it in the app. Never share it with anyone."
     }
 }

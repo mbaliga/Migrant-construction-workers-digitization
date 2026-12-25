@@ -259,6 +259,9 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         post("/v1/workers/${w.id}/enrollments", w.tech.token, mapOf("membership_term" to "1y")).expect(201); recompute.recompute(w.id); sms.clear()
         val d = chips()["DEATH_NATURAL"]!!; assertEquals("active", d["state_chip"].asText()); assertFalse(d["renewal_due"].asBoolean())
         nightly.run(); drainAll(); assertTrue(sms.messagesTo(w.phone).isEmpty())
+        // but a form that nobody has sent to the board for a week was forgotten, and the date still counts
+        owner.update("UPDATE enrollment SET created_at = now() - interval '9 days' WHERE worker_id = ? AND status = 'captured'", w.id)
+        nightly.run(); drainAll(); assertEquals(1, sms.messagesTo(w.phone).size)
     }
 
     @Test

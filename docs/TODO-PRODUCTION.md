@@ -60,7 +60,7 @@
 - [ ] Tokens are bearer tokens in headers: define app-side storage (Android Keystore-wrapped), and consider DPoP/device-signature binding of the refresh token for field techs
 - [ ] `MockOtpSender` keeps the last 1000 messages (including OTPs) in memory; it refuses to start under profile `prod`, make sure deployments set that profile
 - [ ] fieldops: Play Integrity / key attestation of the device key and server-side mock-location detection are not implemented; `mock_location` is client-reported only (spoofable by a rooted device)
-- [ ] fieldops: no cell/Wi-Fi location cross-check; geofence polygons need real surveyed site data and a site admin API (sites are only seeded in tests)
+- [ ] fieldops: no cell/Wi-Fi location cross-check; geofence polygons need real surveyed site data. The office writes sites down by name (`/v1/sites`); without an outline the phone's place is stored and not compared
 - [ ] fieldops: selfie hash from the architecture check-in event is not part of the signed payload yet
 - [ ] fieldops: nonce/`shift_event` rows grow forever (one per event): add partitioning or retention; consider an ops alert when a tech has a flagged event ratio above a threshold
 - [ ] fieldops: no admin workflow to review/clear flags or to force-close a shift left open (e.g. phone lost mid-shift); thresholds (5 min, 120 km/h, 100 m buffer) are constants in `ShiftRules`, make them configurable per deployment

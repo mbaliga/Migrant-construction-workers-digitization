@@ -31,6 +31,8 @@ enum APIError: Error, Equatable {
     /// The code was right, and more than one worker uses this number. The ticket goes back with the last digits of the worker's own card.
     case whichWorker(ticket: String)
 
+    var isConflict: Bool { if case .refused(409, _) = self { true } else { false } }
+
     /// The line in Text/*.json that tells the worker. Nothing they typed is ever repeated.
     static func line(_ error: Error) -> String {
         switch error as? APIError {

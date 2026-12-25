@@ -34,6 +34,9 @@
     <string name="w_e_pin">போன் நம்பர் அல்லது PIN தப்பு. நீங்கள் கோட் வைத்தும் வரலாம்.</string>
     <string name="w_code_again">கோடை மறுபடியும் அனுப்புங்கள்</string>
     <string name="w_claim_why">காரணம்:</string>
+    <string name="w_account_now">இப்போது: கடைசி எண்கள் %1$s. மாறியிருந்தால் மட்டும் இங்கே எழுதுங்கள்.</string>
+    <string name="w_account_again">புதிய அக்கவுண்ட் நம்பர் இன்னொரு முறை</string>
+    <string name="w_err_account">இரண்டு அக்கவுண்ட் நம்பர்களும் ஒன்றாக இல்லை, அல்லது ஒரு எண் விடுபட்டுள்ளது. உங்கள் பாஸ்புக்கை பாருங்கள்.</string>
     <string name="w_consent_ask">எங்கள் ஊழியர் உங்கள் ஃபார்ம் நிரப்பும்போது இதை உங்களிடம் கேட்பார்.</string>
     <string name="w_b_marriage">கல்யாணம்</string>
     <string name="w_b_pension">பென்ஷன்</string>

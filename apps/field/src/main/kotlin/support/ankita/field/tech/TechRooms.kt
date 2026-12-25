@@ -97,7 +97,7 @@ fun TechRooms(onSignedOut: () -> Unit) {
         is TechScreen.Worker -> WorkerDetailScreen(s.id, onBack = { screen = TechScreen.Tabs })
         // nothing typed or agreed to for one form is ever there for the next
         is TechScreen.Enroll -> androidx.compose.runtime.key(s.form) { EnrollScreen(s.form, onDone = { screen = if (s.again == null) TechScreen.Tabs else TechScreen.Forms }, again = s.again) }
-        TechScreen.Forms -> FormsScreen(onBack = { screen = TechScreen.Tabs }, onCorrect = { screen = TechScreen.Enroll(app.newId(), it) })
+        TechScreen.Forms -> FormsScreen(onBack = { screen = TechScreen.Tabs }, onCorrect = { screen = TechScreen.Enroll(app.newId(), it) }, onOpen = { screen = TechScreen.Worker(it) })
         TechScreen.Claims -> ClaimsScreen(onBack = { screen = TechScreen.Tabs }, onOpen = { screen = TechScreen.Worker(it) })
         TechScreen.Tabs -> TabbedRooms(
             tabs = listOf(
@@ -135,6 +135,7 @@ private fun TodayScreen(onShift: (ShiftEvent.Kind) -> Unit, onEnroll: () -> Unit
     var offline by remember { mutableStateOf(false) }
     var queued by remember { mutableStateOf(app.unsent()) }
     var waitingForms by remember { mutableStateOf(0) }
+    var toSend by remember { mutableStateOf<Pair<Int, Boolean>?>(null) }
     var claims by remember { mutableStateOf<Pair<Int, Boolean>?>(null) }
     var refused by remember { mutableStateOf(app.outbox.refused()) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -153,6 +154,7 @@ private fun TodayScreen(onShift: (ShiftEvent.Kind) -> Unit, onEnroll: () -> Unit
         // Optional endpoint: absent (404) or not yet deployed -> the card says so.
         summary = runCatching { app.core.api.techSummary() }.getOrNull()
         if (!readOnly) waitingForms = runCatching { app.core.api.openBundles().items.size }.getOrDefault(0)
+        if (!readOnly && may(app, support.ankita.api.routing.Capabilities.MANAGE_CLAIMS)) toSend = runCatching { app.core.api.formsToSend().let { it.items.size to it.hasMore } }.getOrNull()
         if (!readOnly && may(app, support.ankita.api.routing.Capabilities.MANAGE_CLAIMS)) claims = runCatching { app.core.api.openClaims().let { it.items.size to it.hasMore } }.getOrNull()
         open = app.openShift()
         queued = app.unsent()
@@ -173,11 +175,13 @@ private fun TodayScreen(onShift: (ShiftEvent.Kind) -> Unit, onEnroll: () -> Unit
                 BigButton(stringResource(R.string.f_check_in), { onShift(ShiftEvent.Kind.CHECK_IN) }, icon = Icons.Filled.LocationOn)
             } else {
                 BigButton(stringResource(R.string.f_check_out), { onShift(ShiftEvent.Kind.CHECK_OUT) }, icon = Icons.Filled.LocationOn)
-                BigButton(stringResource(R.string.f_enroll), onEnroll, icon = Icons.Filled.Add)
             }
+            // enrolling does not wait for a work site: the server takes a form without a shift
+            BigButton(stringResource(R.string.f_enroll), onEnroll, icon = Icons.Filled.Add)
             if (waitingForms + app.outbox.all().count { it.kind == OutItem.FORM } > 0) {
                 QuietButton(stringResource(R.string.f_forms_waiting, waitingForms + app.outbox.all().count { it.kind == OutItem.FORM }), onForms)
             }
+            toSend?.takeIf { it.first > 0 }?.let { (n, more) -> QuietButton(stringResource(R.string.f_to_send_count, "$n" + if (more) "+" else ""), onForms) }
             // what workers asked for on their own phones is work for somebody: here is where it is seen
             claims?.takeIf { it.first > 0 }?.let { (n, more) -> QuietButton(stringResource(R.string.f_claims_waiting, "$n" + if (more) "+" else ""), onClaims) }
             Refused(refused.filter { it.kind != OutItem.FORM }, onSeen = { app.outbox.remove(it); refused = app.outbox.refused() })

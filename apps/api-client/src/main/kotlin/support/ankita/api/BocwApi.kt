@@ -344,6 +344,9 @@ class BocwApi(
         addQueryParameter("limit", "10")
     })
 
+    /** Forms that are filled in and that nobody has sent to the board yet, renewals too: a list to work on. */
+    suspend fun formsToSend(): RecordPage = send("GET", "/v1/records?card_status=filled&limit=100")
+
     suspend fun workerRecord(id: String): WorkerRecord = send("GET", "/v1/workers/${seg(id)}/record")
 
     /** For a worker without a phone, with the worker in front of the tech. Shown once, works once. */
@@ -372,11 +375,6 @@ class BocwApi(
 
     suspend fun endEmulation(sessionId: String) =
         sendUnit("POST", "/v1/admin/emulation/${seg(sessionId)}/end", body(JsonObject(emptyMap())))
-
-    suspend fun adminCreateWorker(fields: WorkerFields): WorkerWriteResponse {
-        require(fields.reason != null && fields.regionId != null) { "reason and region_id are required" }
-        return send("POST", "/v1/admin/workers", body(fields))
-    }
 
     suspend fun adminOverrideWorker(id: String, version: Int, fields: WorkerFields): WorkerWriteResponse {
         require(fields.reason != null) { "reason is required" }

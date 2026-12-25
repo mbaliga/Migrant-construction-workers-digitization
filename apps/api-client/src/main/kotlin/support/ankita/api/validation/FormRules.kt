@@ -65,6 +65,12 @@ object FormRules {
 
     fun phone(raw: String): ValidationIssue? = Phone.validate(raw).issues.firstOrNull { it.severity == Severity.ERROR }
 
+    /** A new account number, typed twice, or nothing at all. */
+    fun accountTyped(number: String, again: String): Boolean = number.isEmpty() || (number == again && number.length in 6..20 && number.all(Char::isDigit))
+
+    /** What can be read of a number that the server has shortened. */
+    fun lastDigits(shortened: String?): String? = shortened?.takeLastWhile(Char::isDigit)?.takeLast(4)?.ifEmpty { null }
+
     fun phoneE164(raw: String): String? = Phone.normaliseE164(raw)
 
     /** Nothing more is to come. Ten digits that begin with 91 may be the start of twelve. */

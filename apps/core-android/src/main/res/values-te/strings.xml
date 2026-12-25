@@ -26,7 +26,7 @@
     <string name="core_err_device_revoked">ఈ ఫోన్‌ను ఆఫీస్ తొలగించింది. కొత్త ఆహ్వానం అడగండి.</string>
     <string name="core_err_forbidden">దీనికి మీకు అనుమతి లేదు.</string>
     <string name="core_err_not_found">కనుగొనబడలేదు.</string>
-    <string name="core_err_conflict">దీన్ని మరొకరు మార్చారు. ఆఫీస్ సమీక్షిస్తుంది.</string>
+    <string name="core_err_conflict">వేరేవాళ్ళు దీన్ని మార్చారు. మరోసారి చూసి, మళ్ళీ సేవ్ చేయండి.</string>
     <string name="core_err_validation">దయచేసి గుర్తించిన వివరాలను సరిచూడండి.</string>
     <string name="core_err_rate_limited">చాలా ప్రయత్నాలు. కొంచెం ఆగండి.</string>
     <string name="core_err_not_configured">ఈ సైన్-ఇన్ ఇంకా సెట్ కాలేదు.</string>

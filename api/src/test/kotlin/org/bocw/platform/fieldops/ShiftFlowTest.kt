@@ -400,6 +400,30 @@ class ShiftFlowTest : FieldopsTestBase() {
     }
 
     @Test
+    fun `the office writes down a work site, the techs of that district get it, and check in there`() {
+        val hyd = adminToken("hyd@demo.bocw.example", "dev-hyd-1234"); val wgl = adminToken("wgl@demo.bocw.example", "dev-wgl-1234")
+        fun call(method: org.springframework.http.HttpMethod, path: String, token: String, body: Any? = null): MvcResult = mvc.perform(
+            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request(method, path).header("Authorization", "Bearer $token").contentType(MediaType.APPLICATION_JSON)
+                .content(body?.let(mapper::writeValueAsString) ?: ""),
+        ).andReturn()
+        val get = org.springframework.http.HttpMethod.GET; val post = org.springframework.http.HttpMethod.POST; val put = org.springframework.http.HttpMethod.PUT
+        val region = json(call(get, "/v1/me/regions", hyd)).first { !it["district"].isNull }["id"].asText()
+        val fx = fixture(UUID.fromString(region)); val tech = techToken(fx.techId, fx.deviceId, fx.region)
+        fun wanted(name: String, type: String = "labour camp") = mapOf("name" to name, "site_type" to type, "region_id" to region)
+        assertEquals(403, call(post, "/v1/sites", wgl, wanted("Not mine")).response.status); assertEquals(403, call(post, "/v1/sites", tech, wanted("Not mine")).response.status)
+        assertEquals(422, call(post, "/v1/sites", hyd, wanted("x")).response.status); assertEquals(422, call(post, "/v1/sites", hyd, wanted("Camp", "palace")).response.status)
+        val made = json(call(post, "/v1/sites", hyd, wanted("  Sample   Camp ")).also { assertEquals(201, it.response.status, it.response.contentAsString) })
+        assertEquals("Sample Camp", made["name"].asText()); val id = made["id"].asText()
+        fun names(token: String) = json(call(get, "/v1/sites", token)).associate { it["id"].asText() to it["name"].asText() }
+        assertEquals("Sample Camp", names(hyd)[id]); assertFalse(id in names(wgl))
+        assertEquals(404, call(put, "/v1/sites/$id", wgl, wanted("Theirs")).response.status)
+        assertEquals("Sample Camp 2", json(call(put, "/v1/sites/$id", hyd, wanted("Sample Camp 2", "naka")))["name"].asText())
+        assertTrue(call(get, "/v1/sync?limit=200", tech).response.contentAsString.contains("Sample Camp 2"), "it comes to the phone with the next sync")
+        val r = checkIn(fx, payload(fx, at(fx), site = UUID.fromString(id)))
+        assertEquals(201, r.response.status, r.response.contentAsString); assertTrue(flags(r).isEmpty())
+    }
+
+    @Test
     fun `current shift only shows the callers own open shift`() {
         val fx = fixture(); val other = fixture(fx.region)
         assertEquals(404, current(fx).response.status)

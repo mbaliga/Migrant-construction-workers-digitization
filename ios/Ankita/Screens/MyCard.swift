@@ -159,6 +159,7 @@ struct NomineeScreen: View {
     @ViewBuilder private func shown(_ found: Fetched<Nominees>) -> some View {
         SavedNotice(isSaved: found.isSaved)
         if isSaved { Notice(text: app.words("saved"), kind: .good) }
+        if let p = work.problem { Notice(text: app.words(p), kind: .wrong) }
         Text(app.words("nom_p")).style(.body).foregroundStyle(Color.ink)
         if found.value.nominees.isEmpty { Notice(text: app.words("nom_none")) }
         ForEach(found.value.nominees) { n in
@@ -220,7 +221,11 @@ struct NomineeScreen: View {
             guard problems.isEmpty else { return }
             let people = rows.wrappedValue.compactMap(\.input)
             work.run {
-                try await app.api.replaceNominees(people, version: found.people.value.version)
+                do { try await app.api.replaceNominees(people, version: found.people.value.version) } catch let error as APIError where error.isConflict {
+                    drafts = nil
+                    tries += 1
+                    throw error
+                }
                 isSaved = true
                 drafts = nil
                 tries += 1
@@ -241,6 +246,7 @@ struct DetailsScreen: View {
     @State private var tries = 0
     @State private var address = ""
     @State private var account = ""
+    @State private var accountAgain = ""
     @State private var bank = ""
     @State private var ifsc = ""
     @State private var isSaved = false
@@ -251,6 +257,10 @@ struct DetailsScreen: View {
                 SavedNotice(isSaved: worker.isSaved)
                 Field(title: app.words("address"), text: $address, isWide: true, id: "address")
                 Field(title: app.words("account"), text: Binding(get: { account }, set: { account = Rules.onlyDigits($0, max: 20) }), keyboard: .numberPad, id: "account")
+                if let end = Rules.lastDigits(worker.value.bankAccount) { Text(app.words("account_now", end)).style(.body).foregroundStyle(Color.ink) }
+                if !account.isEmpty {
+                    Field(title: app.words("account_again"), text: Binding(get: { accountAgain }, set: { accountAgain = Rules.onlyDigits($0, max: 20) }), keyboard: .numberPad, id: "account-again")
+                }
                 Field(title: app.words("bank"), text: $bank, id: "bank")
                 Field(title: app.words("ifsc"), text: Binding(get: { ifsc }, set: { ifsc = String($0.uppercased().prefix(11)) }), keyboard: .asciiCapable, id: "ifsc")
                 if let p = work.problem { Notice(text: app.words(p), kind: .wrong) }
@@ -262,7 +272,7 @@ struct DetailsScreen: View {
         .task(id: tries) {
             do {
                 let w = try await app.api.worker()
-                (address, account, bank, ifsc) = (w.value.presentAddress ?? "", w.value.bankAccount ?? "", w.value.bankName ?? "", w.value.ifsc ?? "")
+                (address, account, accountAgain, bank, ifsc) = (w.value.presentAddress ?? "", "", "", w.value.bankName ?? "", w.value.ifsc ?? "")
                 load = .ready(w)
             } catch is CancellationError {} catch { load = .failed(error) }
         }
@@ -271,12 +281,16 @@ struct DetailsScreen: View {
     private func save(_ w: WorkerDetail) {
         isSaved = false
         if !ifsc.isEmpty && Rules.ifsc(ifsc) == nil { return work.problem = "e_ifsc" }
+        if !Rules.isAccountTyped(account, again: accountAgain) { return work.problem = "e_account" }
         func changed(_ new: String, _ old: String?) -> String? { new == old ?? "" ? nil : new }
         let fields = WorkerChange(presentAddress: changed(address, w.presentAddress),
-                                  bankAccount: w.masked == true && account == w.bankAccount ?? "" ? nil : changed(account, w.bankAccount), // never send back a number the server had hidden
+                                  bankAccount: account.isEmpty ? nil : account,
                                   bankName: changed(bank, w.bankName), ifsc: changed(ifsc, w.ifsc), preferredLanguage: changed(app.language.rawValue, w.preferredLanguage))
         work.run {
-            try await app.api.change(fields, version: w.version)
+            do { try await app.api.change(fields, version: w.version) } catch let error as APIError where error.isConflict {
+                tries += 1 // what somebody else wrote is what they look at next
+                throw error
+            }
             isSaved = true
             tries += 1
         }

@@ -12,7 +12,7 @@
     <string name="core_err_session">மறுபடியும் லாகின் செய்யுங்கள்.</string>
     <string name="core_err_forbidden">இதை நீங்கள் செய்ய முடியாது.</string>
     <string name="core_err_not_found">இது இங்கே இல்லை.</string>
-    <string name="core_err_conflict">வேறு ஒருவர் இதை மாற்றிவிட்டார். எங்கள் ஆபீஸ் பார்க்கும்.</string>
+    <string name="core_err_conflict">வேறு ஒருவர் இதை மாற்றிவிட்டார். இன்னொரு முறை பார்த்து, மீண்டும் சேவ் செய்யுங்கள்.</string>
     <string name="core_err_validation">நீங்கள் டைப் செய்ததில் ஏதோ தப்பு. மறுபடியும் பாருங்கள்.</string>
     <string name="core_err_rate_limited">நிறைய முறை முயற்சி செய்துவிட்டீர்கள். கொஞ்சம் காத்திருங்கள்.</string>
     <string name="core_err_generic">ஏதோ தப்பு நடந்துவிட்டது. மறுபடியும் முயற்சி செய்யுங்கள்.</string>

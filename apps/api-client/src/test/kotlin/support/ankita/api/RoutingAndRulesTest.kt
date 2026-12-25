@@ -121,6 +121,13 @@ class RoutingAndRulesTest {
     }
 
     @Test
+    fun `a new bank account is typed whole and twice, and never into what is left of the old one`() {
+        assertTrue(FormRules.accountTyped("", "")); assertTrue(FormRules.accountTyped("00112233445", "00112233445"))
+        for ((a, b) in listOf("00112233445" to "", "00112233445" to "00112233446", "12345" to "12345", "******1234" to "******1234")) assertEquals(false, FormRules.accountTyped(a, b), a)
+        assertEquals("1234", FormRules.lastDigits("******1234")); assertNull(FormRules.lastDigits(null)); assertNull(FormRules.lastDigits(""))
+    }
+
+    @Test
     fun `phone, pin and reason checks`() {
         assertNull(FormRules.phone("+91 90000 00001"))
         assertEquals("+919000000001", FormRules.phoneE164("090000 00001"))

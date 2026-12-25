@@ -59,6 +59,16 @@ enum Rules {
     }
 
     /// `33.33` -> 3333 hundredths, so shares add up exactly. More than two decimals, or anything else, is nil.
+    /// A new account number, typed twice, or nothing at all. The server shows only the last digits of the old one, so nobody types into it.
+    static func isAccountTyped(_ number: String, again: String) -> Bool {
+        number.isEmpty || (number == again && (6...20).contains(number.count) && number.allSatisfy(\.isNumber))
+    }
+
+    static func lastDigits(_ shortened: String?) -> String? {
+        let end = String((shortened ?? "").reversed().prefix { $0.isNumber }.prefix(4).reversed())
+        return end.isEmpty ? nil : end
+    }
+
     static func hundredths(_ text: String) -> Int? {
         var t = text.trimmingCharacters(in: .whitespaces)
         if t.hasSuffix("%") { t = String(t.dropLast()).trimmingCharacters(in: .whitespaces) }

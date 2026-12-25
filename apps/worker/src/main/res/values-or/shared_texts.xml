@@ -34,6 +34,9 @@
     <string name="w_e_pin">ଫୋନ ନମ୍ବର କିମ୍ବା PIN ଭୁଲ। ଆପଣ କୋଡ୍ ରେ ମଧ୍ୟ ଆସିପାରିବେ।</string>
     <string name="w_code_again">କୋଡ୍ ପୁଣି ପଠାନ୍ତୁ</string>
     <string name="w_claim_why">କାରଣ:</string>
+    <string name="w_account_now">ଏବେ: ଶେଷ ଅଙ୍କ %1$s। ବଦଳିଥିଲେ ହିଁ ଏଠାରେ ଲେଖନ୍ତୁ।</string>
+    <string name="w_account_again">ନୂଆ ଆକାଉଣ୍ଟ ନମ୍ବର ଆଉ ଥରେ</string>
+    <string name="w_err_account">ଦୁଇଟି ଆକାଉଣ୍ଟ ନମ୍ବର ସମାନ ନୁହେଁ, କିମ୍ବା ଗୋଟିଏ ଅଙ୍କ ଛାଡ଼ିଯାଇଛି। ଆପଣଙ୍କ ପାସବୁକ୍ ଦେଖନ୍ତୁ।</string>
     <string name="w_consent_ask">ଆମ ଲୋକ ଆପଣଙ୍କ ଫର୍ମ ପୂରଣ କଲାବେଳେ ଆପଣଙ୍କୁ ଏହା ପଚାରିବେ।</string>
     <string name="w_b_marriage">ବାହାଘର</string>
     <string name="w_b_pension">ପେନସନ</string>

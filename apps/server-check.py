@@ -281,6 +281,8 @@ def tech():
     tap('Sync now', scroll=True)
     see('Sent \\d+, office review', seconds=60)
     done('field tech: synced')
+    see('^Not checked in$')
+    see('^Enroll a worker$', scroll=True)       # also where the office has not written down a work site yet
     check_in()
     shot('field-checked-in')
     done('field tech: signed check-in accepted')

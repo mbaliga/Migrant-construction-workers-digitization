@@ -12,7 +12,7 @@
     <string name="core_err_session">دوبارہ لاگ اِن کریں۔</string>
     <string name="core_err_forbidden">آپ یہ نہیں کر سکتے۔</string>
     <string name="core_err_not_found">یہ یہاں نہیں ہے۔</string>
-    <string name="core_err_conflict">کسی اور نے اسے بدل دیا ہے۔ ہمارا آفس اسے دیکھے گا۔</string>
+    <string name="core_err_conflict">کسی اور نے اسے بدل دیا ہے۔ ایک بار پھر دیکھیں، پھر سیو کریں۔</string>
     <string name="core_err_validation">آپ نے جو لکھا ہے، اس میں کچھ غلط ہے۔ پھر سے دیکھیں۔</string>
     <string name="core_err_rate_limited">بہت بار کوشش ہو گئی۔ تھوڑا رکیں۔</string>
     <string name="core_err_generic">کچھ گڑبڑ ہو گئی۔ پھر سے کوشش کریں۔</string>

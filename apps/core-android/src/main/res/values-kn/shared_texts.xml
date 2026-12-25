@@ -12,7 +12,7 @@
     <string name="core_err_session">ಮತ್ತೆ ಲಾಗಿನ್ ಆಗಿ.</string>
     <string name="core_err_forbidden">ನೀವು ಇದನ್ನು ಮಾಡೋಕೆ ಆಗೋದಿಲ್ಲ.</string>
     <string name="core_err_not_found">ಇದು ಇಲ್ಲಿ ಇಲ್ಲ.</string>
-    <string name="core_err_conflict">ಬೇರೆಯವರು ಇದನ್ನು ಬದಲಾಯಿಸಿದ್ದಾರೆ. ನಮ್ಮ ಆಫೀಸ್ ನೋಡುತ್ತದೆ.</string>
+    <string name="core_err_conflict">ಬೇರೆಯವರು ಇದನ್ನು ಬದಲಾಯಿಸಿದ್ದಾರೆ. ಇನ್ನೊಮ್ಮೆ ನೋಡಿ, ಮತ್ತೆ ಸೇವ್ ಮಾಡಿ.</string>
     <string name="core_err_validation">ನೀವು ಹಾಕಿದ್ದರಲ್ಲಿ ಏನೋ ತಪ್ಪಿದೆ. ಮತ್ತೆ ನೋಡಿ.</string>
     <string name="core_err_rate_limited">ತುಂಬಾ ಸಲ ಪ್ರಯತ್ನ ಆಯಿತು. ಸ್ವಲ್ಪ ಕಾಯಿರಿ.</string>
     <string name="core_err_generic">ಏನೋ ತಪ್ಪಾಯಿತು. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.</string>

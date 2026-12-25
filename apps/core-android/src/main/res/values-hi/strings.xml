@@ -26,7 +26,7 @@
     <string name="core_err_device_revoked">ऑफ़िस ने यह फ़ोन हटा दिया है। नया निमंत्रण माँगें।</string>
     <string name="core_err_forbidden">आपको इसकी अनुमति नहीं है।</string>
     <string name="core_err_not_found">नहीं मिला।</string>
-    <string name="core_err_conflict">किसी और ने इसे बदला है। ऑफ़िस इसकी समीक्षा करेगा।</string>
+    <string name="core_err_conflict">किसी और ने इसे बदल दिया है। एक बार फिर देखें, फिर सेव करें।</string>
     <string name="core_err_validation">कृपया चिह्नित जानकारी जाँचें।</string>
     <string name="core_err_rate_limited">बहुत सारी कोशिशें। थोड़ा रुकें।</string>
     <string name="core_err_not_configured">यह साइन-इन अभी सेट नहीं है।</string>

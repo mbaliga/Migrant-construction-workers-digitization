@@ -101,6 +101,8 @@ class CaseTest : EnrollmentTestBase() {
         assertEquals("nominee_chosen", put("/v1/workers/$id/case/nominee", tech.token, mapOf("name" to "Somebody Else", "relation" to "other", "age" to 50)).expect(409).body()["code"].asText())
 
         val nominee = c["nominees"][0]["id"].asText()
+        for (r in listOf(post("/v1/workers/$id/nominees", tech.token, mapOf("full_name" to "Somebody Else", "relation" to "other", "age" to 50, "share_percent" to 10)),
+            delete("/v1/workers/$id/nominees/$nominee?reason=changed", tech.token))) assertEquals("nominee_chosen", r.expect(409).body()["code"].asText())
         fun claim() = post("/v1/claims", tech.token, mapOf("worker_id" to id.toString(), "scheme_code" to "DEATH_NATURAL", "claimant_type" to "nominee", "claimant_id" to nominee))
         claim().expect(201)
         // the wrong worker: what was only started goes away with it

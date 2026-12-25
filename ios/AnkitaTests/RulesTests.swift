@@ -74,6 +74,13 @@ final class RulesTests: XCTestCase {
         XCTAssertFalse(can("DEATH_NATURAL", "renewal_due") || can("PENSION", "claim_in_progress") || can("PENSION", "claimed") || can("PENSION", "not_eligible", "not_eligible") || can("PENSION", "active", nil))
     }
 
+    func testANewAccountIsTypedWholeAndTwice() {
+        XCTAssertTrue(Rules.isAccountTyped("", again: "") && Rules.isAccountTyped("00112233445", again: "00112233445"))
+        for (a, b) in [("00112233445", ""), ("00112233445", "00112233446"), ("12345", "12345"), ("******1234", "******1234")] { XCTAssertFalse(Rules.isAccountTyped(a, again: b), a) }
+        XCTAssertEqual(Rules.lastDigits("******1234"), "1234")
+        XCTAssertNil(Rules.lastDigits(nil))
+    }
+
     func testAmountOnlyWhenTheNGOHasCheckedIt() {
         var c = SchemeChip(schemeCode: "PENSION", name: "", amountInr: 5000, amountIsPlaceholder: true, needsVerification: true, stateChip: "active")
         XCTAssertNil(c.checkedAmount)

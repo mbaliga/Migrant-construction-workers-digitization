@@ -524,3 +524,8 @@ One line per decision, grouped by module. Newest decisions are appended to their
 - One "stop" ends every open yes for that purpose, however often it was given. A paid claim can be opened again with a reason, when it was written down by mistake
 - What the board wrote when it said no is shown to the worker as staff typed it, in the language they typed
 - A restore never replaces the data before the whole backup has been read, and keeps what was there for 7 days
+- Enrolling does not wait for a check-in or a work site. The office writes work sites down by name (`/v1/sites`); without an outline on the map the phone's place is stored and not compared
+- A form that nobody has sent to the board is on a list for the field tech and the office, renewals too, whatever the card says. After a week the worker is reminded of the date after all
+- What the server has shortened is never put into a box to type in: a new bank account is typed whole and twice, a corrected name whole
+- When two people changed the same thing, the first change stands, the second person is asked to look again, and the office page shows what was not taken
+- A worker comes in by a form only, because only the form asks for their yes

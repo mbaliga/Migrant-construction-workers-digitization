@@ -35,6 +35,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import kotlinx.coroutines.launch
+import support.ankita.api.http.ApiException
 import support.ankita.api.model.ConsentRequest
 import support.ankita.api.model.ConsentView
 import support.ankita.api.model.DependantView
@@ -290,13 +291,17 @@ fun DetailsScreen(onBack: () -> Unit) {
     val load = rememberLoad(app) { app.core.api.worker(app.workerId ?: error("not signed in")).value }
     val worker = (load.state as? Load.Ready<WorkerDetail>)?.value
     var address by remember(worker) { mutableStateOf(worker?.presentAddress.orEmpty()) }
-    var account by remember(worker) { mutableStateOf(worker?.bankAccount.orEmpty()) }
+    // the server shows only the last digits, so a new number is typed whole and twice, never into the old one
+    var account by remember(worker) { mutableStateOf("") }
+    var accountAgain by remember(worker) { mutableStateOf("") }
+    var accountError by remember { mutableStateOf<String?>(null) }
     var bank by remember(worker) { mutableStateOf(worker?.bankName.orEmpty()) }
     var ifsc by remember(worker) { mutableStateOf(worker?.ifsc.orEmpty()) }
     var ifscError by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val ifscBad = stringResource(R.string.w_err_ifsc)
+    val accountBad = stringResource(R.string.w_err_account)
     val saved = stringResource(R.string.w_saved)
     val note = stringResource(R.string.w_details_note)
     WScreen(stringResource(R.string.w_details_title), note, onBack = onBack) {
@@ -306,7 +311,9 @@ fun DetailsScreen(onBack: () -> Unit) {
             is Load.Ready -> {
                 Text(note, style = MaterialTheme.typography.bodyMedium)
                 InputField(address, { address = it }, stringResource(R.string.w_present_address), singleLine = false)
-                InputField(account, { account = it.filter(Char::isDigit).take(20) }, stringResource(R.string.w_bank_account), keyboard = KeyboardType.Number)
+                InputField(account, { account = it.filter(Char::isDigit).take(20); accountError = null }, stringResource(R.string.w_bank_account), keyboard = KeyboardType.Number)
+                FormRules.lastDigits(s.value.bankAccount)?.let { Text(stringResource(R.string.w_account_now, it), style = MaterialTheme.typography.bodyLarge) }
+                if (account.isNotEmpty()) InputField(accountAgain, { accountAgain = it.filter(Char::isDigit).take(20); accountError = null }, stringResource(R.string.w_account_again), keyboard = KeyboardType.Number, error = accountError)
                 InputField(bank, { bank = it }, stringResource(R.string.w_bank_name))
                 InputField(ifsc, { ifsc = it.uppercase().take(11); ifscError = null }, stringResource(R.string.w_ifsc), error = ifscError)
                 BigButton(stringResource(R.string.w_save), icon = Icons.Filled.Check, enabled = !busy, onClick = {
@@ -315,9 +322,13 @@ fun DetailsScreen(onBack: () -> Unit) {
                         ifscError = ifscBad
                         return@BigButton
                     }
+                    if (!FormRules.accountTyped(account, accountAgain)) {
+                        accountError = accountBad
+                        return@BigButton
+                    }
                     val fields = WorkerFields(
                         presentAddress = address.takeIf { it != w.presentAddress.orEmpty() },
-                        bankAccount = account.takeIf { it != w.bankAccount.orEmpty() && !w.masked },
+                        bankAccount = account.ifEmpty { null },
                         bankName = bank.takeIf { it != w.bankName.orEmpty() },
                         ifsc = ifsc.takeIf { it != w.ifsc.orEmpty() },
                         preferredLanguage = app.core.settings.language?.takeIf { it != w.preferredLanguage },
@@ -329,6 +340,7 @@ fun DetailsScreen(onBack: () -> Unit) {
                             load.reload()
                             saved
                         } catch (e: Exception) {
+                            if ((e as? ApiException)?.isConflict == true) load.reload()      // what somebody else wrote is what they look at next
                             context.getString(ErrorText.of(e))
                         } finally {
                             busy = false

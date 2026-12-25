@@ -12,7 +12,7 @@
     <string name="core_err_session">ପୁଣି ଲଗ୍ ଇନ୍ କରନ୍ତୁ।</string>
     <string name="core_err_forbidden">ଆପଣ ଏହା କରିପାରିବେ ନାହିଁ।</string>
     <string name="core_err_not_found">ଏହା ଏଠାରେ ନାହିଁ।</string>
-    <string name="core_err_conflict">ଅନ୍ୟ କେହି ଏହାକୁ ବଦଳାଇଛନ୍ତି। ଆମ ଅଫିସ ଦେଖିବ।</string>
+    <string name="core_err_conflict">ଅନ୍ୟ କେହି ଏହାକୁ ବଦଳାଇଛନ୍ତି। ଆଉ ଥରେ ଦେଖନ୍ତୁ, ତାପରେ ପୁଣି ସେଭ୍ କରନ୍ତୁ।</string>
     <string name="core_err_validation">ଆପଣ ଯାହା ଲେଖିଛନ୍ତି, ସେଥିରେ କିଛି ଭୁଲ୍ ଅଛି। ପୁଣି ଦେଖନ୍ତୁ।</string>
     <string name="core_err_rate_limited">ବହୁତ ଥର ଚେଷ୍ଟା ହୋଇଗଲା। ଟିକେ ରୁହନ୍ତୁ।</string>
     <string name="core_err_generic">କିଛି ଭୁଲ୍ ହୋଇଗଲା। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।</string>

@@ -226,7 +226,10 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
                                 QuietButton(stringResource(R.string.f_form_same), enabled = !busy, onClick = { make(said.copy(workerId = p.workerId, samePerson = null)) })
                             }
                             if (c.code == "maybe_listed") QuietButton(stringResource(R.string.f_form_not_listed), enabled = !busy, onClick = { make(said.copy(workerId = null, samePerson = null, notListed = true)) })
-                            else QuietButton(stringResource(R.string.f_form_shared), enabled = !busy, onClick = { make(said.copy(sharedPhone = true)) })
+                            else QuietButton(stringResource(R.string.f_form_shared), enabled = !busy, onClick = {
+                                // a record that was picked from the list stays picked; one that turned out to be somebody else does not
+                                make(if (looked) said.copy(workerId = null, samePerson = null, sharedPhone = true) else said.copy(sharedPhone = true))
+                            })
                         }
                     }
                 } else {

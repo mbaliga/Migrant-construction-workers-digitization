@@ -66,11 +66,11 @@ fun Refused(items: List<OutItem>, onSeen: (String) -> Unit) {
 
 /** Forms of this tech that are nobody's record yet: waiting for signal, refused, or on the server with something to put right. */
 @Composable
-fun FormsScreen(onBack: () -> Unit, onCorrect: (FormSource) -> Unit) {
+fun FormsScreen(onBack: () -> Unit, onCorrect: (FormSource) -> Unit, onOpen: (String) -> Unit) {
     val app = LocalFieldApp.current
     var mine by remember { mutableStateOf(app.outbox.all().filter { it.kind == OutItem.FORM }) }
     var sure by remember { mutableStateOf<String?>(null) }
-    val load = rememberLoad(app) { app.core.api.openBundles().items }
+    val load = rememberLoad(app) { app.core.api.openBundles().items to app.core.api.formsToSend() }
     FScreen(stringResource(R.string.f_forms_title), onBack = onBack) {
         mine.forEach { item ->
             Text(item.label ?: Dates.dateTime(item.createdAt), style = MaterialTheme.typography.titleMedium)
@@ -95,13 +95,20 @@ fun FormsScreen(onBack: () -> Unit, onCorrect: (FormSource) -> Unit) {
             Load.Loading -> Text("…")
             is Load.Failed -> Text("⚠ " + stringResource(ErrorText.of(s.error)), color = MaterialTheme.colorScheme.error)
             is Load.Ready -> {
-                if (s.value.isEmpty() && mine.isEmpty()) Text(stringResource(R.string.f_forms_none), style = MaterialTheme.typography.bodyLarge)
-                s.value.forEach { b ->
+                val (open, toSend) = s.value
+                if (open.isEmpty() && toSend.items.isEmpty() && mine.isEmpty()) Text(stringResource(R.string.f_forms_none), style = MaterialTheme.typography.bodyLarge)
+                open.forEach { b ->
                     Text(stringResource(R.string.f_form_of, Dates.dateTime(b.capturedAt)), style = MaterialTheme.typography.titleMedium)
                     StateChip(StateGlyph.ALERT, stringResource(OutWords.reason(b.recordProblem) ?: R.string.f_why_office))
                     QuietButton(stringResource(R.string.f_form_open), { onCorrect(FormSource.OnServer(b.id, b.recordProblem)) })
                     HorizontalDivider()
                 }
+                if (toSend.items.isNotEmpty()) {
+                    Text(stringResource(R.string.f_to_send), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.f_to_send_note), style = MaterialTheme.typography.bodyLarge)
+                }
+                toSend.items.forEach { w -> QuietButton(listOfNotNull(w.displayName, w.district).joinToString(" · "), { onOpen(w.workerId) }) }
+                if (toSend.hasMore) Text(stringResource(R.string.f_to_send_more), style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
