@@ -16,6 +16,8 @@ import org.junit.jupiter.api.Test
 
 class ConflictTest : SyncTestBase() {
 
+    private fun workerToken(id: UUID) = jwt.issue(org.bocw.platform.common.AuthenticatedPrincipal(id, org.bocw.platform.common.Role.WORKER)).token
+
     private fun employer(id: UUID): String? = owner.queryForObject("SELECT employer_name FROM worker WHERE id = ?", String::class.java, id)
 
     // ================================================================== stale version => 409 + conflict row
