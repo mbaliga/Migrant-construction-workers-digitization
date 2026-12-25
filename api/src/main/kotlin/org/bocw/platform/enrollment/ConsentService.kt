@@ -120,6 +120,8 @@ class ConsentService(
                     .addValue("at", java.sql.Timestamp.from(givenAt)).addValue("m", method!!.code).addValue("ev", req.evidenceKey?.trim()?.ifEmpty { null })
                     .addValue("by", if (guardian) "guardian_for_minor" else "self").addValue("d", req.dependantId).addValue("actor", actor.subject),
             )
+            // somebody from the NGO's list has no language yet: the one they said yes in is the one they read, and their SMS come in it
+            if (!guardian) named.update("UPDATE worker SET preferred_language = :l WHERE id = :w AND preferred_language IS NULL", mapOf("l" to language, "w" to workerId))
             if (purpose == "benefit_tracking") events.eligibilityRecompute(workerId, "consent.given")      // a yes after a stop starts it again
             named.query("$select WHERE id = :id", mapOf("id" to id)) { rs, _ -> view(rs) }.first() to true
         }

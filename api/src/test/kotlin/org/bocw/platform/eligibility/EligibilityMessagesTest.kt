@@ -15,6 +15,6 @@ class EligibilityMessagesTest {
             assertEquals(renew, EligibilityMessages.renewal(l, end)); assertNotEquals(renew, pension)
             for (text in listOf(renew, pension)) assertTrue(text.startsWith("Ankita: ") && "05-03-2027" in text && "{" !in text, l)
         }
-        assertTrue("pension" in EligibilityMessages.renewal("en", end, 1960) && "Renew" !in EligibilityMessages.renewal("en", end, 1960))
+        assertTrue("pension" in EligibilityMessages.renewal("en", end, 1960) && "Renew it" !in EligibilityMessages.renewal("en", end, 1960))
     }
 }

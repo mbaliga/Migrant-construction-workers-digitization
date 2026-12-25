@@ -372,6 +372,8 @@ class RecordsApiTest : EnrollmentTestBase() {
         assertEquals(1, load(s, s.tab("HYD", line(null))).added)
         load(s, s.tab("HYD", line(s.phone(6)))).let { assertEquals(0, it.added); assertEquals(1, it.changed) }
         val id = with(s.phone(6)).single()
+        assertNull(owner.queryForObject("SELECT preferred_language FROM worker WHERE id = ?", String::class.java, id)); consent(tech, id, "benefit_tracking").expect(201)
+        assertEquals("te", owner.queryForObject("SELECT preferred_language FROM worker WHERE id = ?", String::class.java, id), "their SMS come in the language they said yes in")
         tokens.issueNewSession(org.bocw.platform.common.AuthenticatedPrincipal(id, org.bocw.platform.common.Role.WORKER))
         load(s, s.tab("HYD", line(s.phone(7)))).let { assertEquals(0, it.added); assertEquals(1, it.changed) }
         assertEquals(listOf(id), with(s.phone(7))); assertEquals(0, owner.queryForObject("SELECT count(*) FROM refresh_token WHERE subject_id = ? AND revoked_at IS NULL", Int::class.java, id), "the old phone is out")
@@ -394,7 +396,7 @@ class RecordsApiTest : EnrollmentTestBase() {
         val id = UUID.fromString(get("/v1/records", superToken(), "phone" to s.phone(6)).expect(200).body()["items"].single()["worker_id"].asText())
         twoChecks(id); post("/v1/admin/workers/$id/erase", superToken(), mapOf("reason" to "asked to be removed")).expect(200)
         assertEquals("{}", owner.queryForObject("SELECT person_keys::text FROM camp_record WHERE worker_id = ?", String::class.java, id))
-        for (phone in listOf(6, 7)) load(s, line(s.phone(phone))).let { assertEquals(0, it.added); assertEquals(1, it.skipped) }
+        for ((phone, why) in listOf(6 to "removed_earlier", 7 to "maybe_removed_earlier")) load(s, line(s.phone(phone))).let { assertEquals(0, it.added); assertEquals(1, it.skipped); assertEquals(listOf(why), it.findings.map { f -> f.code }) }
     }
 
     @Test

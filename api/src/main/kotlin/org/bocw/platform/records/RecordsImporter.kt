@@ -109,7 +109,7 @@ class RecordsImporter(
             val part = rls.run(RlsContext.system()) {
                 jdbc.queryForList("SELECT set_config('app.quiet_changes', 'on', true)")
                 chunk.map { w ->
-                    one(w, regions.getValue(w.district), checksOf(w, twice), used, claimed, joined).also { if (it == Outcome.SKIPPED) findings += Finding(w.refs.first(), "removed_earlier") }
+                    one(w, regions.getValue(w.district), checksOf(w, twice), used, claimed, joined)
                 }
             }
             part.forEach { done.merge(it, 1, Int::plus) }
@@ -142,10 +142,11 @@ class RecordsImporter(
     private class Known(val workerId: UUID, val recordId: UUID?, val mark: ByteArray?, val removed: Boolean, val imported: Boolean, val name: ByteArray?, val byStaff: Boolean = false)
 
     private fun one(w: CampWorker, regionId: UUID, checks: List<String>, used: MutableSet<UUID>, claimed: Set<UUID>, joined: MutableList<Finding>): Outcome {
+        fun left(why: String = "removed_earlier"): Outcome { joined += Finding(w.refs.first(), why); return Outcome.SKIPPED }
         val name = TextNormalizer.nameForBlindIndex(w.name)
         val registration = w.registrationNo?.let(Registration::signInKey)?.let { WorkerRecordSignIn.registrationIndex(blind, it) }
         val keys = keysOf(w)
-        if (keys.sure.any(::suppressed) || (registration != null && suppressed(registration))) return Outcome.SKIPPED
+        if (keys.sure.any(::suppressed) || (registration != null && suppressed(registration))) return left()
 
         var clash = false
         var known: Known? = null
@@ -176,10 +177,11 @@ class RecordsImporter(
             val free = alike.filter { it.workerId !in claimed && fits(it, w, index) }
             // the mobile or the receipt is new. Same name, village and camp, and nobody else in this copy is that person: it is them
             known = if (keys.sure.isEmpty()) alike.firstOrNull { BlindIndex.equal(it.mark, mark) } ?: free.firstOrNull() else free.singleOrNull()?.takeIf { keys.campsAreEnough }
-            if (known == null && keys.camps.any(::suppressed)) return Outcome.SKIPPED
+            // name, village and camp of somebody who was erased, and nothing more: left out, and the report says that it is a guess
+            if (known == null && (keys.sure.isEmpty() || keys.campsAreEnough) && keys.camps.any(::suppressed)) return left("maybe_removed_earlier")
             if (known == null && free.isNotEmpty()) joined += Finding(w.refs.first(), "maybe_here_already")
         }
-        if (known?.removed == true) return Outcome.SKIPPED
+        if (known?.removed == true) return left()
 
         val id = known?.workerId ?: UUID.fromString(Uuid7.generate())
         used += id

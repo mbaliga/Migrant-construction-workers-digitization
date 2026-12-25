@@ -22,7 +22,8 @@ rm workbook.xlsx
 It prints counts, and writes a list such as `HYD!120,mobile.unusable` (tab, line, what is wrong) into `/opt/ankita/imports`. Neither says who anybody is.
 Run it again with a newer copy at any time: unchanged people are left alone, and what staff typed in since is not overwritten, the number of the card
 included. Somebody enrolled in the Field app is found by that number too. A mobile or a receipt that is new or changed does not make a second person: the
-same name, village and camp are enough when nobody else in the copy fits. Where they are not, the line is added and the report says `maybe_here_already`. `mobile.now_shared` means that a mobile somebody here had alone is shared from
+same name, village and camp are enough when nobody else in the copy fits. Where they are not, the line is added and the report says `maybe_here_already`.
+`maybe_removed_earlier` is a line left out because somebody with that name, village and camp was erased: if it is another person, enrol them with a form. `mobile.now_shared` means that a mobile somebody here had alone is shared from
 now on: look them up, because without a PIN and a card number they need a sign-in code from staff.
 
 ## What it does with a line
