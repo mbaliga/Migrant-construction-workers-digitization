@@ -209,6 +209,45 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/workers/{id}/card:
+    put:
+      tags:
+      - Enrollment
+      summary: "Write down what the card says: number, date, 1 or 5 years (staff)"
+      description: "Answers the form that is with the board, puts a wrong number or\
+        \ date right, or, with `renewed: true`, for a lapsed card or for somebody\
+        \ only on the NGO's list, starts a new membership. 409 `registration_no_in_use`;\
+        \ 422 `enrolled_on.not_newer` when a renewal is not after the card before,\
+        \ `term.required` when nothing says for how long."
+      operationId: card
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CardRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/EnrollmentResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/workers/{id}/card-number:
     put:
       tags:
@@ -1890,11 +1929,11 @@ paths:
       - "Auth: worker"
       summary: Say which worker on a shared number is signing in
       description: "`last_digits`: the last four or more digits of the worker's registration\
-        \ or receipt number, or the PIN of a worker who has no number yet; a wrong\
-        \ PIN counts as on /pin/login. 401 `wrong_digits` (five tries for each ticket),\
-        \ 401 `invalid_choice_ticket` when it ran out, 409 `more_digits_needed` when\
-        \ two numbers end alike. The answer never says who else uses the number. After\
-        \ a `pin_reset` code this signs the worker in too: set the new PIN with /pin/set."
+        \ or receipt number, or `pin` instead, the worker's PIN; a wrong PIN counts\
+        \ as on /pin/login. 401 `wrong_digits` (five tries for each ticket), 401 `invalid_choice_ticket`\
+        \ when it ran out, 409 `more_digits_needed` when two numbers end alike. The\
+        \ answer never says who else uses the number. After a `pin_reset` code this\
+        \ signs the worker in too: set the new PIN with /pin/set."
       operationId: choose
       requestBody:
         content:
@@ -5514,6 +5553,111 @@ components:
       - nominees
       - version
       - warnings
+    CardRequest:
+      type: object
+      properties:
+        registration_no:
+          type: string
+        approved_on:
+          type: string
+          format: date
+          description: "The day of the approval or of the renewal, as on the card"
+        membership_term:
+          type: string
+          description: Needed for somebody without a form; otherwise as on the form
+            before
+          enum:
+          - 1y
+          - 5y
+        renewed:
+          type: boolean
+          description: "The card was renewed: a new membership starts. Without it\
+            \ the number, the date and the term of the current card are put right"
+      required:
+      - renewed
+    EnrollmentResponse:
+      type: object
+      properties:
+        enrollment:
+          $ref: "#/components/schemas/EnrollmentView"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/IssueDto"
+      required:
+      - enrollment
+      - warnings
+    EnrollmentView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        worker_id:
+          type: string
+          format: uuid
+        board:
+          type: string
+        form_code:
+          type: string
+        application_no:
+          type: string
+        registration_no:
+          type: string
+        acknowledgement_no:
+          type: string
+        membership_term:
+          type: string
+        registration_fee_inr:
+          type: integer
+          format: int32
+        membership_fee_inr:
+          type: integer
+          format: int32
+        fee_paid_on:
+          type: string
+          format: date
+        declared_on:
+          type: string
+          format: date
+        declared_place:
+          type: string
+        signature_type:
+          type: string
+        documents_attached:
+          type: array
+          items:
+            type: string
+        enrolled_on:
+          type: string
+          format: date
+        valid_until:
+          type: string
+          format: date
+        renewal_due_on:
+          type: string
+          format: date
+        capture_bundle_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+        version:
+          type: integer
+          format: int32
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - board
+      - created_at
+      - documents_attached
+      - form_code
+      - id
+      - membership_term
+      - status
+      - version
+      - worker_id
     CardNumberRequest:
       type: object
       properties:
@@ -5842,77 +5986,6 @@ components:
       - id
       - masked
       - relation
-      - version
-      - worker_id
-    EnrollmentView:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        worker_id:
-          type: string
-          format: uuid
-        board:
-          type: string
-        form_code:
-          type: string
-        application_no:
-          type: string
-        registration_no:
-          type: string
-        acknowledgement_no:
-          type: string
-        membership_term:
-          type: string
-        registration_fee_inr:
-          type: integer
-          format: int32
-        membership_fee_inr:
-          type: integer
-          format: int32
-        fee_paid_on:
-          type: string
-          format: date
-        declared_on:
-          type: string
-          format: date
-        declared_place:
-          type: string
-        signature_type:
-          type: string
-        documents_attached:
-          type: array
-          items:
-            type: string
-        enrolled_on:
-          type: string
-          format: date
-        valid_until:
-          type: string
-          format: date
-        renewal_due_on:
-          type: string
-          format: date
-        capture_bundle_id:
-          type: string
-          format: uuid
-        status:
-          type: string
-        version:
-          type: integer
-          format: int32
-        created_at:
-          type: string
-          format: date-time
-      required:
-      - board
-      - created_at
-      - documents_attached
-      - form_code
-      - id
-      - membership_term
-      - status
       - version
       - worker_id
     WorkerDetail:
@@ -6299,18 +6372,6 @@ components:
           type: string
         acknowledgement_no:
           type: string
-    EnrollmentResponse:
-      type: object
-      properties:
-        enrollment:
-          $ref: "#/components/schemas/EnrollmentView"
-        warnings:
-          type: array
-          items:
-            $ref: "#/components/schemas/IssueDto"
-      required:
-      - enrollment
-      - warnings
     DependantRequest:
       type: object
       properties:
@@ -7494,6 +7555,10 @@ components:
           items:
             type: string
             format: uuid
+        new_form:
+          type: boolean
+          description: "False when nothing new goes to the board: they have a form\
+            \ on its way, or a card that need not be renewed yet"
       required:
       - bundle
       - created
@@ -7629,11 +7694,18 @@ components:
           minLength: 0
         last_digits:
           type: string
-          description: "The last four or more digits of the worker's registration\
-            \ or receipt number, or their PIN"
+          description: The last four or more digits of the worker's registration or
+            receipt number
           example: "1234"
           maxLength: 40
-          minLength: 4
+          minLength: 0
+        pin:
+          type:
+          - string
+          - "null"
+          description: "Instead of `last_digits`: the worker's PIN"
+          maxLength: 12
+          minLength: 0
       required:
       - choice_ticket
       - last_digits
@@ -7928,7 +8000,12 @@ components:
           format: uuid
         shares_phone:
           type: boolean
+        number_taken:
+          type: boolean
+          description: "True when the number on their card is somebody else's now:\
+            \ look at the card and write the number down again"
       required:
+      - number_taken
       - shares_phone
       - worker_id
     AdminNomineeRequest:
@@ -9315,10 +9392,11 @@ components:
         card_status:
           type: string
           description: "`filled`: the form is there, but nobody has sent it to the\
-            \ board yet"
+            \ board yet. `lapsed`: the date on the card is over"
           enum:
           - not_applied
           - filled
+          - lapsed
           - waiting
           - renewal
           - approved
