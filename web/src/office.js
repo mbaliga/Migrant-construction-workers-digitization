@@ -536,7 +536,10 @@ window.AnkitaOffice = function (app) {
 
   /* ---------- the way round the office page ---------- */
   var may = function (c) { return app.me.capabilities.indexOf(c) >= 0; }, VIEWS = [['figures', 'Figures and workers', true], ['claims', 'Claims to work on', may('manage_claims')], ['forms', 'Forms to finish', may('manage_claims')], ['sites', 'Work sites', may('manage_claims')], ['changes', 'Changes that collided', may('review_conflicts')], ['people', 'People and roles', may('manage_users')], ['deleting', 'Hidden and deleted records', may('hide_worker') || may('erase_worker')]].filter(function (v) { return v[2]; });
+  // Whoever goes on to another page while one is still loading stays on the one they chose last: the late one is dropped, without a message.
+  var wanted = 'figures';
   var frame = function (view, title, text) {
+    if (view !== wanted) throw { code: 'ended' };
     return '<div class="office" lang="en" dir="ltr"><section class="office-head"><div class="wrap"><div><h1>' + title + '</h1>' + text + '</div>' + app.leave + '</div>' +
       (VIEWS.length > 1 ? '<nav class="views wrap" aria-label="Office pages">' + VIEWS.map(function (v) { return '<button type="button" data-view="' + v[0] + '"' + (v[0] === view ? ' aria-current="page"' : '') + '>' + v[1] + '</button>'; }).join('') + '</nav>' : '') + '</section><div id="note" class="wrap" role="status"></div>';
   };
@@ -546,7 +549,7 @@ window.AnkitaOffice = function (app) {
     main.addEventListener('click', function (e) { var b = e.target.closest('[data-view]'); if (b) main.dispatchEvent(new CustomEvent('ankita:view', { detail: b.getAttribute('data-view') })); });
   }
   main.onview && main.removeEventListener('ankita:view', main.onview);
-  main.onview = function (e) { [].forEach.call(main.querySelectorAll('.views button'), function (b) { b.disabled = true; }); go(e.detail).catch(function (x) { if (x.code !== 'ended') { [].forEach.call(main.querySelectorAll('.views button'), function (b) { b.disabled = false; }); said2(app.trouble(x)); } }); };
+  main.onview = function (e) { [].forEach.call(main.querySelectorAll('.views button'), function (b) { b.disabled = true; }); var from = wanted; wanted = e.detail; go(e.detail).catch(function (x) { if (x.code !== 'ended') { wanted = from; [].forEach.call(main.querySelectorAll('.views button'), function (b) { b.disabled = false; }); said2(app.trouble(x)); } }); };
   main.addEventListener('ankita:view', main.onview);
   var go = function (view) { return { figures: figures, claims: claims, forms: forms, sites: sites, changes: changes, people: people, deleting: deleting }[view](); };
 

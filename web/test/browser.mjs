@@ -38,7 +38,8 @@ async function tab(width = 390) {
     text: (css) => js(`[...document.querySelectorAll(${JSON.stringify(css)})].map((e) => (e.innerText ?? e.textContent).trim().replace(/\\s+/g, ' ')).join(' | ')`),
     fill: (css, v) => js(`(() => { document.querySelector(${JSON.stringify(css)}).value = ${JSON.stringify(v)}; })()`),
     fillWhen: async function (css, v) { await see(css); await this.fill(css, v); },
-    click: async (css) => { await see(css); await js(`document.querySelector(${JSON.stringify(css)}).click()`); },
+    // a button that is off while something loads does nothing when it is pressed, so wait for it like a person does
+    click: async (css) => { await see(css); await until(`!document.querySelector(${JSON.stringify(css)})?.matches(':disabled')`, `${css} stays switched off`); await see(css); await js(`document.querySelector(${JSON.stringify(css)}).click()`); },
     fits: async (name) => { const w = await js('document.documentElement.scrollWidth'); if (w > width) throw new Error(`${name} is ${w} px wide on a ${width} px screen`); },
   };
 }
