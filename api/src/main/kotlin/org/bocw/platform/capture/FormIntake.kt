@@ -168,7 +168,7 @@ class FormIntake(
             value.isEmpty() -> Unit
             name in NUMBERS -> value.toIntOrNull()?.let { out.put(name, it) } ?: out.put(name, value)       // not a number: the rules below refuse it by name
             name in YES_NO -> when (value.lowercase()) { "true", "yes" -> out.put(name, true); "false", "no" -> out.put(name, false); else -> out.put(name, value) }
-            name in LISTS -> value.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach { out.withArray<com.fasterxml.jackson.databind.node.ArrayNode>(name).add(it) }
+            name in LISTS -> value.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach { out.withArray(name).add(it) }
             else -> out.put(name, value)
         }
     }
