@@ -2055,8 +2055,8 @@ paths:
         \ else on the same mobile. Needs `work_cases`; a field tech finishes their\
         \ own forms, the office those of its districts. Idempotent. 409 `duplicate_phone`\
         \ with `existing_worker_id`, `existing_initials` and `existing_age` where\
-        \ the caller may see that person, `maybe_listed` with `listed` (people on\
-        \ the NGO's list with the same name: `worker_id`, `village`, `district`, `card_ends`,\
+        \ the caller may see that person, `maybe_listed` with `listed` (people with\
+        \ a record and the same name: `worker_id`, `village`, `district`, `age`, `card_ends`,\
         \ `phone_ends`; answer with that `worker_id`, or with `not_listed`), `person_differs`\
         \ with the same and `differs`, `consent_withdrawn`, `consent_missing`, `not_ready_for_acceptance`,\
         \ `worker_already_attached`; 422 `validation_failed` naming the fields."
@@ -8083,7 +8083,7 @@ components:
         not_listed:
           type: boolean
           description: "Without `worker_id`, after 409 `maybe_listed`: they are none\
-            \ of the people on the NGO's list with the same name (`listed`)"
+            \ of the people with a record and the same name (`listed`)"
         version:
           type:
           - integer
