@@ -101,7 +101,7 @@ class RecordsImporter(
 
         val regions = rls.run(RlsContext.system()) { merged.workers.map { it.district }.distinct().associateWith(::region) }
         val used = HashSet<UUID>()
-        val claimed = claimed(merged.workers, twice)
+        val claimed = takenBy(merged.workers, twice)
         val joined = ArrayList<Finding>()
         val done = HashMap<Outcome, Int>()
         for (chunk in merged.workers.chunked(CHUNK)) {
@@ -130,8 +130,8 @@ class RecordsImporter(
     private fun checksOf(w: CampWorker, twice: Set<String>) = (w.checks + if (w.refs.any { it in twice }) setOf("maybe_twice") else emptySet()).sorted()
 
     /** Whoever a line of this copy names for sure, or says the same about as before. A line that only looks like them does not get their record. */
-    private fun claimed(all: List<CampWorker>, twice: Set<String>): Set<UUID> = all.chunked(500).flatMapTo(HashSet()) { part ->
-        val sure = part.flatMap { keys(it).sure }
+    private fun takenBy(all: List<CampWorker>, twice: Set<String>): Set<UUID> = all.chunked(500).flatMapTo(HashSet()) { part ->
+        val sure = part.flatMap { keysOf(it).sure }
         val numbers = part.mapNotNull { w -> w.registrationNo?.let(Registration::signInKey)?.let { WorkerRecordSignIn.registrationIndex(blind, it) } }
         val marks = part.map { blind.hash("camp_mark", describe(it, checksOf(it, twice))) }
         rls.run(RlsContext.system()) {
@@ -144,7 +144,7 @@ class RecordsImporter(
     private fun one(w: CampWorker, regionId: UUID, checks: List<String>, used: MutableSet<UUID>, claimed: Set<UUID>, joined: MutableList<Finding>): Outcome {
         val name = TextNormalizer.nameForBlindIndex(w.name)
         val registration = w.registrationNo?.let(Registration::signInKey)?.let { WorkerRecordSignIn.registrationIndex(blind, it) }
-        val keys = keys(w)
+        val keys = keysOf(w)
         if (keys.sure.any(::suppressed) || (registration != null && suppressed(registration))) return Outcome.SKIPPED
 
         var clash = false
@@ -274,7 +274,7 @@ class RecordsImporter(
     /** [sure]: the name with the mobile or the receipt. [camps]: the name with the village and a camp, which two people can have in common. */
     private class Keys(val sure: List<ByteArray>, val camps: List<ByteArray>, val campsAreEnough: Boolean)
 
-    private fun keys(w: CampWorker): Keys {
+    private fun keysOf(w: CampWorker): Keys {
         val name = TextNormalizer.nameForBlindIndex(w.name)
         fun key(rest: String) = blind.hash("camp_person", "$name|$rest")
         val camps = w.camps.ifEmpty { listOf(null) }
