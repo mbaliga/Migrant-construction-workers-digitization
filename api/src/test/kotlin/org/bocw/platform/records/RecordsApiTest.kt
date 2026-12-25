@@ -470,11 +470,14 @@ class RecordsApiTest : EnrollmentTestBase() {
         delete("/v1/workers/$app", tech.token, "reason" to "the family asked").expect(204)
         load(s, s.tab("HYD", one("Odelu", 6, null))).let { assertEquals(1, it.skipped); assertTrue(it.findings.any { f -> f.code == "removed_earlier" }) }
         load(s, s.tab("HYD", one("Odelu", 7, null))).let { assertEquals(1, it.added); assertTrue(it.findings.any { f -> f.code == "added_but_name_was_removed" }) }
+        // their name written in another way is a guess, another name on that mobile is somebody to ask about
+        load(s, s.tab("HYD", one("Odellu", 6, null))).let { assertEquals(1, it.skipped); assertTrue(it.findings.any { f -> f.code == "maybe_removed_earlier" }) }
+        load(s, s.tab("HYD", one("Kanakamma", 6, null))).let { assertEquals(1, it.added); assertTrue(it.findings.any { f -> f.code == "added_but_mobile_was_removed" }) }
         // the number was on the wrong person, who is hidden: it goes to whoever has it now, somebody new or somebody from the list
         load(s, s.tab("HYD", one("Bhaskar", 8, 8), one("Venkati", 9, 9)))
         for (card in listOf(8, 9)) delete("/v1/workers/${find(s, card, superToken())!!}", tech.token, "reason" to "wrong name").expect(204)
         load(s, s.tab("HYD", one("Saidulu", 1, null)))
-        load(s, s.tab("HYD", one("Kistaiah", 2, 8), one("Saidulu", 1, 9))).let { assertEquals(1, it.added); assertEquals(1, it.changed); assertEquals(0, it.skipped) }
+        load(s, s.tab("HYD", one("Kistaiah", 2, 8), one("Saidulu", 1, 9))).let { assertEquals(1, it.added); assertEquals(1, it.changed); assertEquals(0, it.skipped); assertTrue(it.findings.any { f -> f.code == "added_but_card_was_removed" }) }
         assertNotNull(find(s, 8, superToken())); assertNotNull(find(s, 9, superToken()))
     }
 

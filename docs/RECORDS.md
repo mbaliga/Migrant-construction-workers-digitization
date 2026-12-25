@@ -25,7 +25,7 @@ included. Somebody enrolled in the Field app is found by that number too. A mobi
 same name, village and camp are enough when nobody else in the copy fits. Where they are not, the line is added and the report says `maybe_here_already`.
 `line_not_loaded` is a line that could not be stored; the others were. `maybe_removed_earlier` is a line left out because somebody with that name, village and camp was erased or is hidden: if it is another person, enrol them with a form.
 `added_but_name_was_removed` is a line that was added although somebody of the same name in that district was erased, because the line says too little to tell: ask, and
-delete it again if it is them. `added_but_mobile_was_removed` says the same about a mobile: a family shares phones, or it is that person with the
+delete it again if it is them. `added_but_mobile_was_removed` and `added_but_card_was_removed` say the same about a mobile or a card number under another name: a family shares phones, or it is that person with the
 name written differently. `removed_earlier` is a line left out because that very person was erased or is hidden; with a record they have now, the line goes there. A card number alone is a guess, so the
 report then says `maybe_removed_earlier`. All of this also holds for somebody who was enrolled in the app and never was on the list. `mobile.now_shared` means that a mobile somebody here had alone is shared from
 now on: look them up, because without a PIN and a card number they need a sign-in code from staff.

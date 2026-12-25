@@ -166,7 +166,7 @@ window.AnkitaOffice = function (app) {
   // After a save the page shows the record anew, but not over another one that somebody has gone on to meanwhile.
   var late = '';
   function stillHere(id) { if (!asked || asked.id !== id) { late = id; throw { code: 'ended' }; } }
-  function openRecord(id, reason) {
+  function openRecord(id, reason, saved) {
     var box = main.querySelector('#one'), mine = asked = { id: id, why: reason };      // two at once: the one asked for last is shown, whichever answer comes first
     return Promise.all([app.api('GET', '/v1/workers/' + id + '/record' + (reason ? '?reason=' + encodeURIComponent(reason) : '')), reason ? app.api('GET', '/v1/workers/' + id + '/enrollments') : [], reason && may('manage_claims') ? app.api('GET', '/v1/workers/' + id + '/case?reason=' + encodeURIComponent(reason)) : null, reason && may('manage_claims') && app.me.ui_mode === 'admin' && (app.me.all_regions || app.me.regions.length > 1) ? app.api('GET', '/v1/me/regions') : []]).then(function (both) {
       if (mine !== asked) throw { code: 'ended' };
@@ -179,7 +179,7 @@ window.AnkitaOffice = function (app) {
         (r.masked ? !may('view_pii') ? '' : '<form id="why" class="search" novalidate data-id="' + esc(id) + '"><label class="wide">Why do you need the full details? This is logged with your name.<input name="reason" maxlength="200" autocomplete="off"></label><button class="btn" type="submit">Show full details</button></form>'
           : !may('manage_claims') ? '' : '' + (r.pin_paused ? '<p class="note">Too many wrong tries: the worker’s PIN does not work for now. With a code from you they can make a new one.</p>' : '') + '<p>For a worker without a phone of their own, or who forgot their PIN, once you know who they are:</p><button class="btn quiet" type="button" data-signin="' + esc(id) + '">Give a sign-in code</button>') + '<div class="given" aria-live="polite"></div>' + (r.masked || !may('manage_claims') ? '' : cardStep(id, r, list) + casePart(both[2]) + movePart(id, both[3])) + recordSteps(id) + '</div>'; box.focus();
     }).catch(function (x) { 
-      if (mine !== asked) throw { code: 'ended' }; asked = shown;
+      if (mine !== asked) { if (saved) late = id; throw { code: 'ended' }; } asked = shown;
       // the other record does not open, and what was saved meanwhile on this one is not on the page yet
       var unseen = shown && late === shown.id; late = ''; if (!unseen) throw x;
       return openRecord(shown.id, shown.why).then(function () { throw x; }, function (y) { throw y.code === 'ended' ? y : x; });
@@ -327,7 +327,7 @@ window.AnkitaOffice = function (app) {
       return (step === 'back' ? app.api('DELETE', '/v1/enrollments/' + form + '?reason=' + encodeURIComponent(f.elements.reason.value.trim())) : step === 'number' ? app.api('PUT', '/v1/workers/' + id + '/card-number', { registration_no: number }) :
         whole ? app.api('PUT', '/v1/workers/' + id + '/card', { registration_no: number, approved_on: on, membership_term: term, renewed: step === 'renewed' || (step === 'approved' && f.hasAttribute('data-card')), right: step === 'right' }) :
           app.api('PATCH', '/v1/enrollments/' + form, { version: +f.getAttribute('data-version'), status: step }))
-        .then(function () { stillHere(id); return openRecord(id, why); }).then(function () { main.querySelector('#one .given').innerHTML = '<p class="note" role="status">' + { number: 'Saved. The worker can sign in with this number and their PIN now. Their benefits open when the date is written down too.', submitted: 'Written down: it has gone to the board.', back: 'The form is taken away. A new one can be made in the Field app at any time.', approved: 'Written down. The worker can sign in with this number and their PIN. Under “Benefits and claims” you see what is open now, and what opens later.', renewed: 'Written down: the card is renewed.', right: 'Written down: the card is put right.', rejected: 'Written down: refused.' }[step] + '</p>'; })
+        .then(function () { stillHere(id); return openRecord(id, why, true); }).then(function () { main.querySelector('#one .given').innerHTML = '<p class="note" role="status">' + { number: 'Saved. The worker can sign in with this number and their PIN now. Their benefits open when the date is written down too.', submitted: 'Written down: it has gone to the board.', back: 'The form is taken away. A new one can be made in the Field app at any time.', approved: 'Written down. The worker can sign in with this number and their PIN. Under “Benefits and claims” you see what is open now, and what opens later.', renewed: 'Written down: the card is renewed.', right: 'Written down: the card is put right.', rejected: 'Written down: refused.' }[step] + '</p>'; })
         .catch(function (x) {
           if (x.code === 'registration_no_in_use') return wrong('Somebody else has this number. Look at the card once more.'); if (x.code === 'no_form_yet') return wrong('Write the date down too.');
           if (JSON.stringify(x.more || '').indexOf('enrolled_on.not_newer') >= 0) return wrong('A renewal has a later date than the card before. To correct a date, use “Put it right”.'); throw x;
@@ -399,7 +399,7 @@ window.AnkitaOffice = function (app) {
   // The record once more with what has changed, and the same part of it open.
   function again(f, note) {
     var part = f.closest('details').classList[1], rec = f.closest('.record'), id = f.getAttribute('data-worker') || f.getAttribute('data-id');
-    stillHere(id); return openRecord(id, rec.getAttribute('data-why')).then(function () { var d = main.querySelector('#one details.' + part); d.open = true; d.querySelector('summary').insertAdjacentHTML('afterend', '<p class="note" role="status">' + esc(note) + '</p>'); d.querySelector('summary').focus(); });
+    stillHere(id); return openRecord(id, rec.getAttribute('data-why'), true).then(function () { var d = main.querySelector('#one details.' + part); d.open = true; d.querySelector('summary').insertAdjacentHTML('afterend', '<p class="note" role="status">' + esc(note) + '</p>'); d.querySelector('summary').focus(); });
   }
   function caseSteps(f, b) {
     var e = f.elements, base = '/v1/workers/' + f.getAttribute('data-id') + '/case', text = function (n) { var v = e[n] ? e[n].value.trim() : ''; return v || undefined; }, years = function () { var v = text('age'); return v === undefined ? undefined : /^\d{1,3}$/.test(v) ? +v : -1; };
