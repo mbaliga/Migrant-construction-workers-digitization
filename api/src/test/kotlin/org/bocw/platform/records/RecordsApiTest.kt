@@ -445,6 +445,22 @@ class RecordsApiTest : EnrollmentTestBase() {
     }
 
     @Test
+    fun `a hidden record does not hold up the import when the person has another one, and a relative does not get their line`() {
+        val s = sheet(); val tech = newTechIn(hydRegion())
+        fun line(phone: Int, name: String = "Ramesh Kumar ${s.letters}", card: Int = 6) = s.tab("HYD", mapOf(8 to name, 9 to s.phone(phone), 12 to "Yes", 13 to s.reg(card)))
+        load(s, line(6)); val twice = find(s, 6, superToken())!!
+        delete("/v1/workers/$twice", tech.token, "reason" to "entered twice").expect(204)
+        val kept = workerId(createWorker(tech, workerBody("Ramesh Kumar ${s.letters}", s.phone(6))))
+        load(s, line(6)).let { assertEquals(0, it.added); assertEquals(1, it.changed) }; assertEquals(kept, find(s, 6, superToken()))
+        load(s, line(6)).let { assertEquals(1, it.unchanged) }
+        // the same with somebody of a similar name on that phone: the line is left out
+        load(s, line(7, card = 7)); val hidden = find(s, 7, superToken())!!
+        delete("/v1/workers/$hidden", tech.token, "reason" to "entered twice").expect(204)
+        createWorker(tech, workerBody("Rajesh Kumar ${s.letters}", s.phone(7)))
+        load(s, line(7, card = 7)).let { assertEquals(1, it.skipped); assertTrue(it.findings.any { f -> f.code == "removed_earlier" }) }
+    }
+
+    @Test
     fun `the report says where, never who`() {
         val s = sheet()
         val report = load(s, s.hyd(), s.tab("RR", mapOf(8 to "Anjaiah ${s.letters}", 9 to "12345", 1 to "some day", 13 to s.reg(5))))

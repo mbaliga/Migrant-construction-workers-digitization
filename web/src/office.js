@@ -179,7 +179,9 @@ window.AnkitaOffice = function (app) {
     }).catch(function (x) { 
       if (mine !== asked) throw { code: 'ended' }; asked = shown;
       // the other record does not open, and what was saved meanwhile on this one is not on the page yet
-      if (shown && late === shown.id) return openRecord(shown.id, shown.why).then(function () { throw x; }); throw x; });
+      var unseen = shown && late === shown.id; late = ''; if (!unseen) throw x;
+      return openRecord(shown.id, shown.why).then(function () { throw x; }, function (y) { throw y.code === 'ended' ? y : x; });
+    });
   }
   function signInCode(b) {
     var out = b.parentNode.querySelector('.given'); b.disabled = true;
@@ -439,7 +441,7 @@ window.AnkitaOffice = function (app) {
     return send(f, function () {
       if (reason.length < 3) return Promise.reject({ status: 422 });
       return (hide ? app.api('DELETE', '/v1/workers/' + id + '?reason=' + encodeURIComponent(reason)) : app.api('POST', '/v1/workers/' + id + '/erasure', { reason: reason })).then(function () {
-        stillHere(id);
+        stillHere(id); if (hide) asked = shown = null;
         if (hide) main.querySelector('#one').innerHTML = '<p class="note" role="status">The record is hidden. You find it under “Hidden and deleted records”.</p>'; else (f.isConnected ? f : main.querySelector('#one [data-what=ask]') || f).closest('details').outerHTML = '<p class="note" role="status">Asked. The worker says yes on their own page, and a field tech in the Field app.</p>';
       });
     });

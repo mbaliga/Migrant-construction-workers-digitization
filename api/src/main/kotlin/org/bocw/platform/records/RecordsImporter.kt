@@ -176,8 +176,16 @@ class RecordsImporter(
         if (known == null) known = keys.sure.flatMap(::byKey).filter { it.workerId !in used }.minByOrNull { it.removed }
         // a hidden record can be the second one of somebody who has another: then the line belongs to the one that is in use
         if (mobile != null && (known == null || known.removed)) {
-            val inUse = alreadyOnPlatform(mobile, name, w, index) { it !in used && it !in claimed }
-            if (inUse != null) known = inUse
+            // where somebody of this line was hidden or erased, a relative with a similar name on the same phone must not get what it says
+            val inUse = alreadyOnPlatform(mobile, name, w, index, exact = erased || known != null) { it !in used && it !in claimed }
+            if (inUse != null) {
+                // the number goes along: two records cannot hold it, and it opens nothing for a hidden one
+                if (known != null) jdbc.update(
+                    "UPDATE camp_record SET registration_bidx = NULL, needs_check = array_append(array_remove(needs_check, 'registration_clash'), 'registration_clash'), version = version + 1 WHERE id = ? AND registration_bidx IS NOT NULL",
+                    known.recordId,
+                )
+                known = inUse
+            }
         }
         if (known == null) {
             val alike = keys.camps.flatMap(::byKey).distinctBy { it.workerId }.filter { it.workerId !in used }
@@ -269,11 +277,11 @@ class RecordsImporter(
     ).firstOrNull()
 
     /** Somebody a field tech registered already, with an agreeing name; or somebody from the list whose new mobile staff wrote down first, with the same name. */
-    private fun alreadyOnPlatform(phone: ByteArray, name: String, w: CampWorker, registration: ByteArray?, free: (UUID) -> Boolean): Known? = jdbc.query(
+    private fun alreadyOnPlatform(phone: ByteArray, name: String, w: CampWorker, registration: ByteArray?, exact: Boolean, free: (UUID) -> Boolean): Known? = jdbc.query(
         """SELECT w.id, r.id, r.source_mark, w.record_source = 'import', w.full_name_enc, coalesce(r.number_by_staff, false)
              FROM worker w LEFT JOIN camp_record r ON r.worker_id = w.id WHERE w.phone_bidx = ? AND w.deleted_at IS NULL ORDER BY w.id""",
         { rs, _ -> Known(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getBytes(3), removed = false, imported = rs.getBoolean(4), name = rs.getBytes(5), byStaff = rs.getBoolean(6)) }, phone,
-    ).firstOrNull { free(it.workerId) && if (it.recordId == null) agrees(it, name) else sameName(it, name) && fits(it, w, registration) }
+    ).firstOrNull { free(it.workerId) && if (it.recordId == null && !exact) agrees(it, name) else sameName(it, name) && fits(it, w, registration) }
 
     private fun sameName(k: Known, name: String) = columns.forRow("worker", k.workerId, k.workerId).dec("full_name_enc", k.name)?.let(TextNormalizer::nameForBlindIndex) == name
 
@@ -289,7 +297,7 @@ class RecordsImporter(
             (mobile != null && jdbc.query(
                 "SELECT id, full_name_enc FROM worker WHERE phone_bidx = ? AND deleted_at IS NULL",
                 { rs, _ -> Known(rs.getObject(1, UUID::class.java), null, null, removed = false, imported = false, name = rs.getBytes(2)) }, mobile,
-            ).any { agrees(it, name) })
+            ).any { sameName(it, name) })
 
     private fun suppressed(mark: ByteArray) = jdbc.queryForObject("SELECT count(*) FROM camp_suppressed WHERE mark = ?", Int::class.java, mark)!! > 0
 
