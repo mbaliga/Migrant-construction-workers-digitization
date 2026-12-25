@@ -170,7 +170,8 @@ data class EnrollmentView(
     val version: Int,
 )
 
-@Serializable data class CardNumberBody(val version: Int, val registrationNo: String)
+@Serializable data class CardNumberBody(val registrationNo: String)
+@Serializable data class CardStepBody(val version: Int, val status: String, val registrationNo: String? = null, val enrolledOn: String? = null)
 
 @Serializable
 data class ConsentView(

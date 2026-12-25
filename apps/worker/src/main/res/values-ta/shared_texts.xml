@@ -2,6 +2,8 @@
 <!-- Written by apps/tools/worker_texts.py from the words of the iPhone app and the website. Change them there, then run it. -->
 <resources>
     <string name="w_st_family">நீங்கள் இறந்தால், உங்கள் குடும்பம் இதைக் கேட்கலாம்</string>
+    <string name="w_card_filled">உங்கள் ஃபார்ம் நிரப்பப்பட்டது</string>
+    <string name="w_pin_or">PIN (4 எண்கள்)</string>
     <string name="w_checking">இந்தப் பக்கத்தில் எழுதியிருப்பதை இன்னும் சரிபார்த்து வருகிறோம். எந்தப் பணமும் கட்டுவதற்கு முன் லேபர் போர்டிடம் கேளுங்கள்.</string>
     <string name="w_notgov">அங்கிதா என்பது ஒரு தொண்டு நிறுவனம் (NGO) நடத்தும் சேவை. இது அரசாங்க ஆபீஸ் இல்லை.</string>
     <string name="w_help_soon">எங்கள் போன் நம்பர் சீக்கிரம் இங்கே வரும்.</string>

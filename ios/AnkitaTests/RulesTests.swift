@@ -82,6 +82,7 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(lines("approved", "yes"), ["given", "got_yes"])
         XCTAssertEqual(lines("approved", "no", true), ["got_no"])
         XCTAssertEqual(lines("approved", "unknown"), ["given"], "nobody wrote it down: that is not a no")
+        XCTAssertEqual(lines("filled", "no"), ["filled"], "nobody has sent it to the board yet")
         XCTAssertEqual(lines("waiting", "no"), ["checked"])
         XCTAssertEqual(lines("something_new", "yes"), [])
         XCTAssertEqual(CardState.lines(nil, hasDate: false), [])

@@ -342,7 +342,7 @@ private fun FindOnServer(onHidden: () -> Unit) {
         if (w.pinPaused) Text(stringResource(R.string.f_pin_paused), style = MaterialTheme.typography.bodyLarge)
         Text(stringResource(R.string.f_signin_code_note), style = MaterialTheme.typography.bodyMedium)
         SignInCodeStep(w.workerId)
-        CardNumberStep(w.workerId)
+        CardStep(w.workerId)
         RecordSteps(w.workerId, onHidden = { found = found?.filter { it.workerId != w.workerId }; hidden = true; onHidden() })
         HorizontalDivider()
     }
@@ -350,6 +350,7 @@ private fun FindOnServer(onHidden: () -> Unit) {
 
 private fun cardWords(w: WorkerRecord): Int = when (w.cardStatus) {
     "approved" -> when (w.cardReceived) { "yes" -> R.string.f_card_approved_got; "no" -> R.string.f_card_approved_not_got; else -> R.string.f_card_approved }
+    "filled" -> R.string.f_card_filled
     "waiting" -> R.string.f_card_waiting
     "renewal" -> R.string.f_card_renewing
     "not_approved", "rejected" -> R.string.f_card_refused
@@ -409,7 +410,7 @@ fun WorkerDetailScreen(id: String, onBack: () -> Unit) {
             HorizontalDivider()
             Text(stringResource(R.string.f_signin_code_note), style = MaterialTheme.typography.bodyMedium)
             SignInCodeStep(id)
-            CardNumberStep(id)
+            CardStep(id)
             HorizontalDivider()
             RecordSteps(id, onHidden = onBack)
         }

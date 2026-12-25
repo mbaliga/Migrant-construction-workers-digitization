@@ -2,6 +2,8 @@
 <!-- Written by apps/tools/worker_texts.py from the words of the iPhone app and the website. Change them there, then run it. -->
 <resources>
     <string name="w_st_family">మీరు చనిపోతే, మీ కుటుంబం ఇది అడగవచ్చు</string>
+    <string name="w_card_filled">మీ ఫారం నింపాం</string>
+    <string name="w_pin_or">PIN (4 అంకెలు)</string>
     <string name="w_checking">ఈ పేజీలో రాసినవి మేము ఇంకా చెక్ చేస్తున్నాం. పైసలు కట్టే ముందు లేబర్ వెల్ఫేర్ బోర్డుని అడగండి.</string>
     <string name="w_notgov">అంకిత అనేది ఒక స్వచ్ఛంద సంస్థ (NGO) నడిపే సర్వీస్. ఇది గవర్నమెంట్ ఆఫీసు కాదు.</string>
     <string name="w_help_soon">మా ఫోన్ నంబర్ త్వరలో ఇక్కడ ఉంటుంది.</string>

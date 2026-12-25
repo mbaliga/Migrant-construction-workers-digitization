@@ -11,6 +11,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.bocw.shared.id.Uuid7
 import support.ankita.api.http.Session
+import support.ankita.api.http.subjectOf
 import support.ankita.api.model.Profile
 import support.ankita.api.model.ShiftDto
 import support.ankita.api.model.BundleSummary
@@ -195,7 +196,10 @@ class FieldApp : Application(), SyncAgentProvider {
     override fun syncAgent(): SyncAgent = object : SyncAgent {
         override suspend fun runOnce(): Boolean {
             if (!core.api.isSignedIn() || emulation != null) return true
-            if (core.tokens.current()?.role != "field_tech") return true
+            val session = core.tokens.current() ?: return true
+            if (session.role != "field_tech") return true
+            // between somebody else's sign-in and this phone becoming theirs: nothing of the one before goes out under the new name
+            if (identity?.techId != subjectOf(session.accessToken)) return true
             syncNow()
             return true
         }

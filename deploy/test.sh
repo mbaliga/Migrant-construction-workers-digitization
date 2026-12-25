@@ -125,13 +125,17 @@ objects > "$T/before"; b="$(bundles)"
 dc exec -T postgres psql -q -U bocw -d bocw -c 'CREATE TABLE restore_probe (x int)'
 docker run --rm -v ankita_s3data:/data --entrypoint sh postgis/postgis:16-3.4 -c 'find /data -type f -delete'
 # as if a record had been deleted for good after the backup, and then the database broke
-echo 00000000-0000-7000-8000-00000000dead >> "$ANKITA_STATE/deleted-records.txt"
-dc stop postgres; "$A" backup > /dev/null 2>&1 && { echo "FAIL: a backup without a database"; exit 1; }
-"$A" status 2>&1 | grep -q 'last backup' || { echo "FAIL: nobody hears of the failed backup"; exit 1; }
+sql() { dc exec -T postgres psql -U bocw -d bocw -tAc "$1"; }
+gone="$(sql "SELECT id FROM worker WHERE deleted_at IS NULL AND id IN (SELECT owner_id FROM data_key WHERE owner_type = 'worker' AND destroyed_at IS NULL) ORDER BY created_at DESC, id LIMIT 1")"
+echo "$gone" >> "$ANKITA_STATE/deleted-records.txt"
+dc stop postgres; if "$A" backup > /dev/null 2>&1; then echo "FAIL: a backup without a database"; exit 1; fi
+"$A" status > "$T/status" 2>&1; grep -q 'last backup' "$T/status" || { echo "FAIL: nobody hears of the failed backup"; exit 1; }
 "$A" restore "$(find "$ANKITA_STATE/backups" -name 'ankita-*.tar' | sort | tail -1)" | tee "$T/restore"
-grep -q 'could not be read before' "$T/restore" && grep -q '^1 records were deleted for good' "$T/restore" || { echo "FAIL: the restore does not say what came back"; exit 1; }
-grep -q dead "$ANKITA_STATE/deleted-again.txt" || { echo "FAIL: the deleted record is not listed"; exit 1; }
-"$A" backup; "$A" status 2>&1 | grep -q 'last backup' && { echo "FAIL: the warning stays"; exit 1; }
+if ! grep -q 'could not be read before' "$T/restore" || ! grep -q '^1 records had been deleted for good' "$T/restore"; then echo "FAIL: the restore does not say what came back"; exit 1; fi
+[ "$(sql "SELECT count(*) FROM worker WHERE id = '$gone' AND deleted_at IS NULL")" = 0 ] || { echo "FAIL: a deleted record is back in sight"; exit 1; }
+for _ in $(seq 1 50); do left="$(sql "SELECT count(*) FROM data_key WHERE owner_id = '$gone' AND destroyed_at IS NULL")"; [ "$left" = 0 ] && break; sleep 3; done
+[ "$left" = 0 ] || { echo "FAIL: the record was not deleted again"; exit 1; }; echo "ok   a record deleted after the backup is deleted again"
+"$A" backup; "$A" status > "$T/status" 2>&1; if grep -q 'last backup' "$T/status"; then echo "FAIL: the warning stays"; exit 1; fi
 wait_up
 objects > "$T/after"; cmp "$T/before" "$T/after"
 [ "$(bundles)" = "$b" ] || { echo "FAIL: bundle count changed"; exit 1; }

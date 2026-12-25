@@ -32,6 +32,8 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.dao.DuplicateKeyException
 import org.springframework.http.HttpStatus
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Service
 
 /**
@@ -56,6 +58,7 @@ class WorkerService(
     private val erasureHooks: org.springframework.beans.factory.ObjectProvider<WorkerErasureHook>,
     private val erasure: ErasureRequests,
 ) {
+    private val log = org.slf4j.LoggerFactory.getLogger(javaClass)
     // ================================================================== create
 
     /**
@@ -430,24 +433,27 @@ class WorkerService(
         return rows
     }
 
-    /** Undoes [softDelete]. When somebody else has taken the mobile meanwhile, both keep it as a shared number. */
-    fun restore(id: UUID) {
+    /** Undoes [softDelete]. When somebody else has taken the mobile meanwhile, both keep it as a shared number, and staff are told how many share it. */
+    fun restore(id: UUID): RestoreResponse {
         office(); CurrentActor.requireNotEmulated()
-        tx.runAsCurrent {
+        val others = tx.runAsCurrent {
             val phone = named.query(
                 """SELECT w.phone_enc FROM worker w WHERE w.id = :id AND w.deleted_at IS NOT NULL
                       AND NOT EXISTS (SELECT 1 FROM erase_request e WHERE e.worker_id = w.id AND e.status = 'done') FOR UPDATE""", mapOf("id" to id),
             ) { rs, _ -> java.util.Optional.ofNullable(rs.getBytes(1)) }.firstOrNull() ?: throw NotFoundException("Worker not found", "worker_not_found")
             erasure.dropFamily(id)
             val bidx = phone.map { columns.forRow("worker", id, id).dec("phone_enc", it) }.map { columns.blind.phone(it) }.orElse(null)
+            // the one who had the number until now shares it from now on, in whichever district
+            val sharing = if (bidx == null) 0 else named.queryForObject("SELECT worker_phone_share(:b)", mapOf("b" to bidx), Int::class.java)!!
             named.update(
-                """UPDATE worker SET deleted_at = NULL, deleted_reason = NULL, hidden_by = NULL, hidden_by_role = NULL, phone_bidx = :b,
-                          phone_shared = phone_shared OR (CAST(:b AS bytea) IS NOT NULL AND EXISTS (SELECT 1 FROM worker o WHERE o.phone_bidx = :b AND o.id <> :id)), version = version + 1
-                    WHERE id = :id""", org.springframework.jdbc.core.namedparam.MapSqlParameterSource("id", id).addValue("b", bidx, java.sql.Types.BINARY),
+                """UPDATE worker SET deleted_at = NULL, deleted_reason = NULL, hidden_by = NULL, hidden_by_role = NULL, phone_bidx = :b, phone_shared = phone_shared OR :shared, version = version + 1
+                    WHERE id = :id""", org.springframework.jdbc.core.namedparam.MapSqlParameterSource("id", id).addValue("b", bidx, java.sql.Types.BINARY).addValue("shared", sharing > 0),
             )
             events.eligibilityRecompute(id, "worker.restored")
+            sharing
         }
         audit.record("worker.restore", "worker", id)
+        return RestoreResponse(id, sharesPhone = others > 0)
     }
 
     /**
@@ -464,6 +470,37 @@ class WorkerService(
         val admin = CurrentActor.requireStaffPerm(Perms.MANAGE_USERS, Role.SUPER_ADMIN)
         val why = PiiAccess.requireReason(reason)
         erasure.finish(id, admin)       // the worker's and a field tech's checks have to be there (409 `checks_missing`); this call is the third. On the family's way: a hidden record, their yes with the papers, one admin; this call is the second admin
+        return shred(id, why)
+    }
+
+    /**
+     * After a restore: records that had been deleted for good since that backup are deleted once more, by themselves. All the checks were there the
+     * first time; the database takes the names only from the person who runs the server (V89, `erase_again`).
+     */
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelayString = "PT1M", initialDelayString = "PT20S")
+    fun eraseAgain() {
+        val ids = named.query("SELECT worker_id FROM erase_again WHERE done_at IS NULL ORDER BY worker_id LIMIT 50") { rs, _ -> rs.getObject(1, UUID::class.java) }
+        if (ids.isEmpty()) return
+        val system = AuthenticatedPrincipal(UUID(0, 0), Role.SYSTEM)
+        SecurityContextHolder.getContext().authentication = UsernamePasswordAuthenticationToken(system, null, emptyList())
+        try {
+            for (id in ids) {
+                try {
+                    shred(id, "deleted before a restore")
+                } catch (e: NotFoundException) {
+                    // it did not come back with the backup
+                } catch (e: Exception) {
+                    log.warn("erase again failed worker={} type={}", id, e.javaClass.simpleName)       // tried again in a minute
+                    continue
+                }
+                named.update("UPDATE erase_again SET done_at = now() WHERE worker_id = :id", mapOf("id" to id))
+            }
+        } finally {
+            SecurityContextHolder.clearContext()
+        }
+    }
+
+    private fun shred(id: UUID, why: String): EraseResponse {
         audit.record("worker.erase", "worker", id, why)
         val bundleIds = tx.runAsCurrent {
             if (named.queryForObject("SELECT count(*) FROM worker WHERE id = :id", mapOf("id" to id), Int::class.java) == 0) throw NotFoundException("Worker not found", "worker_not_found")

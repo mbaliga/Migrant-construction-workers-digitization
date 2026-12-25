@@ -2,6 +2,8 @@
 <!-- Written by apps/tools/worker_texts.py from the words of the iPhone app and the website. Change them there, then run it. -->
 <resources>
     <string name="w_st_family">اگر آپ کی موت ہو جائے، تو خاندان یہ مانگ سکتا ہے</string>
+    <string name="w_card_filled">آپ کا فارم بھر گیا ہے</string>
+    <string name="w_pin_or">PIN (4 ہندسے)</string>
     <string name="w_checking">اس پیج پر لکھی باتیں ہم ابھی جانچ رہے ہیں۔ کوئی بھی پیسہ دینے سے پہلے لیبر ویلفیئر بورڈ سے پوچھ لیں۔</string>
     <string name="w_notgov">انکیتا ایک سروس ہے، جسے ایک این جی او (سماجی خدمت کا ادارہ) چلاتی ہے۔ یہ سرکاری دفتر نہیں ہے۔</string>
     <string name="w_help_soon">ہمارا فون نمبر جلد ہی یہاں آئے گا۔</string>

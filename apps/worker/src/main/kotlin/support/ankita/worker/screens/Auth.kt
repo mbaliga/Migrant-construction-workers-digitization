@@ -144,17 +144,20 @@ private fun WhichWorker(ticket: String, onBack: () -> Unit, onChosen: suspend ()
     val app = LocalWorkerApp.current
     val scope = rememberCoroutineScope()
     var last by remember { mutableStateOf("") }
+    var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     WScreen(stringResource(R.string.w_many_title), stringResource(R.string.w_many_hint), onBack = onBack, picture = support.ankita.core.R.drawable.pic_codeclear) {
         Text(stringResource(R.string.w_many_hint), style = MaterialTheme.typography.bodyLarge)
-        InputField(last, { last = it.take(40); error = null }, stringResource(R.string.w_last_digits), error = error)
-        BigButton(stringResource(R.string.w_verify), icon = Icons.Filled.Check, enabled = !busy && last.count(Char::isDigit) >= 4, onClick = {
+        InputField(last, { last = it.take(40); pin = ""; error = null }, stringResource(R.string.w_last_digits), error = error.takeIf { pin.isEmpty() })
+        // a PIN is never shown on a phone that others use too
+        InputField(pin, { pin = it.filter(Char::isDigit).take(4); last = ""; error = null }, stringResource(R.string.w_pin_or), keyboard = KeyboardType.NumberPassword, secret = true, error = error.takeIf { pin.isNotEmpty() })
+        BigButton(stringResource(R.string.w_verify), icon = Icons.Filled.Check, enabled = !busy && (last.count(Char::isDigit) >= 4 || pin.length == 4), onClick = {
             busy = true
             scope.launch {
                 try {
-                    app.core.api.chooseWorker(ticket, last.trim())
+                    app.core.api.chooseWorker(ticket, pin.ifEmpty { last.trim() })
                     onChosen()
                 } catch (e: Exception) {
                     error = ctx.getString(

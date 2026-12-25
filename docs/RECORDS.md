@@ -20,7 +20,9 @@ rm workbook.xlsx
 ```
 
 It prints counts, and writes a list such as `HYD!120,mobile.unusable` (tab, line, what is wrong) into `/opt/ankita/imports`. Neither says who anybody is.
-Run it again with a newer copy at any time: unchanged people are left alone, and what staff typed in since is not overwritten.
+Run it again with a newer copy at any time: unchanged people are left alone, and what staff typed in since is not overwritten, the number of the card
+included. Somebody enrolled in the Field app is found by that number too. `mobile.now_shared` means that a mobile somebody here had alone is shared from
+now on: look them up, because without a PIN and a card number they need a sign-in code from staff.
 
 ## What it does with a line
 

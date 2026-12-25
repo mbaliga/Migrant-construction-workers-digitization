@@ -12,12 +12,13 @@ import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import support.ankita.api.http.ApiException
 import support.ankita.api.model.EnrollmentView
+import support.ankita.api.validation.BoardDate
 import support.ankita.core.ui.BigButton
 import support.ankita.core.ui.ErrorText
 import support.ankita.core.ui.InputField
+import support.ankita.core.ui.Load
 import support.ankita.core.ui.QuietButton
 import support.ankita.core.ui.rememberLoad
-import support.ankita.core.ui.Load
 import support.ankita.field.R
 import support.ankita.field.ui.LocalFieldApp
 
@@ -51,43 +52,76 @@ internal fun SignInCodeStep(workerId: String) {
     error?.let { Text("⚠ " + stringResource(it), color = MaterialTheme.colorScheme.error) }
 }
 
-/** The number on the card, when the board has given one: with it and a PIN the worker signs in without any mobile. */
+/** What became of the form at the board, written down step by step. Benefits open for the worker only when the card is written down as approved. */
 @Composable
-internal fun CardNumberStep(workerId: String) {
+internal fun CardStep(workerId: String) {
     val app = LocalFieldApp.current
     val scope = rememberCoroutineScope()
     var form by remember(workerId) { mutableStateOf<EnrollmentView?>(null) }
+    var open by remember(workerId) { mutableStateOf(false) }
     var number by remember(workerId) { mutableStateOf("") }
-    var saved by remember(workerId) { mutableStateOf(false) }
+    var on by remember(workerId) { mutableStateOf("") }
+    var no by remember(workerId) { mutableStateOf(false) }
+    var saved by remember(workerId) { mutableStateOf<Int?>(null) }
     var error by remember(workerId) { mutableStateOf<Int?>(null) }
     var busy by remember(workerId) { mutableStateOf(false) }
-    fun go(block: suspend () -> Unit) {
+    suspend fun load() {
+        form = app.core.api.enrollments(workerId).value.maxByOrNull { it.id }      // the newest one: ids are made in the order of time
+        number = form?.registrationNo ?: app.core.api.workerRecord(workerId).registrationNo.orEmpty()
+        no = false
+        open = true
+    }
+    fun go(done: Int?, block: suspend () -> Unit) {
         busy = true
         error = null
-        saved = false
+        saved = null
         scope.launch {
             try {
                 block()
+                load()
+                saved = done
             } catch (e: Exception) {
-                error = if ((e as? ApiException)?.code == "registration_no_in_use") R.string.f_card_no_used else ErrorText.of(e)
+                error = when ((e as? ApiException)?.code) {
+                    "registration_no_in_use" -> R.string.f_card_no_used
+                    "no_form_yet" -> R.string.f_card_no_form
+                    else -> ErrorText.of(e)
+                }
             } finally {
                 busy = false
             }
         }
     }
-    suspend fun load() {
-        form = app.core.api.enrollments(workerId).value.filter { it.status != "rejected" }.maxByOrNull { it.enrolledOn.orEmpty() + it.id }
-        number = form?.registrationNo.orEmpty()
-    }
-    val open = form
-    if (open == null) {
-        QuietButton(stringResource(R.string.f_card_no), enabled = !busy, onClick = { go { load(); if (form == null) error = R.string.f_card_no_form } })
+    if (!open) {
+        QuietButton(stringResource(R.string.f_card_step), enabled = !busy, onClick = { go(null) {} })
     } else {
-        InputField(number, { number = it.uppercase().take(40); saved = false }, stringResource(R.string.f_card_no_label))
-        BigButton(stringResource(R.string.f_card_no_save), enabled = !busy && number.count(Char::isDigit) >= 4 && number.trim() != open.registrationNo, onClick = {
-            go { app.core.api.setCardNumber(open.id, open.version, number.trim()); load(); saved = true }
-        })
-        if (saved) Text(stringResource(R.string.f_card_no_saved), style = MaterialTheme.typography.bodyLarge)
+        val e = form
+        Text(stringResource(R.string.f_card_step), style = MaterialTheme.typography.titleMedium)
+        when (e?.status) {
+            "captured" -> {
+                Text(stringResource(R.string.f_card_filled), style = MaterialTheme.typography.bodyLarge)
+                BigButton(stringResource(R.string.f_card_sent), enabled = !busy, onClick = { go(R.string.f_card_waiting) { app.core.api.cardStep(e.id, e.version, "submitted") } })
+            }
+            "submitted" -> {
+                val day = BoardDate.parse(on)
+                Text(stringResource(R.string.f_card_waiting), style = MaterialTheme.typography.bodyLarge)
+                InputField(number, { number = it.uppercase().take(40) }, stringResource(R.string.f_card_no_label))
+                InputField(on, { on = it.take(10) }, stringResource(R.string.f_card_date), error = if (on.length >= 8 && day == null) stringResource(R.string.f_card_date_wrong) else null)
+                BigButton(stringResource(R.string.f_card_yes), enabled = !busy && day != null && number.count(Char::isDigit) >= 4, onClick = {
+                    go(R.string.f_card_yes_done) { app.core.api.cardStep(e.id, e.version, "approved", number.trim(), day) }
+                })
+                if (!no) QuietButton(stringResource(R.string.f_card_no_answer), enabled = !busy, onClick = { no = true })
+                else QuietButton(stringResource(R.string.f_card_no_sure), enabled = !busy, onClick = { go(R.string.f_card_refused) { app.core.api.cardStep(e.id, e.version, "rejected") } })
+            }
+            "rejected" -> Text(stringResource(R.string.f_card_refused), style = MaterialTheme.typography.bodyLarge)
+            else -> {
+                e?.validUntil?.let { Text(stringResource(R.string.f_card_until, it), style = MaterialTheme.typography.bodyLarge) }
+                InputField(number, { number = it.uppercase().take(40); saved = null }, stringResource(R.string.f_card_no_label))
+                BigButton(stringResource(R.string.f_card_no_save), enabled = !busy && number.count(Char::isDigit) >= 4, onClick = {
+                    go(R.string.f_card_no_saved) { app.core.api.setCardNumber(workerId, number.trim()) }
+                })
+            }
+        }
+        saved?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyLarge) }
     }
     error?.let { Text("⚠ " + stringResource(it), color = MaterialTheme.colorScheme.error) }
 }

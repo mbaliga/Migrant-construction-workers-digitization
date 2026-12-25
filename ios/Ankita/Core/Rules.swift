@@ -133,6 +133,7 @@ enum CardState {
         case "approved":
             let got = ["yes": "got_yes", "no": "got_no"][record.cardReceived] // "unknown" is not a no
             return (hasDate ? [] : ["given"]) + (got.map { [$0] } ?? [])
+        case "filled": return ["filled"]
         case "waiting": return ["checked"]
         case "renewal": return ["renewing"]
         case "not_approved", "rejected": return ["refused"]

@@ -172,7 +172,16 @@
     <string name="f_find_none">No worker in your area has this name or number.</string>
     <string name="f_pin_paused">Too many wrong tries: their PIN does not work for now. With a code from you they can make a new one.</string>
     <string name="f_shared_note">Two people use this mobile now, so the code by SMS alone no longer opens a record, also not for the one who was there first. Each of them also needs their PIN or the number of their card. Give a code to everybody who has neither. If the other person is not named here, tell your office: they can give the code.</string>
-    <string name="f_card_no">Write down the card number</string>
+    <string name="f_card_step">The card</string>
+    <string name="f_card_filled">The form is filled in. Nobody has written down yet that it went to the board.</string>
+    <string name="f_card_sent">It has gone to the board</string>
+    <string name="f_card_date">Date of the approval, like 25-12-2026</string>
+    <string name="f_card_date_wrong">Write a day that has been, like 25-12-2026</string>
+    <string name="f_card_yes">The board has approved it</string>
+    <string name="f_card_yes_done">Written down. Their benefits open now, and they can sign in with this number and their PIN.</string>
+    <string name="f_card_no_answer">The board has refused it</string>
+    <string name="f_card_no_sure">Yes, refused: write it down</string>
+    <string name="f_card_until">Approved. The card is good until %1$s.</string>
     <string name="f_card_no_label">Number on the card</string>
     <string name="f_card_no_save">Save the number</string>
     <string name="f_card_no_saved">Saved. They can sign in with this number and their PIN now.</string>

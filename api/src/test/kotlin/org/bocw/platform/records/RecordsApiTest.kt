@@ -204,6 +204,37 @@ class RecordsApiTest : EnrollmentTestBase() {
     }
 
     @Test
+    fun `a number that staff write down opens the record, stays through the next import, and finds the person there`() {
+        val s = sheet()
+        val tech = newTechIn(hydRegion())
+        // enrolled here without a mobile; the tech wrote the number of the card down before the NGO's list came
+        val here = workerId(createWorker(tech, workerBody(name = "Balaiah ${s.letters}", phone = null)))
+        put("/v1/workers/$here/card-number", tech.token, mapOf("registration_no" to s.reg(3))).expect(409)       // no form yet
+        owner.update("INSERT INTO enrollment (id, worker_id, board, form_code, membership_term, status) VALUES (?, ?, 'TS-BOCWWB', 'TS-FORM-XXVII', '1y', 'captured')", UUID.randomUUID(), here)
+        assertEquals("filled", get("/v1/workers/$here/record", tech.token).expect(200).body()["card_status"].asText())
+        put("/v1/workers/$here/card-number", tech.token, mapOf("registration_no" to s.reg(3))).expect(204)
+        val report = load(s)
+        assertEquals(4, report.added); assertEquals(1, report.changed, "the line in the list is the same person")
+        assertEquals(here, find(s, 3, tech.token))
+
+        // somebody from the list: a typing mistake in the number is put right here, and the next copy of the list does not bring it back
+        val lakshmi = find(s, 4, tech.token)!!
+        assertEquals("registration_no_in_use", put("/v1/workers/$lakshmi/card-number", tech.token, mapOf("registration_no" to s.reg(2))).expect(409).body()["code"].asText())
+        put("/v1/workers/$lakshmi/card-number", tech.token, mapOf("registration_no" to "12")).expect(422)
+        put("/v1/workers/$lakshmi/card-number", newTechIn().token, mapOf("registration_no" to s.reg(8))).expect(404)
+        put("/v1/workers/$lakshmi/card-number", tech.token, mapOf("registration_no" to s.reg(8).lowercase())).expect(204)
+        assertEquals(1, auditCountFor("record.card_number", lakshmi))
+        load(s, s.tab("HYD", mapOf(8 to "Lakshmi ${s.letters}", 9 to s.phone(4), 11 to "RCP${s.n}04", 12 to "Pending", 13 to s.reg(4))))
+        assertEquals(lakshmi, find(s, 8, tech.token)); assertNull(find(s, 4, tech.token))
+        assertEquals("waiting", get("/v1/workers/$lakshmi/record", tech.token).expect(200).body()["card_status"].asText(), "the rest of the line is taken")
+
+        // a mobile that somebody here had alone until now: the report says so, without the number
+        val alone = randomPhone(); createWorker(tech, workerBody(name = "Ramulu ${s.letters}", phone = alone))
+        val joined = load(s, s.tab("HYD", mapOf(8 to "Saraswathi ${s.letters}", 9 to alone, 12 to "Yes", 13 to s.reg(9))))
+        assertEquals(1, joined.findings.count { it.code == "mobile.now_shared" })
+    }
+
+    @Test
     fun `an erased worker does not come back with the next copy of the sheet`() {
         val s = sheet()
         load(s)

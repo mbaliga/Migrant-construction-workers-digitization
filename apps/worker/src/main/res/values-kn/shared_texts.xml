@@ -2,6 +2,8 @@
 <!-- Written by apps/tools/worker_texts.py from the words of the iPhone app and the website. Change them there, then run it. -->
 <resources>
     <string name="w_st_family">ನೀವು ತೀರಿಕೊಂಡರೆ, ನಿಮ್ಮ ಮನೆಯವರು ಇದನ್ನು ಕೇಳಬಹುದು</string>
+    <string name="w_card_filled">ನಿಮ್ಮ ಫಾರಂ ತುಂಬಿದೆ</string>
+    <string name="w_pin_or">PIN (4 ಅಂಕಿ)</string>
     <string name="w_checking">ಈ ಪೇಜಿನ ಮಾತುಗಳನ್ನು ನಾವು ಇನ್ನೂ ಚೆಕ್ ಮಾಡ್ತಾ ಇದ್ದೀವಿ. ಯಾವುದೇ ದುಡ್ಡು ಕಟ್ಟುವ ಮೊದಲು ಲೇಬರ್ ವೆಲ್ಫೇರ್ ಬೋರ್ಡಿನಲ್ಲಿ ಕೇಳಿ.</string>
     <string name="w_notgov">ಅಂಕಿತಾ ಅನ್ನೋದು ಜನರಿಗೆ ಸಹಾಯ ಮಾಡುವ ಒಂದು ಸಂಸ್ಥೆ (ಎನ್‌ಜಿಒ) ನಡೆಸುವ ಸೇವೆ. ಇದು ಸರ್ಕಾರಿ ಆಫೀಸ್ ಅಲ್ಲ.</string>
     <string name="w_help_soon">ನಮ್ಮ ಫೋನ್ ನಂಬರ್ ಬೇಗ ಇಲ್ಲಿ ಬರುತ್ತದೆ.</string>

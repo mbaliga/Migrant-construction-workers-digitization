@@ -104,6 +104,15 @@ try {
   await admin.fill('form.bundle [name="worker.phone"]', '12'); await admin.click('form.bundle .btn'); await admin.js(`new Promise((ok, no) => { let i = 0; const f = () => /Mobile/.test(document.querySelector('form.bundle .wrong').textContent) ? ok() : i++ > 100 ? no(new Error('a wrong mobile is not named: ' + document.querySelector('form.bundle .wrong').textContent)) : setTimeout(f, 100); f(); })`);
   await admin.fill('form.bundle [name="worker.phone"]', '6000009302'); await admin.click('form.bundle .btn'); await admin.see('#note .note', 'the record made from the form'); if (await admin.js(`!!document.querySelector('[data-form]')`)) throw new Error('the form still waits'); ok('office: put a form right, and it became a record');
   t = await tab(); await t.go('/ta/worker'); await t.fill('[name=phone]', '6000009302'); await t.click('#ask .btn'); await t.fillWhen('#code [name=code]', OTP); await t.click('#code .btn'); await t.see('.card-state'); ok('that worker signs in with their own mobile');
+  // the board's answer, step by step on the open record; the worker sees each step
+  if (!(await t.js(`document.querySelector('.card-state').classList.contains('filled')`))) throw new Error('a form that is only filled in does not say so');
+  const card = async (go) => { await admin.js(`document.querySelector('#one details.card').open = true`); await go(); await admin.see('#one .given .note', 'what was written down'); };
+  await admin.click('[data-view=figures]'); await admin.see('#search'); await admin.fill('#search [name=q]', '6000009302'); await admin.click('#search .btn'); await admin.click('#hits [data-open]'); await admin.see('#why'); await admin.fill('#why [name=reason]', 'the card came'); await admin.click('#why .btn'); await admin.see('#one details.card');
+  await card(() => admin.click('[data-step=submitted]')); await admin.see('[data-step=approved]');
+  await card(async () => { await admin.fill('.cardno [name=number]', 'ALOSMP/2026/00333'); await admin.js(`document.querySelector('.cardno [name=on]').value = new Date(Date.now() - 5 * 864e5).toISOString().slice(0, 10)`); await admin.click('[data-step=approved]'); });
+  ok('office: a form sent to the board, and its card written down');
+  for (let i = 0; ; i++) { await t.js('location.reload()'); await t.see('.card-state'); if (await t.js(`document.querySelector('.card-state').classList.contains('ok') && document.querySelectorAll('.group.now_h li, .group.later_h li').length > 0 && !/r_pending/.test(document.body.className)`)) break; if (i > 10) throw new Error('the worker does not see the card: ' + await t.text('.card-state')); await new Promise((r) => setTimeout(r, 2000)); }
+  ok(`that worker's card is good now: ${await t.text('.card-state')}`);
 
   // hide, and bring back
   await t.js(`document.querySelector('#found .step').open = true`); await t.fill('#found [name=why]', 'entered twice'); await t.click('#found .step .btn'); await t.see('#found .found:not(:has(.btn))', 'the hidden record');

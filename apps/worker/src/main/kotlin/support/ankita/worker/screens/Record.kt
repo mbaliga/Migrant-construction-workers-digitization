@@ -68,6 +68,7 @@ private data class RecordData(val worker: WorkerDetail, val enrollment: Enrollme
 /** What the board has said, in words. A card without a known end date is "approved", never "good". */
 private fun cardWords(r: WorkerRecord): Int = when (r.cardStatus) {
     "approved" -> R.string.w_card_approved
+    "filled" -> R.string.w_card_filled
     "waiting" -> R.string.w_card_waiting
     "renewal" -> R.string.w_card_renewing
     "not_approved", "rejected" -> R.string.w_card_refused

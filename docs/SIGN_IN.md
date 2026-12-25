@@ -66,7 +66,7 @@ who was there first as well: `shares_with` names those the caller may see, and t
 ten letters and digits, one use, 24 hours, and a new one cancels the one before. The worker types it, `POST /v1/auth/worker/code/login {code}` answers
 tokens (`401 invalid_code`), and the app offers a PIN straight away. From then on it is card number and PIN,
 as soon as the number is in the record; until then a new code from staff each time. Field techs write the number down on the worker's page in the Field app,
-office staff on the open record (`PATCH /v1/enrollments/{id} {version, registration_no}`; `409 registration_no_in_use` when somebody else has it).
+office staff on the open record (`PUT /v1/workers/{id}/card-number {registration_no}`; `409 registration_no_in_use` when somebody else has it).
 A record says `pin_paused` to staff when too many wrong tries have stopped the PIN; a new PIN after a code from staff clears that.
 
 On the **beta** server no SMS is sent. Testers use a sample number and the shared code from `sudo ankita testers`. Say so on the screen.

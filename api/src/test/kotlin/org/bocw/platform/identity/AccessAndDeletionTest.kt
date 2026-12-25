@@ -4,6 +4,7 @@ import java.time.Instant
 import java.util.UUID
 import org.bocw.platform.common.AppProperties
 import org.bocw.platform.enrollment.EnrollmentTestBase
+import org.bocw.platform.enrollment.WorkerService
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -11,10 +12,14 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MvcResult
 
 /** One mobile number for everybody, roles and people an admin manages, hiding a record, the three checks before one is deleted for good, and the steps for a worker who cannot answer. */
 class AccessAndDeletionTest : EnrollmentTestBase() {
+    @Autowired lateinit var jdbc: JdbcTemplate
+    @Autowired lateinit var workers: WorkerService
     private val pin = "482159"
 
     @BeforeEach
@@ -186,7 +191,7 @@ class AccessAndDeletionTest : EnrollmentTestBase() {
         assertEquals("worker_hidden", post("/v1/workers/$id/erasure", tech.token, mapOf("reason" to "test")).expect(409).body()["code"].asText())
         assertEquals("checks_missing", post("/v1/admin/workers/$id/erase", superToken(), mapOf("reason" to "test")).expect(409).body()["code"].asText())
         post("/v1/admin/workers/$id/restore", tech.token).expect(403)
-        post("/v1/admin/workers/$id/restore", superToken()).expect(204)
+        post("/v1/admin/workers/$id/restore", superToken()).expect(200)
         post("/v1/admin/workers/$id/restore", superToken()).expect(404)
         get("/v1/workers/$id", tech.token).expect(200)
         later(); workerLogin(phone)
@@ -194,7 +199,7 @@ class AccessAndDeletionTest : EnrollmentTestBase() {
         // somebody else took the number meanwhile: now they share it
         delete("/v1/workers/$id", tech.token, "reason" to "wrong person").expect(204)
         createWorker(tech, workerBody(phone = phone))
-        post("/v1/admin/workers/$id/restore", superToken()).expect(204)
+        assertTrue(post("/v1/admin/workers/$id/restore", superToken()).expect(200).body()["shares_phone"].asBoolean(), "staff hear that somebody may need a code now")
         assertTrue(owner.queryForObject("SELECT phone_shared FROM worker WHERE id = ?", Boolean::class.java, id)!!)
         assertNotNull(worker)
     }
@@ -238,6 +243,21 @@ class AccessAndDeletionTest : EnrollmentTestBase() {
         post("/v1/admin/workers/$id/restore", sup).expect(404)
         assertNull(owner.queryForObject("SELECT reason FROM erase_request WHERE worker_id = ? AND status = 'done'", String::class.java, id))
         for (a in listOf("worker.erase_asked", "worker.erase_confirmed")) assertTrue(auditCountFor(a, id) >= 1, a)
+    }
+
+    @Test
+    fun `a record that a backup brought back is deleted again without new checks, and only the owner of the database can say which`() {
+        val tech = newTechIn(); val id = workerId(createWorker(tech, workerBody())); val other = workerId(createWorker(tech, workerBody()))
+        assertTrue(runCatching { jdbc.update("INSERT INTO erase_again (worker_id) VALUES (?)", other) }.isFailure, "the application cannot name anybody itself")
+        owner.update("INSERT INTO erase_again (worker_id) VALUES (?), (?)", id, UUID.randomUUID())
+        workers.eraseAgain()
+        fun keys(w: UUID) = owner.queryForObject("SELECT count(*) FROM data_key WHERE owner_id = ? AND destroyed_at IS NULL", Int::class.java, w)!!
+        assertEquals(0, keys(id)); assertTrue(keys(other) > 0)
+        val left = owner.queryForMap("SELECT deleted_at, name_bidx, phone_bidx FROM worker WHERE id = ?", id)
+        assertNotNull(left["deleted_at"]); assertNull(left["name_bidx"]); assertNull(left["phone_bidx"])
+        assertEquals(0, owner.queryForObject("SELECT count(*) FROM erase_again WHERE done_at IS NULL", Int::class.java), "somebody the backup does not have is done too")
+        assertTrue(auditCountFor("worker.erase", id) >= 1)
+        get("/v1/workers/$other", tech.token).expect(200)
     }
 
     @Test
@@ -335,7 +355,7 @@ class AccessAndDeletionTest : EnrollmentTestBase() {
         family(id, tech.token, away).expect(200); post("/v1/admin/workers/$id/erasure/approve", sup).expect(200)
 
         // the worker turns up: the office brings the record back, and all of it starts again
-        post("/v1/admin/workers/$id/restore", sup).expect(204)
+        post("/v1/admin/workers/$id/restore", sup).expect(200)
         assertTrue(get("/v1/erasures", sup).expect(200).body().none { it["worker_id"].asText() == "$id" })
         val me = workerLogin(phone)["access_token"].asText()
         assertFalse(get("/v1/me/erasure", me).expect(200).body()["open"].asBoolean())

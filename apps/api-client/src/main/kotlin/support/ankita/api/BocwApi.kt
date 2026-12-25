@@ -226,8 +226,11 @@ class BocwApi(
         cachedGet("enrollments.$workerId", "/v1/workers/${seg(workerId)}/enrollments", ListSerializer(EnrollmentView.serializer()))
 
     /** The number on the card, once the board has given it: with it and a PIN the worker signs in without any mobile. */
-    suspend fun setCardNumber(enrollmentId: String, version: Int, number: String) {
-        send<JsonObject>("PATCH", "/v1/enrollments/${seg(enrollmentId)}", body(CardNumberBody(version, number)))
+    suspend fun setCardNumber(workerId: String, number: String) = sendUnit("PUT", "/v1/workers/${seg(workerId)}/card-number", body(CardNumberBody(number)))
+
+    /** What became of the form at the board: `submitted`, then `approved` with the number and the date on the card, or `rejected`. */
+    suspend fun cardStep(enrollmentId: String, version: Int, status: String, registrationNo: String? = null, enrolledOn: String? = null) {
+        send<JsonObject>("PATCH", "/v1/enrollments/${seg(enrollmentId)}", body(CardStepBody(version, status, registrationNo, enrolledOn)))
     }
 
     suspend fun consents(workerId: String): List<ConsentView> =

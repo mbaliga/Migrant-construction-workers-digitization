@@ -40,9 +40,9 @@ A deleted record stays in the backups until they are thrown away: 7 days on the 
 says 14 days, so keep no more than 7 daily snapshots, delete manual ones, and change that page first if this ever changes. Old
 archives go on time even when a new one cannot be made (only the newest always stays), and every `ankita` command then says that the last backup failed.
 
-The ids of deleted records, and nothing else, are copied every ten minutes to `/opt/ankita/deleted-records.txt`, outside the database. After
-`ankita restore`, the records that came back are listed from it, to be deleted again. If the database could not be read before it was replaced, the
-command says since when the list may be incomplete: ask every admin what they deleted after that.
+The ids of deleted records, and nothing else, are copied every ten minutes to `/opt/ankita/deleted-records.txt`, outside the database. `ankita restore`
+hides the records that came back before anybody can sign in, and the server deletes them again by itself. If the database could not be read before it
+was replaced, the command says since when the list may be incomplete: ask every admin what they deleted after that.
 
 Backups stay on the same server, so also turn on the provider's automatic snapshots. A backup is useless without the two `BOCW_` keys from
 `ankita secrets`.

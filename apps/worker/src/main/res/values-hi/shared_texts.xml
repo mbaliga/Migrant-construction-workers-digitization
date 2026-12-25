@@ -2,6 +2,8 @@
 <!-- Written by apps/tools/worker_texts.py from the words of the iPhone app and the website. Change them there, then run it. -->
 <resources>
     <string name="w_st_family">अगर आपकी मौत हो जाए, तो परिवार यह मांग सकता है</string>
+    <string name="w_card_filled">आपका फॉर्म भर गया है</string>
+    <string name="w_pin_or">PIN (4 अंक)</string>
     <string name="w_checking">हम इस पेज पर लिखी बातें अभी जांच रहे हैं। कोई भी पैसा देने से पहले लेबर वेलफेयर बोर्ड से पूछ लें।</string>
     <string name="w_notgov">अंकिता एक सेवा है, जिसे एक एनजीओ (समाज सेवा की संस्था) चलाता है। यह सरकारी दफ्तर नहीं है।</string>
     <string name="w_help_soon">हमारा फोन नंबर जल्दी ही यहां आएगा।</string>

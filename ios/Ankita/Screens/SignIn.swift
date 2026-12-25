@@ -187,20 +187,22 @@ struct WhichCardScreen: View {
     @Binding var steps: [SignInFlow.Step]
     @StateObject private var work = Work()
     @State private var last = ""
+    @State private var pin = ""
 
     var body: some View {
         Screen(title: { $0("many_h") }, picture: "card", ground: .sky, back: { steps = [] }, read: { [$0("many_p")] }) {
             Text(app.words("many_p")).style(.body).foregroundStyle(Color.ink)
             Field(title: app.words("last"), text: $last, keyboard: .numbersAndPunctuation, id: "last")
+            Field(title: app.words("pin"), text: $pin, keyboard: .numberPad, isSecret: true, id: "which-pin") // never shown on a phone that others use too
             WrongLine(key: work.problem)
-            BigButton(title: app.words("next"), symbol: "checkmark", isBusy: work.isBusy, action: choose).disabled(last.count < 4).accessibilityIdentifier("next")
+            BigButton(title: app.words("next"), symbol: "checkmark", isBusy: work.isBusy, action: choose).disabled(last.count < 4 && pin.count != 4).accessibilityIdentifier("next")
             SampleButton(line: "sample_code") { last = SampleServer.sharedDigits[0] }
         }
     }
 
     private func choose() {
         work.run {
-            guard try await app.api.signIn(ticket: ticket, lastDigits: last) else { return work.problem = "wrong_app" }
+            guard try await app.api.signIn(ticket: ticket, lastDigits: last.isEmpty ? pin : last) else { return work.problem = "wrong_app" }
             guard let newPin else { return steps = [.setPin] }
             try await app.api.setPin(newPin)
             app.signedIn()

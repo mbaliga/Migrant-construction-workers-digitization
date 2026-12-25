@@ -28,6 +28,8 @@ import org.springframework.stereotype.Service
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
@@ -39,13 +41,16 @@ data class CampView(
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class CardNumberRequest(val registrationNo: String = "")
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 @Schema(description = "One worker's record: which camps they came to and what became of the labour card.")
 data class WorkerRecord(
     val workerId: UUID,
     @field:Schema(description = "True when name and numbers are shortened (office staff without a reason)") val masked: Boolean,
     val name: String, val phone: String?, val district: String?, val village: String?,
     val registrationNo: String?, val receiptNo: String?,
-    @field:Schema(allowableValues = ["not_applied", "waiting", "renewal", "approved", "not_approved", "rejected"]) val cardStatus: String,
+    @field:Schema(description = "`filled`: the form is there, but nobody has sent it to the board yet", allowableValues = ["not_applied", "filled", "waiting", "renewal", "approved", "not_approved", "rejected"]) val cardStatus: String,
     @field:Schema(allowableValues = ["yes", "no", "unknown"], description = "`unknown`: nobody wrote it down. Never show that as no.") val cardReceived: String,
     val isRenewal: Boolean, val validUntil: LocalDate?, val renewalDueOn: LocalDate?,
     val hasEshram: Boolean?, val hasPmsby: Boolean?, val healthScreened: Boolean?,
@@ -83,6 +88,7 @@ data class SignInCodeResponse(@field:Schema(example = "K7M2Q-9XH4P", description
 class RecordsService(
     private val named: NamedParameterJdbcTemplate, private val rls: RlsTransactions, private val columns: EncryptedColumns,
     private val audit: AuditService, private val signIn: WorkerRecordSignIn, private val clock: java.time.Clock,
+    private val enrollments: org.bocw.platform.enrollment.EnrollmentService,
 ) {
     fun mine(): WorkerRecord = CurrentActor.require(Role.WORKER).let { read(it.subject, PiiLevel.FULL, staff = false) }
         .also { audit.record("record.read", "worker", it.workerId, detail = mapOf("pii" to "own")) }
@@ -194,18 +200,48 @@ class RecordsService(
         return SignInCodeResponse(code.display, code.expiresAt)
     }
 
+    /**
+     * The number on the card, written down or put right by staff: on the form of the worker, and on their line from the NGO's list. The next
+     * import leaves it alone. 409 `registration_no_in_use` when somebody else has it.
+     */
+    fun setCardNumber(workerId: UUID, raw: String) {
+        CurrentActor.requireStaffPerm(org.bocw.platform.common.Perms.WORK_CASES, *STAFF)
+        CurrentActor.requireNotEmulated()
+        val number = raw.trim().replace(Regex("\\s+"), " ")
+        if (number.length > 60 || Registration.signInKey(number) == null) throw PiiAccess.validation("registration_no", "registration_no.invalid")
+        if (signIn.workersByRegistration(number).any { it != workerId }) throw org.bocw.platform.common.ConflictException("Somebody else has this card number", "registration_no_in_use")
+        rls.runAsCurrent {
+            if (named.queryForObject("SELECT count(*) FROM worker WHERE id = :w AND deleted_at IS NULL", mapOf("w" to workerId), Int::class.java) == 0) throw NotFoundException("Worker not found", "worker_not_found")
+            val form = named.query(
+                "SELECT id, version FROM enrollment WHERE worker_id = :w AND deleted_at IS NULL AND status <> 'rejected' ORDER BY created_at DESC, id DESC LIMIT 1", mapOf("w" to workerId),
+            ) { rs, _ -> rs.getObject(1, UUID::class.java) to rs.getInt(2) }.firstOrNull()
+            val line = named.query("SELECT id FROM camp_record WHERE worker_id = :w AND deleted_at IS NULL FOR UPDATE", mapOf("w" to workerId)) { rs, _ -> rs.getObject(1, UUID::class.java) }.firstOrNull()
+            if (form == null && line == null) throw org.bocw.platform.common.ConflictException("This worker has no form yet", "no_form_yet")
+            form?.let { (id, version) -> enrollments.patch(id, org.bocw.platform.enrollment.EnrollmentPatchRequest(version = version, registrationNo = number)) }
+            line?.let { id ->
+                named.update(
+                    """UPDATE camp_record SET registration_no_enc = :n, registration_bidx = :i, number_by_staff = true, version = version + 1,
+                              needs_check = array_remove(array_remove(needs_check, 'registration_clash'), 'registration_odd') WHERE id = :id""",
+                    MapSqlParameterSource("id", id).addValue("n", columns.forRow("camp_record", id, workerId).enc("registration_no_enc", number), java.sql.Types.BINARY)
+                        .addValue("i", Registration.key(number)?.let { WorkerRecordSignIn.registrationIndex(columns.blind, it) }, java.sql.Types.BINARY),
+                )
+            }
+        }
+        audit.record("record.card_number", "worker", workerId)
+    }
+
     private fun texts(rs: java.sql.ResultSet, i: Int): List<String> = (rs.getArray(i)?.array as? Array<*>)?.map { it.toString() }.orEmpty()
 
     private companion object {
         val STAFF = arrayOf(Role.SUPER_ADMIN, Role.STATE_ADMIN, Role.DISTRICT_COORDINATOR, Role.FIELD_TECH)
-        val STATUSES = CardStatus.entries.map { it.wire } + "not_applied"
+        val STATUSES = CardStatus.entries.map { it.wire } + "not_applied" + "filled"
 
         /** The NGO's own line first; somebody only registered in the apps gets the same fields from their latest enrollment. */
         const val FROM = """FROM worker w LEFT JOIN camp_record r ON r.worker_id = w.id AND r.deleted_at IS NULL
-                 LEFT JOIN LATERAL (SELECT x.status, x.registration_no, x.application_no, x.valid_until, x.renewal_due_on FROM enrollment x
+                 LEFT JOIN LATERAL (SELECT x.status, x.registration_no, x.registration_key, x.application_no, x.valid_until, x.renewal_due_on FROM enrollment x
                                      WHERE x.worker_id = w.id AND x.deleted_at IS NULL ORDER BY x.created_at DESC, x.id DESC LIMIT 1) e ON true"""
-        const val STATUS = """coalesce(r.card_status, CASE e.status WHEN 'approved' THEN 'approved' WHEN 'rejected' THEN 'rejected' WHEN 'lapsed' THEN 'renewal'
-                 WHEN 'captured' THEN 'waiting' WHEN 'submitted' THEN 'waiting' ELSE 'not_applied' END)"""
+        const val STATUS = """CASE WHEN e.status = 'approved' THEN 'approved' ELSE coalesce(r.card_status, CASE e.status WHEN 'rejected' THEN 'rejected' WHEN 'lapsed' THEN 'renewal'
+                 WHEN 'captured' THEN 'filled' WHEN 'submitted' THEN 'waiting' ELSE 'not_applied' END) END"""
         const val RECEIVED = "coalesce(r.card_received, 'unknown')"
     }
 }
@@ -251,4 +287,12 @@ class RecordsController(private val records: RecordsService) {
         description = "Hand it to the worker in person after checking who they are. Works once, for 24 hours; a new code cancels the one before. The worker signs in with POST /v1/auth/worker/code/login and then sets a PIN.",
     )
     fun signInCode(@PathVariable id: UUID): SignInCodeResponse = records.signInCode(id)
+
+    @PutMapping("/v1/workers/{id}/card-number")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(
+        summary = "Write down or put right the number on a worker's card (staff, audit logged)",
+        description = "With it and a PIN the worker signs in without a mobile. 409 `registration_no_in_use`; 409 `no_form_yet` for a worker without a form or a line in the NGO's list.",
+    )
+    fun cardNumber(@PathVariable id: UUID, @RequestBody req: CardNumberRequest) = records.setCardNumber(id, req.registrationNo)
 }

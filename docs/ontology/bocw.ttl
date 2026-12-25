@@ -614,6 +614,12 @@ bocw:registrationNo a owl:DatatypeProperty ;
     rdfs:range xsd:string ;
     bocw:privacy "pii" ;
     bocw:column "enrollment.registration_no" .
+bocw:registrationKey a owl:DatatypeProperty ;
+    rdfs:label "board registration number as sign-in compares it"@en ;
+    rdfs:domain bocw:Enrollment ;
+    rdfs:range xsd:string ;
+    bocw:privacy "pii" ;
+    bocw:column "enrollment.registration_key" .
 bocw:acknowledgementNo a owl:DatatypeProperty ;
     rdfs:label "acknowledgement number"@en ;
     rdfs:domain bocw:Enrollment ;

@@ -129,6 +129,13 @@ class RoutingAndRulesTest {
     }
 
     @Test
+    fun `the date on a card is taken as people write it, and nonsense is not`() {
+        val today = java.time.LocalDate.of(2026, 12, 25)
+        for ((typed, day) in mapOf("25-12-2026" to "2026-12-25", "5/1/2026" to "2026-01-05", " 05.01.2026 " to "2026-01-05", "26-12-2026" to null, "31-02-2026" to null, "2026-01-05" to null, "5-1-26" to null, "" to null))
+            assertEquals(day, support.ankita.api.validation.BoardDate.parse(typed, today), typed)
+    }
+
+    @Test
     fun `voice intents in three languages`() {
         assertEquals(VoiceIntent.SCHOLARSHIP, VoiceIntents.match("When does my scholarship start?"))
         assertEquals(VoiceIntent.CLAIM_STATUS, VoiceIntents.match("मेरा पैसा कब आएगा"))

@@ -205,7 +205,7 @@ class FormIntakeTest : CaptureTestBase() {
             assertEquals("worker_choice_needed", json(again)["code"].asText())
             return mvc.perform(postJson("/v1/auth/worker/otp/choose", mapOf("choice_ticket" to json(again)["choice_ticket"].asText(), "last_digits" to pin))).andReturn()
         }
-        fun whose(r: MvcResult) = json(mvc.perform(get("/v1/me").header("Authorization", "Bearer ${json(r)["access_token"].asText()}")).andReturn())["sub"].asText()
+        fun whose(r: MvcResult) = json(mvc.perform(get("/v1/auth/me").header("Authorization", "Bearer ${json(r)["access_token"].asText()}")).andReturn())["sub"].asText()
         assertEquals(wife.toString(), whose(byPin("7319"))); assertEquals(husband.toString(), whose(byPin("4826")))
         assertEquals("wrong_digits", json(byPin("5555"))["code"].asText())
     }
@@ -242,6 +242,25 @@ class FormIntakeTest : CaptureTestBase() {
             clock.now = before.plusSeconds(25 * 3600)
             assertEquals("in", choose("7319"))
         } finally { clock.now = before }
+    }
+
+    @Test
+    fun `from the form to the card, each step written down by the tech`() {
+        val fx = fixture(); val phone = phone10()
+        val worker = UUID.fromString(json(createBundle(fx, BundleSpec(fields = typed(phone))))["bundle"]["worker_id"].asText())
+        fun state() = json(mvc.perform(get("/v1/workers/$worker/record").header("Authorization", "Bearer ${techTok(fx)}")).andReturn())["card_status"].asText()
+        fun step(vararg v: Pair<String, Any>): Int {
+            val e = owner.queryForMap("SELECT id, version FROM enrollment WHERE worker_id = ?", worker)
+            return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/v1/enrollments/${e["id"]}").contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(mapOf("version" to e["version"]) + v)).header("Authorization", "Bearer ${techTok(fx)}")).andReturn().response.status
+        }
+        assertEquals("filled", state(), "nobody has sent it yet")
+        assertEquals(409, step("status" to "approved"), "not before it was sent")
+        assertEquals(200, step("status" to "submitted")); assertEquals("waiting", state())
+        val on = java.time.LocalDate.now().minusDays(3).toString()
+        assertEquals(422, step("status" to "approved", "enrolled_on" to on), "an approval has a number")
+        assertEquals(200, step("status" to "approved", "enrolled_on" to on, "registration_no" to "ALOTST/2026/0" + (10000..99999).random())); assertEquals("approved", state())
+        assertTrue(owner.queryForObject("SELECT valid_until IS NOT NULL AND renewal_due_on IS NOT NULL FROM enrollment WHERE worker_id = ?", Boolean::class.java, worker)!!)
     }
 
     @Test

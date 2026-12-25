@@ -138,7 +138,7 @@ window.AnkitaOffice = function (app) {
   }
 
   /* ---------- workers and their cards: counts, search, and one record at a time ---------- */
-  var CARD = { approved: 'Approved', waiting: 'With the board', renewal: 'Being renewed', not_approved: 'Not approved', rejected: 'Rejected', not_applied: 'No form yet' };
+  var CARD = { approved: 'Approved', filled: 'Filled in, not sent yet', waiting: 'With the board', renewal: 'Being renewed', not_approved: 'Not approved', rejected: 'Rejected', not_applied: 'No form yet' };
   var GOT = { yes: 'Yes', no: 'No', unknown: 'Not written down' }, CHECK = { registration_clash: 'The card number is also on somebody else', registration_odd: 'The card number is not written as usual', maybe_twice: 'Maybe listed twice' };
   var pick = function (name, label, map) { return '<label>' + label + '<select name="' + name + '"><option value="">Any</option>' + Object.keys(map).map(function (k) { return '<option value="' + k + '">' + map[k] + '</option>'; }).join('') + '</select></label>'; };
   function recordsPart(sum) {
@@ -161,13 +161,14 @@ window.AnkitaOffice = function (app) {
   }
   function openRecord(id, reason) {
     var box = main.querySelector('#one');
-    return app.api('GET', '/v1/workers/' + id + '/record' + (reason ? '?reason=' + encodeURIComponent(reason) : '')).then(function (r) {
+    return Promise.all([app.api('GET', '/v1/workers/' + id + '/record' + (reason ? '?reason=' + encodeURIComponent(reason) : '')), reason ? app.api('GET', '/v1/workers/' + id + '/enrollments') : []]).then(function (both) {
+      var r = both[0], list = both[1].slice().sort(function (a, b) { return a.id < b.id ? 1 : -1; });      // the newest form first: ids are made in the order of time
       var row = function (k, v) { return v ? '<dt>' + k + '</dt><dd>' + v + '</dd>' : ''; }, yes = function (v) { return v === undefined || v === null ? '' : v ? 'Yes' : 'No'; };
-      box.innerHTML = '<div class="record"><h3>' + esc(r.name) + '</h3><dl>' + row('Card', CARD[r.card_status] + (r.is_renewal && r.card_status !== 'renewal' ? ', a renewal' : '')) + row('Card received', GOT[r.card_received]) + row('Card number', esc(r.registration_no || '')) + row('Good until', r.valid_until ? nice(r.valid_until, true) : '') +
+      box.innerHTML = '<div class="record" data-why="' + esc(reason || '') + '"><h3>' + esc(r.name) + '</h3><dl>' + row('Card', CARD[r.card_status] + (r.is_renewal && r.card_status !== 'renewal' ? ', a renewal' : '')) + row('Card received', GOT[r.card_received]) + row('Card number', esc(r.registration_no || '')) + row('Good until', r.valid_until ? nice(r.valid_until, true) : '') +
         row('Receipt number', esc(r.receipt_no || '')) + row('Phone', esc(r.phone || 'None')) + row('Village', esc(r.village || '')) + row('District', esc(r.district || '')) + row('E-Shram', yes(r.has_eshram)) + row('PMSBY', yes(r.has_pmsby)) + row('Health screening', yes(r.health_screened)) +
         row('Camps', r.camps.map(function (c) { return (c.date ? nice(c.date, true) : 'No date') + ', ' + esc([c.site, c.mandal, c.district].filter(Boolean).join(', ')) + (c.field_worker ? ' (' + esc(c.field_worker) + ')' : ''); }).join('<br>')) + row('To check', (r.needs_check || []).map(function (c) { return CHECK[c] || esc(c); }).join('<br>')) + '</dl>' +
         (r.masked ? !may('view_pii') ? '' : '<form id="why" class="search" novalidate data-id="' + esc(id) + '"><label class="wide">Why do you need the full details? This is logged with your name.<input name="reason" maxlength="200" autocomplete="off"></label><button class="btn" type="submit">Show full details</button></form>'
-          : !may('manage_claims') ? '' : '' + (r.pin_paused ? '<p class="note">Too many wrong tries: the worker’s PIN does not work for now. With a code from you they can make a new one.</p>' : '') + '<p>For a worker without a phone of their own, or who forgot their PIN, once you know who they are:</p><button class="btn quiet" type="button" data-signin="' + esc(id) + '">Give a sign-in code</button>') + '<div class="given" aria-live="polite"></div>' + (r.masked || r.registration_no || !may('manage_claims') ? '' : cardStep(id)) + recordSteps(id) + '</div>'; box.focus();
+          : !may('manage_claims') ? '' : '' + (r.pin_paused ? '<p class="note">Too many wrong tries: the worker’s PIN does not work for now. With a code from you they can make a new one.</p>' : '') + '<p>For a worker without a phone of their own, or who forgot their PIN, once you know who they are:</p><button class="btn quiet" type="button" data-signin="' + esc(id) + '">Give a sign-in code</button>') + '<div class="given" aria-live="polite"></div>' + (r.masked || !may('manage_claims') ? '' : cardStep(id, r, list[0])) + recordSteps(id) + '</div>'; box.focus();
     });
   }
   function signInCode(b) {
@@ -274,24 +275,32 @@ window.AnkitaOffice = function (app) {
         }).join('') + '</tbody></table></div>') + '</div></section>' : '') + '</div>');
       main.querySelector('.office').addEventListener('submit', function (e) {
         e.preventDefault(); var f = e.target, id = f.getAttribute('data-id'), done = function (note) { return function () { return deleting().then(function () { said2(note); }); }; };
-        if (f.matches('.back')) send(f, function () { return app.api('POST', '/v1/admin/workers/' + id + '/restore').then(done('The record is back.')); });
+        if (f.matches('.back')) send(f, function () { return app.api('POST', '/v1/admin/workers/' + id + '/restore').then(function (r) { return done(r.shares_phone ? 'The record is back. Somebody else uses the same mobile now, so the code by SMS alone no longer opens either record: search for the number, and give a sign-in code to everybody who has no PIN and no card number.' : 'The record is back.')(); }); });
         if (f.matches('.stop')) send(f, function () { return app.api('DELETE', '/v1/workers/' + id + '/erasure').then(done('The record stays. Nothing was deleted.')); });
         if (f.matches('.approve')) send(f, function () { return app.api('POST', '/v1/admin/workers/' + id + '/erasure/approve').then(done('Approved. Now another admin has to finish it.')); });
         if (f.matches('.last')) send(f, function () { return app.api('POST', '/v1/admin/workers/' + id + '/erase', { reason: f.elements.reason.value.trim() }).then(done('The record is deleted for good.')); });
       });
     });
   }
-  // The number on the card, once the board has given one: with it and a PIN the worker signs in without any mobile.
-  var cardStep = function (id) { return '<details class="step"><summary>Write down the card number</summary><form class="search cardno" novalidate data-id="' + esc(id) + '"><label class="wide">Number on the card<input name="number" maxlength="40" autocomplete="off" spellcheck="false"></label><p class="wrong wide" role="alert"></p><button class="btn" type="submit">Save the number</button></form></details>'; };
-  function cardNumber(f) {
-    var id = f.getAttribute('data-id'), number = f.elements.number.value.trim(), wrong = function (text) { f.querySelector('.wrong').textContent = text; };
-    if (number.replace(/\D/g, '').length < 4) return wrong('Write the whole number.');
+  // What became of the form at the board, step by step. Benefits open for the worker only when the card is written down as approved.
+  var cardStep = function (id, r, e) {
+    var number = '<label class="wide">Number on the card<input name="number" maxlength="40" autocomplete="off" spellcheck="false" value="' + esc(r.registration_no || '') + '"></label>', status = e && e.status;
+    var part = status === 'captured' ? '<p class="wide">The form is filled in. Nobody has written down yet that it went to the board.</p><button class="btn" type="submit" data-step="submitted">It has gone to the board</button>' :
+      status === 'submitted' ? '<p class="wide">The form is with the board.</p>' + number + '<label>Date of the approval<input type="date" name="on" max="' + new Date(Date.now() + 19800000).toISOString().slice(0, 10) + '"></label><button class="btn" type="submit" data-step="approved">The board has approved it</button><button class="btn quiet" type="submit" data-step="rejected">The board has refused it</button>' :
+      status === 'rejected' ? '<p class="wide">The board has refused the form.</p>' : number + '<button class="btn" type="submit" data-step="number">Save the number</button>';
+    return '<details class="step card"><summary>The card' + (status === 'captured' ? ': not sent to the board yet' : status === 'submitted' ? ': waiting for the board' : '') + '</summary><form class="search cardno" novalidate data-id="' + esc(id) + '"' + (e ? ' data-form="' + esc(e.id) + '" data-version="' + e.version + '"' : '') + '>' + part + '<p class="wrong wide" role="alert"></p></form></details>';
+  };
+  function cardSteps(f, b) {
+    var id = f.getAttribute('data-id'), step = b ? b.getAttribute('data-step') : f.querySelector('[data-step]').getAttribute('data-step'), box = f.elements.number, number = box ? box.value.trim() : '', on = f.elements.on ? f.elements.on.value : '', why = f.closest('.record').getAttribute('data-why');
+    var wrong = function (text) { f.querySelector('.wrong').textContent = text; }, form = f.getAttribute('data-form');
+    if (step !== 'submitted' && step !== 'rejected' && number.replace(/\D/g, '').length < 4) return wrong('Write the whole number.');
+    if (step === 'approved' && !on) return wrong('Write the date of the approval. It decides when the card has to be renewed.');
+    if (step === 'rejected' && !b.hasAttribute('data-sure')) { b.setAttribute('data-sure', ''); b.textContent = 'Yes, refused: write it down'; return; }
     return send(f, function () {
-      return app.api('GET', '/v1/workers/' + id + '/enrollments').then(function (list) {
-        var e = list.filter(function (x) { return x.status !== 'rejected'; }).sort(function (a, b) { return (b.enrolled_on || '') + b.id > (a.enrolled_on || '') + a.id ? 1 : -1; })[0];
-        if (!e) return wrong('There is no form of theirs to add the number to.');
-        return app.api('PATCH', '/v1/enrollments/' + e.id, { version: e.version, registration_no: number }).then(function () { f.closest('details').outerHTML = '<p class="note" role="status">Saved. The worker can sign in with this number and their PIN now.</p>'; });
-      }).catch(function (x) { if (x.code !== 'registration_no_in_use') throw x; wrong('Somebody else has this number. Look at the card once more.'); });
+      return (step === 'number' ? app.api('PUT', '/v1/workers/' + id + '/card-number', { registration_no: number }) :
+        app.api('PATCH', '/v1/enrollments/' + form, step === 'approved' ? { version: +f.getAttribute('data-version'), status: step, registration_no: number, enrolled_on: on } : { version: +f.getAttribute('data-version'), status: step }))
+        .then(function () { return openRecord(id, why); }).then(function () { main.querySelector('#one .given').innerHTML = '<p class="note" role="status">' + { number: 'Saved. The worker can sign in with this number and their PIN now.', submitted: 'Written down: it has gone to the board.', approved: 'Written down. The worker’s benefits open now, and they can sign in with this number and their PIN.', rejected: 'Written down: refused.' }[step] + '</p>'; })
+        .catch(function (x) { if (x.code === 'registration_no_in_use') wrong('Somebody else has this number. Look at the card once more.'); else if (x.code === 'no_form_yet') wrong('This worker has no form yet.'); else throw x; });
     });
   }
 
@@ -327,7 +336,7 @@ window.AnkitaOffice = function (app) {
         var b = e.target.closest('button'), id; if (!b) return;
         if ((id = b.getAttribute('data-form'))) open(id).catch(function (x) { if (x.code !== 'ended') box.innerHTML = '<p class="wrong" role="alert">' + esc(app.trouble(x)) + '</p>'; });
         if (b.hasAttribute('data-shut')) box.innerHTML = '';
-        if (b.hasAttribute('data-shared') || (id = b.getAttribute('data-same'))) { var f = b.form; send(f, function () { return app.api('POST', '/v1/bundles/' + f.getAttribute('data-id') + '/record', id ? { worker_id: id, same_person: b.hasAttribute('data-sure'), version: +f.getAttribute('data-version') } : { shared_phone: true, version: +f.getAttribute('data-version') }).then(done).catch(function (x) { stuck(f, x); }); }); }
+        if (b.hasAttribute('data-shared') || (id = b.getAttribute('data-same'))) { var f = b.form; send(f, function () { return keep(f).then(function () { return app.api('POST', '/v1/bundles/' + f.getAttribute('data-id') + '/record', id ? { worker_id: id, same_person: b.hasAttribute('data-sure'), version: +f.getAttribute('data-version') } : { shared_phone: true, version: +f.getAttribute('data-version') }); }).then(done).catch(function (x) { stuck(f, x); }); }); }
       });
       var why = function (x) { var f = x.more && x.more.errors && x.more.errors[0], n = f && FORM_FIELDS.filter(function (k) { return k[0].split('.')[1] === f.field; })[0]; return x.code === 'validation_failed' && n ? 'Look at this once more: ' + n[1] + '.' : FORM_WHY[x.code] || app.trouble(x); };
       // What is in the way, and the ways on: it is that person (asked twice when the name or the age is another one), or somebody else on the same mobile.
@@ -337,6 +346,12 @@ window.AnkitaOffice = function (app) {
         f.querySelector('.same').innerHTML = x.code !== 'duplicate_phone' && !twice ? '' : whose +
           (m.existing_worker_id ? '<button class="btn quiet" type="button" data-same="' + esc(m.existing_worker_id) + '"' + (twice ? ' data-sure' : '') + '>' + (twice ? 'I have looked twice: it is the same person' : 'It is the same person: add the form to their record') + '</button>' : '') +
           '<button class="btn quiet" type="button" data-shared>It is somebody else who uses the same mobile</button>';
+      }
+      // What the boxes say now is saved first, whichever button makes the record.
+      function keep(f) {
+        var id = f.getAttribute('data-id'), changed = FORM_FIELDS.map(function (k) { return { field_key: k[0], value: f.elements[k[0]].value.trim() }; }).filter(function (c) { return c.value !== (box.was[c.field_key] || '').replace(/^\+91/, ''); });
+        return !changed.length ? Promise.resolve() : app.api('PATCH', '/v1/bundles/' + id + '/fields', { version: +f.getAttribute('data-version'), fields: changed }).then(function () { return app.api('GET', '/v1/bundles/' + id); })
+          .then(function (b) { f.setAttribute('data-version', b.version); changed.forEach(function (c) { box.was[c.field_key] = c.value; }); });
       }
       function open(id) {
         return app.api('GET', '/v1/bundles/' + id).then(function (b) {
@@ -349,13 +364,8 @@ window.AnkitaOffice = function (app) {
         });
       }
       root.addEventListener('submit', function (e) {
-        e.preventDefault(); var f = e.target, id = f.getAttribute('data-id'), changed = FORM_FIELDS.map(function (k) { return { field_key: k[0], value: f.elements[k[0]].value.trim() }; }).filter(function (c) { return c.value !== (box.was[c.field_key] || '').replace(/^\+91/, ''); });
-        send(f, function () {
-          return (changed.length ? app.api('PATCH', '/v1/bundles/' + id + '/fields', { version: +f.getAttribute('data-version'), fields: changed }).then(function () { return app.api('GET', '/v1/bundles/' + id); }).then(function (b) { f.setAttribute('data-version', b.version); changed.forEach(function (c) { box.was[c.field_key] = c.value; }); }) : Promise.resolve())
-            .then(function () { return app.api('POST', '/v1/bundles/' + id + '/record', {}); }).then(done).catch(function (x) {
-              stuck(f, x);
-            });
-        });
+        e.preventDefault(); var f = e.target, id = f.getAttribute('data-id');
+        send(f, function () { return keep(f).then(function () { return app.api('POST', '/v1/bundles/' + id + '/record', { version: +f.getAttribute('data-version') }); }).then(done).catch(function (x) { stuck(f, x); }); });
       });
     });
   }
@@ -410,7 +420,7 @@ window.AnkitaOffice = function (app) {
     if (r[3]) team(r[3], r[2], r[4]);
     main.querySelector('.office').addEventListener('click', function (e) { var b = e.target.closest('[data-quick]'), c = e.target.closest('[data-code]'); if (b) choose(QUICK[+b.getAttribute('data-quick')][1](), b).catch(said); if (c) giveCode(c);
       var o = e.target.closest('[data-open]'), m = e.target.closest('[data-more]'), s = e.target.closest('[data-signin]'); if (o) openRecord(o.getAttribute('data-open')).catch(hitch); if (m) searchFor(main.querySelector('#search'), m.getAttribute('data-more')).catch(hitch); if (s) signInCode(s).catch(hitch); });
-    main.querySelector('.office').addEventListener('submit', function (e) { e.preventDefault(); if (e.target.matches('.act')) act(e.target); if (e.target.matches('.cardno')) cardNumber(e.target); if (e.target.id === 'search') searchFor(e.target).catch(hitch); if (e.target.id === 'why') { var why = e.target.elements.reason.value.trim(); (why.length < 3 ? Promise.reject({ status: 422 }) : openRecord(e.target.getAttribute('data-id'), why)).catch(hitch); } });
+    main.querySelector('.office').addEventListener('submit', function (e) { e.preventDefault(); if (e.target.matches('.act')) act(e.target); if (e.target.matches('.cardno')) cardSteps(e.target, e.submitter); if (e.target.id === 'search') searchFor(e.target).catch(hitch); if (e.target.id === 'why') { var why = e.target.elements.reason.value.trim(); (why.length < 3 ? Promise.reject({ status: 422 }) : openRecord(e.target.getAttribute('data-id'), why)).catch(hitch); } });
     main.querySelector('.office').addEventListener('change', function (e) { var s = e.target.closest('.periods select'); if (s && s.value) choose((s.getAttribute('data-kind') === 'week' ? week : month)(s.value), s).catch(said); });
     return choose(QUICK[4][1](), main.querySelector('[data-quick="4"]')).catch(said);
   }); }

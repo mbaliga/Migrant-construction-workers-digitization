@@ -36,6 +36,18 @@ note_deleted() { # adds what the database says to the list; what is on the list 
     rm -- "$new"; return 1
   fi
 }
+delete_again() { # ids on standard input; prints how many of them this database still has, hides those, and leaves them to the server
+  { echo 'CREATE TEMP TABLE gone (id uuid);'; echo 'COPY gone FROM stdin;'; cat; echo '\.'
+    cat <<'SQL'
+SET app.role = 'system';
+INSERT INTO erase_again (worker_id) SELECT DISTINCT w.id FROM gone JOIN worker w USING (id)
+ WHERE NOT EXISTS (SELECT 1 FROM erase_request e WHERE e.worker_id = w.id AND e.status = 'done') ON CONFLICT (worker_id) DO UPDATE SET done_at = NULL;
+UPDATE worker SET deleted_at = coalesce(deleted_at, now()), deleted_reason = 'erasure', phone_bidx = NULL, version = version + 1
+ WHERE id IN (SELECT worker_id FROM erase_again WHERE done_at IS NULL);
+SELECT count(*) FROM erase_again WHERE done_at IS NULL;
+SQL
+  } | dc exec -T postgres psql -qtA1 -v ON_ERROR_STOP=1 -U bocw -d bocw
+}
 prune() { # the newest $KEEP archives, and none older than $KEEP days: the privacy page says how long a deleted record stays in a backup. The newest one always stays.
   local all newest; all="$(find "$BACKUPS" -maxdepth 1 -type f -name 'ankita-*.tar' | sort -r)"
   [ -n "$all" ] || return 0
@@ -202,9 +214,10 @@ T
   deleted) note_deleted ;;     # every ten minutes, from /etc/cron.d/ankita-backup
   backup)
     mkdir -p "$BACKUPS"
+    # the old archives go on time also when a new one cannot be made, even on a full disk, and every later command says that it could not
+    prune
+    date -u +%FT%H:%MZ > "$FAILED" || say "the disk is full" >&2
     work="$(mktemp -d "$BACKUPS/.part.XXXXXX")"
-    # the old archives go on time also when a new one cannot be made, and every later command says that it could not
-    date -u +%FT%H:%MZ > "$FAILED"
     trap 'rm -r -- "${work:?}"; prune' EXIT
     note_deleted
     dc exec -T postgres pg_dump -U bocw -d bocw -Fc > "$work/db.dump"
@@ -223,7 +236,7 @@ T
     trap 'rm -r -- "${work:?}"' EXIT
     tar -C "$work" -xf "$src" db.dump s3.tar || die "not an ankita backup: $src"
     # Records that were deleted for good after this backup come back with it. The list of them is brought up to date before the database is replaced.
-    gone="$STATE/deleted-again.txt"; known=""
+    known=""
     if note_deleted 2>/dev/null; then known=all
     elif [ -f "$DELETED" ]; then known="$(date -u -r "$DELETED" '+%F %H:%M UTC')"; fi
     dc stop caddy api ml-worker s3
@@ -233,16 +246,18 @@ T
     dc exec -T postgres pg_restore -U bocw -d bocw --exit-on-error < "$work/db.dump"
     docker run --rm -i -v ankita_s3data:/data --entrypoint sh postgis/postgis:16-3.4 \
       -c "find /data -mindepth 1 -delete && tar --xattrs --xattrs-include='user.*' -C /data -xf -" < "$work/s3.tar"
-    dc up -d
+    # Nobody from outside gets in (no caddy yet) until those records are out of sight again. The server then deletes them once more by itself.
+    dc up -d api ml-worker s3
     wait_api
-    psql_q "SELECT worker_id FROM erase_request WHERE status = 'done'" | sort > "$work/still"
-    { [ ! -f "$DELETED" ] || cat "$DELETED"; } | LC_ALL=C sort -u | LC_ALL=C comm -23 - <(LC_ALL=C sort -u "$work/still") > "$gone"
+    back=0
+    [ ! -s "$DELETED" ] || back="$(delete_again < "$DELETED")"
+    dc up -d
     say "Restored $src"
     if [ "$known" != all ]; then
-      say "WARNING: the database could not be read before it was replaced. Records deleted for good after ${known:-this backup was made} are back and are NOT listed here."
+      say "WARNING: the database could not be read before it was replaced. Records deleted for good after ${known:-this backup was made} are back, and nothing here knows which."
       say "Ask every admin which records they deleted since then, and delete those again before anybody works with this server."
     fi
-    if [ -s "$gone" ]; then say "$(wc -l < "$gone" | tr -d ' ') records were deleted for good after this backup and are back now. Hide them and delete them again: $gone"; else rm -- "$gone"; fi
+    [ "$back" = 0 ] || say "$back records had been deleted for good after this backup. They are hidden already, and the server deletes them again within a few minutes."
     ;;
   admin)
     [ -n "${1:-}" ] && [ -n "${2:-}" ] || die "who? ankita admin \"Full name\" MOBILE"

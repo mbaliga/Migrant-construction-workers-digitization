@@ -138,6 +138,15 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
         }
     }
 
+    /** What the boxes say now goes to the server before a record is made from the form, whichever button is pressed. */
+    suspend fun keep(id: String) {
+        val yes = if (agreed) WorkerForm.consent(notice, language, played) else emptyList()
+        // an emptied box is sent too: the server keeps what was there before otherwise
+        val changes = form().fields() + listOfNotNull((WorkerForm.PHONE to "").takeIf { noPhone }) + yes
+        app.core.api.correctBundle(id, FieldsPatch(version, changes.map { FieldPatch(it.first, it.second) }))
+        version = app.core.api.bundle(id).version
+    }
+
     // the app was closed while this form was on its way: it is not signed a second time
     LaunchedEffect(Unit) {
         if (sent == null && onServer == null && (app.outbox.find(formId) != null || app.answerTo(formId) != null)) work { sent = send(app, context, formId, noPhone) }
@@ -189,11 +198,7 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
                     } else {
                         BigButton(stringResource(R.string.f_form_finish), icon = Icons.Filled.Check, enabled = !busy && version > 0 && form().complete, onClick = {
                             work {
-                                val yes = if (agreed) WorkerForm.consent(notice, language, played) else emptyList()
-                                // an emptied box is sent too: the server keeps what was there before otherwise
-                                val changes = form().fields() + listOfNotNull((WorkerForm.PHONE to "").takeIf { noPhone }) + yes
-                                app.core.api.correctBundle(onServer.id, FieldsPatch(version, changes.map { FieldPatch(it.first, it.second) }))
-                                version = app.core.api.bundle(onServer.id).version
+                                keep(onServer.id)
                                 val r = app.core.api.bundleRecord(onServer.id)
                                 sent = Sent.Done(r.workerId, r.signIn == "staff_code")
                             }
@@ -204,6 +209,7 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
                             c.existingWorkerId?.let { worker ->
                                 QuietButton(stringResource(if (looked) R.string.f_form_same_sure else R.string.f_form_same), enabled = !busy, onClick = {
                                     work {
+                                        keep(onServer.id)
                                         val r = app.core.api.bundleRecord(onServer.id, worker, samePerson = looked, version = version)
                                         sent = Sent.Done(r.workerId, r.signIn == "staff_code")
                                     }
@@ -211,6 +217,7 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
                             }
                             QuietButton(stringResource(R.string.f_form_shared), enabled = !busy, onClick = {
                                 work {
+                                    keep(onServer.id)
                                     val r = app.core.api.bundleRecord(onServer.id, sharedPhone = true, version = version)
                                     sent = Sent.Done(r.workerId, code = true, others = r.sharesWith)
                                 }

@@ -100,6 +100,7 @@ class RecordsImporter(
 
         val regions = rls.run(RlsContext.system()) { merged.workers.map { it.district }.distinct().associateWith(::region) }
         val used = HashSet<UUID>()
+        val joined = ArrayList<Finding>()
         val done = HashMap<Outcome, Int>()
         for (chunk in merged.workers.chunked(CHUNK)) {
             // counted and remembered only after the commit, so a chunk is either loaded or not
@@ -107,11 +108,12 @@ class RecordsImporter(
                 jdbc.queryForList("SELECT set_config('app.quiet_changes', 'on', true)")
                 chunk.map { w ->
                     val checks = (w.checks + if (w.refs.any { it in twice }) setOf("maybe_twice") else emptySet()).sorted()
-                    one(w, regions.getValue(w.district), checks, used).also { if (it == Outcome.SKIPPED) findings += Finding(w.refs.first(), "removed_earlier") }
+                    one(w, regions.getValue(w.district), checks, used, joined).also { if (it == Outcome.SKIPPED) findings += Finding(w.refs.first(), "removed_earlier") }
                 }
             }
             part.forEach { done.merge(it, 1, Int::plus) }
         }
+        findings += joined
         val phones = merged.workers.mapNotNull { it.phone }.groupingBy { it }.eachCount()
         val report = ImportReport(
             sheet.tabs, merged.workers.size, done[Outcome.ADDED] ?: 0, done[Outcome.CHANGED] ?: 0, done[Outcome.UNCHANGED] ?: 0, done[Outcome.SKIPPED] ?: 0,
@@ -126,7 +128,7 @@ class RecordsImporter(
 
     private class Known(val workerId: UUID, val recordId: UUID?, val mark: ByteArray?, val removed: Boolean, val imported: Boolean, val name: ByteArray?)
 
-    private fun one(w: CampWorker, regionId: UUID, checks: List<String>, used: MutableSet<UUID>): Outcome {
+    private fun one(w: CampWorker, regionId: UUID, checks: List<String>, used: MutableSet<UUID>, joined: MutableList<Finding>): Outcome {
         val name = TextNormalizer.nameForBlindIndex(w.name)
         val registration = w.registrationNo?.let(Registration::key)?.let { WorkerRecordSignIn.registrationIndex(blind, it) }
         val person = blind.hash("camp_person", personKey(w, name))
@@ -144,6 +146,11 @@ class RecordsImporter(
                 )
                 known = null; clash = true
             }
+            // staff may have written the number down already for somebody who was enrolled in the app
+            if (known == null && !clash) {
+                val typed = withNumber(Registration.signInKey(w.registrationNo)!!)
+                if (typed != null && agrees(typed, name)) known = typed.takeIf { it.workerId !in used } else if (typed != null) clash = true
+            }
         }
         if (known == null) known = find("r.person_key = ?", person).firstOrNull { it.workerId !in used }
         if (known == null && w.phone != null) known = alreadyOnPlatform(blind.phone(w.phone)!!, name)?.takeIf { it.workerId !in used }
@@ -159,7 +166,8 @@ class RecordsImporter(
         val phone = w.phone?.let { blind.phone(it) }
         // whoever has the number already shares it from now on; the unique index would refuse the second one otherwise
         val shared = phone != null && jdbc.queryForObject("SELECT count(*) FROM worker WHERE phone_bidx = ? AND id <> ? AND deleted_at IS NULL", Int::class.java, phone, id)!! > 0
-        if (shared) jdbc.update("UPDATE worker SET phone_shared = true WHERE phone_bidx = ? AND id <> ? AND NOT phone_shared", phone, id)
+        // whoever had it alone until now can no longer get in by SMS alone: the report says so, because they may need a code from staff
+        if (shared && jdbc.update("UPDATE worker SET phone_shared = true WHERE phone_bidx = ? AND id <> ? AND NOT phone_shared", phone, id) > 0) joined += Finding(w.refs.first(), "mobile.now_shared")
         val cols = workers.columnsFor(id, mapOf("full_name" to w.name, "phone" to w.phone, "present_district" to w.district)).also {
             it["phone_shared"] = shared; it["record_source"] = "import"
         }
@@ -181,7 +189,8 @@ class RecordsImporter(
             """INSERT INTO camp_record (id, worker_id, registration_no_enc, registration_bidx, receipt_no_enc, village_enc, card_status, card_received, is_renewal,
                                         has_eshram, has_pmsby, health_screened, needs_check, person_key, source_mark, imported_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, string_to_array(?, ','), ?, ?, ?)
-               ON CONFLICT (id) DO UPDATE SET registration_no_enc = excluded.registration_no_enc, registration_bidx = excluded.registration_bidx,
+               ON CONFLICT (id) DO UPDATE SET registration_no_enc = CASE WHEN camp_record.number_by_staff THEN camp_record.registration_no_enc ELSE excluded.registration_no_enc END,
+                   registration_bidx = CASE WHEN camp_record.number_by_staff THEN camp_record.registration_bidx ELSE excluded.registration_bidx END,
                    receipt_no_enc = excluded.receipt_no_enc, village_enc = excluded.village_enc, card_status = excluded.card_status, card_received = excluded.card_received,
                    is_renewal = excluded.is_renewal, has_eshram = excluded.has_eshram, has_pmsby = excluded.has_pmsby, health_screened = excluded.health_screened,
                    needs_check = excluded.needs_check, person_key = excluded.person_key, source_mark = excluded.source_mark, imported_at = excluded.imported_at,
@@ -196,6 +205,13 @@ class RecordsImporter(
              FROM camp_record r JOIN worker w ON w.id = r.worker_id WHERE $where ORDER BY r.id""",
         { rs, _ -> Known(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getBytes(3), rs.getBoolean(4), rs.getBoolean(5), rs.getBytes(6)) }, key,
     )
+
+    /** Whoever has this number on a form that was filled in here. */
+    private fun withNumber(key: String): Known? = jdbc.query(
+        """SELECT w.id, r.id, r.source_mark, w.deleted_at IS NOT NULL, w.record_source = 'import', w.full_name_enc FROM enrollment e JOIN worker w ON w.id = e.worker_id
+             LEFT JOIN camp_record r ON r.worker_id = w.id WHERE e.registration_key = ? AND e.deleted_at IS NULL AND w.deleted_at IS NULL ORDER BY e.created_at DESC LIMIT 1""",
+        { rs, _ -> Known(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getBytes(3), rs.getBoolean(4), rs.getBoolean(5), rs.getBytes(6)) }, key,
+    ).firstOrNull()
 
     /** Somebody a field tech registered already: same mobile and an agreeing name. */
     private fun alreadyOnPlatform(phone: ByteArray, name: String): Known? = jdbc.query(

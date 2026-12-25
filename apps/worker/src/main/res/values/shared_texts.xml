@@ -2,6 +2,8 @@
 <!-- Written by apps/tools/worker_texts.py from the words of the iPhone app and the website. Change them there, then run it. -->
 <resources>
     <string name="w_st_family">If you die, your family can ask for this</string>
+    <string name="w_card_filled">Your form is filled in</string>
+    <string name="w_pin_or">PIN (4 numbers)</string>
     <string name="w_checking">We are still checking the words on this page. Ask the board before you pay any money.</string>
     <string name="w_notgov">Ankita is a service run by an NGO. It is not a government office.</string>
     <string name="w_help_soon">Our phone number will be here soon.</string>
