@@ -184,6 +184,17 @@ try {
   }
   await admin.js('(() => { window.fetch = window.real; })()'); ok('office: a late answer does not touch the page chosen after it');
 
+  // saved, but the page does not load after it: it says so, and the same form cannot be sent twice
+  await admin.js(`(() => { window.fetch = (u, o) => /\\/v1\\/sites$/.test(u) && (!o || !o.method || o.method === 'GET') ? Promise.reject(new TypeError('no signal')) : real(u, o); const f = document.querySelector('form.site[data-id]'); f.closest('details').open = true; })()`);
+  await admin.click('form.site[data-id] .btn'); await admin.until(`/It is saved/.test(document.querySelector('form.site[data-id] .wrong')?.textContent || '')`, 'a save whose page does not load again is not told');
+  if (!await admin.js(`document.querySelector('form.site[data-id] .btn').disabled`)) throw new Error('the saved form can be sent once more');
+  // a save that does not go through after somebody has gone on: the page they are on says so
+  await admin.js(`(() => { window.fetch = window.real; })()`); await admin.click('[data-view=claims]'); await admin.see('[name=stage]'); await admin.click('[data-view=sites]'); await admin.see('form.site[data-id]');
+  await admin.js(`(() => { window.held = []; window.fetch = (u, o) => o && o.method === 'PUT' ? new Promise((_, no) => held.push(() => no(new TypeError('no signal')))) : real(u, o); document.querySelector('form.site[data-id]').closest('details').open = true; })()`);
+  await admin.click('form.site[data-id] .btn'); await admin.until('held.length > 0', 'the site is not sent'); await admin.click('[data-view=claims]'); await admin.see('[name=stage]'); await admin.js('held.splice(0).forEach((go) => go())');
+  await admin.until(`/did not go through/.test(document.querySelector('#note')?.textContent || '')`, 'a save that failed after somebody went on is not told');
+  await admin.js('(() => { window.fetch = window.real; })()'); ok('office: saved without the page after it, and a save that fails after somebody has gone on, are both told');
+
   // hide, and bring back
   // their phone was lost: the page that was open there does nothing any more, and with the code and the PIN they are in again
   await helper.js(`document.querySelector('#found .step').open = true`); await helper.fill('#found [name=why]', 'entered twice'); await helper.click('#found .step .btn'); await helper.see('#ask', 'the sign-in, because the phone was lost');
