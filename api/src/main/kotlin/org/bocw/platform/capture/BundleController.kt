@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController
 @RestController
 @Tag(name = "Capture", description = "Signed capture bundles: scans and voice notes uploaded to presigned URLs, OCR/ASR results as reviewable field values.")
 @SecurityRequirement(name = "bearerAuth")
-class BundleController(private val bundles: BundleService) {
+class BundleController(private val bundles: BundleService, private val intake: FormIntake) {
 
     @PostMapping("/v1/bundles", consumes = [MediaType.APPLICATION_JSON_VALUE])
     @Operation(
@@ -35,7 +35,16 @@ class BundleController(private val bundles: BundleService) {
         responses = [ApiResponse(responseCode = "201", description = "Created"), ApiResponse(responseCode = "200", description = "Already existed (idempotent retry)")],
     )
     fun create(@RequestBody raw: String): ResponseEntity<BundleCreatedResponse> =
-        bundles.create(raw).let { (body, created) -> ResponseEntity.status(if (created) HttpStatus.CREATED else HttpStatus.OK).body(body) }
+        bundles.create(raw).let { (body, created) -> ResponseEntity.status(if (created) HttpStatus.CREATED else HttpStatus.OK).body(intake.onArrival(body)) }
+
+    @PostMapping("/v1/bundles/{id}/record")
+    @Operation(
+        summary = "Make the form a worker's record",
+        description = "A form that was typed in full becomes a record by itself when it arrives (`bundle.worker_id` in the answer of POST /v1/bundles). This call is for the others, after somebody put them right " +
+            "with PATCH /fields: it creates the worker, the family, the consents and the enrolment from the form in one go, and the worker can sign in. With `worker_id` the form is added to that person's record instead. " +
+            "Needs `work_cases`; a field tech finishes their own forms, the office those of its districts. Idempotent. 409 `duplicate_phone` with `existing_worker_id`, `consent_missing`, `not_ready_for_acceptance`, `worker_already_attached`; 422 `validation_failed` naming the fields.",
+    )
+    fun record(@PathVariable id: UUID, @RequestBody(required = false) req: FormRecordRequest?): FormRecordResponse = intake.finish(id, req?.workerId)
 
     @PostMapping("/v1/bundles/{id}/uploads/complete")
     @Operation(
@@ -49,9 +58,10 @@ class BundleController(private val bundles: BundleService) {
     @Operation(summary = "List bundles (a tech's own; admins: their regions). Never contains field values.")
     fun list(
         @RequestParam("status", required = false) status: String?,
+        @io.swagger.v3.oas.annotations.Parameter(description = "Only forms that are nobody's record yet") @RequestParam("open", defaultValue = "false") open: Boolean,
         @RequestParam("limit", defaultValue = "50") limit: Int,
         @RequestParam("offset", defaultValue = "0") offset: Int,
-    ): BundlePage = bundles.list(status, limit.coerceIn(1, 200), offset.coerceAtLeast(0))
+    ): BundlePage = bundles.list(status, limit.coerceIn(1, 200), offset.coerceAtLeast(0), open)
 
     @GetMapping("/v1/bundles/{id}")
     @Operation(
@@ -65,7 +75,7 @@ class BundleController(private val bundles: BundleService) {
     @Operation(
         summary = "Confirm or correct extracted fields",
         description = "A `value` stores a `corrected` field value (confirmed by the caller); `confirm: true` confirms the current value. `version` must be the bundle version last read (409 `version_conflict`). " +
-            "`accept: true` marks the bundle accepted when nothing is pending or unconfirmed (409 `not_ready_for_acceptance`).",
+            "`accept: true` marks the bundle accepted when it belongs to a worker (409 `no_record_yet` otherwise: use POST /record) and nothing is pending or unconfirmed (409 `not_ready_for_acceptance`).",
     )
     fun patch(@PathVariable id: UUID, @RequestBody req: FieldsPatchRequest): FieldsPatchResponse = bundles.patchFields(id, req)
 

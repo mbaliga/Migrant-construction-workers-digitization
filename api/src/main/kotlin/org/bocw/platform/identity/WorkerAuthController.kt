@@ -39,7 +39,7 @@ class WorkerAuthController(
     @Operation(
         summary = "Request a login OTP by SMS",
         description = "Always answers 202 for a well-formed phone, whether or not a worker is registered (no enumeration). " +
-            "Limits: 5 requests per phone and 30 per IP per hour (429). Code: 6 digits, valid 5 minutes, 5 verification attempts. " +
+            "Limits: 5 requests per phone and hour, and a much higher one for each address, because a whole camp can share one (429). Code: 6 digits, valid 5 minutes, 5 verification attempts. " +
             "`purpose=pin_reset` issues a code usable only at /pin/reset.",
     )
     fun requestOtp(@Valid @RequestBody body: OtpRequestBody, req: HttpServletRequest): OtpAccepted {
@@ -55,7 +55,8 @@ class WorkerAuthController(
     @PostMapping("/otp/verify")
     @Operation(summary = "Verify the OTP and receive tokens", description = "Wrong, expired, exhausted or unknown-phone attempts are all 401 `invalid_otp`. When several workers share the number, a right code " +
         "answers 409 `worker_choice_needed` with `choice_ticket` and `expires_in`: ask for the last digits of the worker's card and call /otp/choose.")
-    fun verifyOtp(@Valid @RequestBody body: OtpVerifyBody): AuthTokens = login(only(body.phone, otp.verify(body.phone, body.code, OtpPurpose.LOGIN)), "otp")
+    fun verifyOtp(@Valid @RequestBody body: OtpVerifyBody, req: HttpServletRequest): AuthTokens =
+        login(only(body.phone, otp.verify(body.phone, body.code, OtpPurpose.LOGIN, ip(req))), "otp")
 
     @PostMapping("/otp/choose")
     @Operation(
@@ -90,17 +91,18 @@ class WorkerAuthController(
     @PostMapping("/pin/login")
     @Operation(
         summary = "PIN login (fallback when SMS is unavailable)",
-        description = "With `phone`, or with `registration_no` for a worker who shares a mobile or has none (a shared number is answered like an unknown one). 5 consecutive failures lock the PIN with doubling backoff (1, 2, 4 ... 60 min). Bad PIN, locked, no PIN set and unknown phone are all 401 `invalid_credentials`.",
+        description = "With `phone`, or with `registration_no` for a worker who shares a mobile or has none (a shared number is answered like an unknown one). 5 consecutive failures lock the PIN with doubling backoff (1, 2, 4 ... 60 min). Bad PIN, locked, no PIN set and unknown phone are all 401 `invalid_credentials`. " +
+            "Failures also count for the address and for everybody together: 429 `sign_in_paused` then, and the way in by SMS code stays open.",
     )
-    fun pinLogin(@Valid @RequestBody body: PinLoginBody): AuthTokens = login(pins.login(body.phone, body.registrationNo, body.pin), "pin")
+    fun pinLogin(@Valid @RequestBody body: PinLoginBody, req: HttpServletRequest): AuthTokens = login(pins.login(body.phone, body.registrationNo, body.pin, ip(req)), "pin")
 
     @PostMapping("/pin/reset")
     @Operation(summary = "Reset the PIN with an OTP", description = "Request an OTP with purpose=pin_reset first. Clears any lock and revokes existing sessions. " +
         "A shared number answers 409 `worker_choice_needed` like /otp/verify.")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    fun resetPin(@Valid @RequestBody body: PinResetBody) {
+    fun resetPin(@Valid @RequestBody body: PinResetBody, req: HttpServletRequest) {
         WorkerAuthService.validatePin(body.newPin)
-        val workerId = only(body.phone, otp.verify(body.phone, body.code, OtpPurpose.PIN_RESET))
+        val workerId = only(body.phone, otp.verify(body.phone, body.code, OtpPurpose.PIN_RESET, ip(req)))
         pins.setPin(workerId, body.newPin)
         tokens.revokeForSubject("worker", workerId, "pin_reset")
         audit.recordAs(AuditActor("worker", workerId, Role.WORKER.wire), "pin_reset", "worker", workerId)

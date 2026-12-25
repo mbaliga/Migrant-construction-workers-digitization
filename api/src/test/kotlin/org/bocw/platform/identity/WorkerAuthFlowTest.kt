@@ -14,7 +14,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
 class WorkerAuthFlowTest : IdentityTestBase() {
 
-    private fun requestOtp(phone: String, ip: String? = null, purpose: String? = null) =
+    private fun requestOtp(phone: String, ip: String? = testIp, purpose: String? = null) =
         mvc.perform(postJson("/v1/auth/worker/otp/request", listOfNotNull("phone" to phone, purpose?.let { "purpose" to it }).toMap(), ip = ip)).andReturn()
 
     private fun verify(phone: String, code: String) =
@@ -114,10 +114,70 @@ class WorkerAuthFlowTest : IdentityTestBase() {
         val r = requestOtp(phone)
         assertEquals(429, r.response.status)
         assertEquals("otp_rate_limited", json(r)["code"].asText())
-        // per ip: 30 per hour
+        // per address: far above what a whole camp needs
         val ip = "10.9." + (1..200).random() + "." + (1..200).random()
-        repeat(30) { assertEquals(202, requestOtp(randomPhone(), ip = ip).response.status) }
+        assertEquals(202, requestOtp(randomPhone(), ip = ip).response.status)
+        owner.update(
+            """INSERT INTO otp_challenge (id, phone_bidx, purpose, code_hash, expires_at, max_attempts, ip, created_at)
+               SELECT gen_random_uuid(), decode(md5(n::text), 'hex'), 'login', decode('00', 'hex'), now(), 5, ?::inet, now() FROM generate_series(1, 600) n""", ip,
+        )
         assertEquals(429, requestOtp(randomPhone(), ip = ip).response.status)
+    }
+
+    @Test
+    fun `a whole camp behind one address can sign in within the hour`() {
+        val ip = "10.8." + (1..200).random() + "." + (1..200).random()
+        repeat(60) {
+            val phone = randomPhone(); newWorker(phone)
+            assertEquals(202, requestOtp(phone, ip = ip).response.status, "worker ${it + 1}")
+            val code = MockOtpSender.codeOf(sms.lastTo(phone)!!.message)
+            assertEquals(200, mvc.perform(postJson("/v1/auth/worker/otp/verify", mapOf("phone" to phone, "code" to code), ip = ip)).andReturn().response.status, "worker ${it + 1}")
+        }
+    }
+
+    @Test
+    fun `wrong pins also count for the address they come from, whoever they were for`() {
+        val phone = randomPhone(); newWorker(phone)
+        mvc.perform(postJson("/v1/auth/worker/pin/set", mapOf("pin" to "4821"), workerLogin(phone)["access_token"].asText())).andExpect(status().isNoContent)
+        val ip = "10.7." + (1..200).random() + "." + (1..200).random()
+        fun login(p: String, pin: String, from: String) = mvc.perform(postJson("/v1/auth/worker/pin/login", mapOf("phone" to p, "pin" to pin), ip = from)).andReturn()
+        repeat(29) { assertEquals(401, login(randomPhone(), "7391", ip).response.status) }
+        assertEquals(200, login(phone, "4821", ip).response.status, "a right pin does not count")
+        assertEquals(401, login(randomPhone(), "7391", ip).response.status)
+        val paused = login(phone, "4821", ip)
+        assertEquals(429, paused.response.status, "thirty wrong ones: this address waits, even with a right pin")
+        assertEquals("sign_in_paused", json(paused)["code"].asText())
+        assertEquals(200, login(phone, "4821", "10.6.1.1").response.status, "everybody else is let in")
+        // the way in by code stays open for the people behind that address
+        assertEquals(202, requestOtp(phone, ip = ip).response.status)
+        assertEquals(200, mvc.perform(postJson("/v1/auth/worker/otp/verify", mapOf("phone" to phone, "code" to MockOtpSender.codeOf(sms.lastTo(phone)!!.message)), ip = ip)).andReturn().response.status)
+        // an hour later the address may try again, until the limit for the day
+        owner.update("UPDATE signin_try SET at = at - interval '61 minutes' WHERE address = ?", ip)
+        assertEquals(200, login(phone, "4821", ip).response.status)
+        owner.update("INSERT INTO signin_try (kind, address, at) SELECT 'pin', ?, now() - interval '5 hours' FROM generate_series(1, 70)", ip)
+        assertEquals(429, login(phone, "4821", ip).response.status)
+    }
+
+    @Test
+    fun `wrong pins and codes from everywhere together have a limit too`() {
+        val phone = randomPhone(); newWorker(phone)
+        mvc.perform(postJson("/v1/auth/worker/pin/set", mapOf("pin" to "4821"), workerLogin(phone)["access_token"].asText())).andExpect(status().isNoContent)
+        try {
+            owner.update("INSERT INTO signin_try (kind, address, at) SELECT 'pin', '10.5.0.' || n, now() FROM generate_series(1, 500) n")
+            assertEquals(429, mvc.perform(postJson("/v1/auth/worker/pin/login", mapOf("phone" to phone, "pin" to "4821"))).andReturn().response.status)
+            workerLogin(phone)   // by code
+        } finally { owner.update("DELETE FROM signin_try WHERE address LIKE '10.5.0.%'") }
+        repeat(100) { assertEquals(401, mvc.perform(postJson("/v1/auth/worker/otp/verify", mapOf("phone" to randomPhone(), "code" to "123456"))).andReturn().response.status) }
+        assertEquals(429, mvc.perform(postJson("/v1/auth/worker/otp/verify", mapOf("phone" to phone, "code" to "123456"))).andReturn().response.status)
+    }
+
+    @Test
+    fun `an address is one ipv4 number or one ipv6 network`() {
+        assertEquals("203.0.113.9", SignInGuard.address("203.0.113.9"))
+        assertEquals("203.0.113.9", SignInGuard.address("::ffff:203.0.113.9"))
+        assertEquals("2001:db8:1:2::/64", SignInGuard.address("2001:db8:1:2:aaaa::1"))
+        assertEquals(SignInGuard.address("2001:db8:1:2::1"), SignInGuard.address("2001:db8:1:2:ffff:1:2:3"))
+        assertEquals("unknown", SignInGuard.address(null)); assertEquals("unknown", SignInGuard.address("not-an-address.example"))
     }
 
     @Test
@@ -153,7 +213,7 @@ class WorkerAuthFlowTest : IdentityTestBase() {
         mvc.perform(postJson("/v1/auth/worker/pin/set", mapOf("pin" to "4821"), token)).andExpect(status().isNoContent)
         val pool = java.util.concurrent.Executors.newFixedThreadPool(24)
         try {
-            val futures = (1..48).map { pool.submit<Int> { mvc.perform(postJson("/v1/auth/worker/pin/login", mapOf("phone" to phone, "pin" to "1357"))).andReturn().response.status } }
+            val futures = (1..48).map { n -> pool.submit<Int> { mvc.perform(postJson("/v1/auth/worker/pin/login", mapOf("phone" to phone, "pin" to "1357"), ip = "10.4.${n % 8}.1")).andReturn().response.status } }
             futures.forEach { assertEquals(401, it.get()) }
         } finally { pool.shutdown() }
         // only the attempts that won the reservation before the lock was written were evaluated: no more than the threshold

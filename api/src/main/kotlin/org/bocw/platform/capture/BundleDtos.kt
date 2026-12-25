@@ -74,6 +74,23 @@ data class BundleSummary(
     val sigVerified: Boolean?,
     val scanCount: Int,
     val voiceNoteCount: Int,
+    @field:Schema(description = "Why the form is not a worker's record yet, after somebody or the server tried: `duplicate_phone`, `consent_missing`, `validation_failed`, ... Never a value from the form") val recordProblem: String? = null,
+    @field:Schema(description = "Employee code of the field tech who filled it in") val techCode: String? = null,
+    val district: String? = null,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class FormRecordRequest(
+    @field:Schema(description = "Somebody who has a record already: the form is added to it, and nothing in the record is changed. Leave it out to make a new record") val workerId: UUID? = null,
+)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class FormRecordResponse(
+    val bundle: BundleSummary,
+    val workerId: UUID,
+    @field:Schema(description = "false when the form was added to a record that was there already, or had been finished before") val created: Boolean,
+    @field:Schema(description = "`phone`: the worker signs in with a code to their mobile. `staff_code`: no mobile, staff give them a sign-in code", allowableValues = ["phone", "staff_code"]) val signIn: String,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)

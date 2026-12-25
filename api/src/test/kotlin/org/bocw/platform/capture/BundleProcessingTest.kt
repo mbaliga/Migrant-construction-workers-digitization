@@ -359,7 +359,11 @@ class BundleProcessingTest : CaptureTestBase() {
         assertEquals(422, patchFields(spec.id, tok, mapOf("version" to after["version"].asInt(), "fields" to listOf(mapOf("field_key" to "worker.phone")))).response.status)
         assertEquals(422, patchFields(spec.id, tok, mapOf("version" to after["version"].asInt(), "fields" to emptyList<Any>())).response.status)
 
-        val accepted = patchFields(spec.id, tok, mapOf("version" to after["version"].asInt(), "fields" to emptyList<Any>(), "accept" to true))
+        val nobody = patchFields(spec.id, tok, mapOf("version" to after["version"].asInt(), "fields" to emptyList<Any>(), "accept" to true))
+        assertEquals(409, nobody.response.status); assertEquals("no_record_yet", json(nobody)["code"].asText(), "a form cannot be ticked off while the worker has no record")
+        assertEquals(200, attach(spec.id, tok, newWorker(region = fx.region)).response.status)
+        val attached = json(getBundle(spec.id, tok))["version"].asInt()
+        val accepted = patchFields(spec.id, tok, mapOf("version" to attached, "fields" to emptyList<Any>(), "accept" to true))
         assertEquals(200, accepted.response.status); assertEquals("accepted", json(accepted)["status"].asText())
         assertEquals("accepted", json(getBundle(spec.id, tok))["status"].asText())
         // a late machine result never un-accepts a bundle

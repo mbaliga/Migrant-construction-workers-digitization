@@ -298,11 +298,13 @@ class BundleService(
     private class BundleRow(
         val id: UUID, val techId: UUID, val workerId: UUID?, val shiftId: UUID?, val capturedAt: Instant, val receivedAt: Instant?,
         val reviewStatus: String, val processingStatus: String, val version: Int, val sigVerified: Boolean?, val awaiting: Boolean, val scans: Int, val voices: Int,
+        val recordProblem: String?, val techCode: String?, val district: String?,
     ) {
         val status get() = BundleReview.status(reviewStatus, processingStatus, awaiting)
     }
 
     private val bundleSelect = """SELECT b.id, b.tech_id, b.worker_id, b.shift_id, b.captured_at, b.received_at, b.review_status, b.processing_status, b.version, b.sig_verified,
+        b.record_problem, (SELECT t.employee_code FROM field_tech t WHERE t.id = b.tech_id) AS tech_code, (SELECT coalesce(r.district, r.state) FROM region r WHERE r.id = b.region_id) AS district,
         (EXISTS (SELECT 1 FROM document_scan s WHERE s.bundle_id = b.id AND s.deleted_at IS NULL AND s.upload_status = 'awaiting_upload')
          OR EXISTS (SELECT 1 FROM voice_note v WHERE v.bundle_id = b.id AND v.deleted_at IS NULL AND v.upload_status = 'awaiting_upload')) AS awaiting,
         (SELECT count(*) FROM document_scan s WHERE s.bundle_id = b.id AND s.deleted_at IS NULL) AS scans,
@@ -313,11 +315,12 @@ class BundleService(
         rs.getObject("id", UUID::class.java), rs.getObject("tech_id", UUID::class.java), rs.getObject("worker_id", UUID::class.java), rs.getObject("shift_id", UUID::class.java),
         rs.getTimestamp("captured_at").toInstant(), rs.getTimestamp("received_at")?.toInstant(), rs.getString("review_status"), rs.getString("processing_status"),
         rs.getInt("version"), rs.getObject("sig_verified") as Boolean?, rs.getBoolean("awaiting"), rs.getInt("scans"), rs.getInt("voices"),
+        rs.getString("record_problem"), rs.getString("tech_code"), rs.getString("district"),
     )
 
     private fun summary(id: UUID): BundleSummary = named.query("$bundleSelect WHERE b.id = :id", mapOf("id" to id)) { rs, _ -> bundleRow(rs) }.first().toSummary()
 
-    private fun BundleRow.toSummary() = BundleSummary(id, status, reviewStatus, version, capturedAt, receivedAt, workerId, shiftId, sigVerified, scans, voices)
+    private fun BundleRow.toSummary() = BundleSummary(id, status, reviewStatus, version, capturedAt, receivedAt, workerId, shiftId, sigVerified, scans, voices, recordProblem, techCode, district)
 
     /** The bundle as seen by [actor]: RLS scopes admins to their regions, a tech only ever sees their own. */
     private fun visibleBundle(id: UUID, actor: AuthenticatedPrincipal): BundleRow? =
@@ -328,11 +331,11 @@ class BundleService(
     private fun requireReader(): AuthenticatedPrincipal = CurrentActor.require(Role.FIELD_TECH, *ADMIN_ROLES)
 
     /** Paginated, newest first; never contains field values. A tech sees their own bundles, an admin the bundles of their regions (RLS). */
-    fun list(status: String?, limit: Int, offset: Int): BundlePage {
+    fun list(status: String?, limit: Int, offset: Int, open: Boolean = false): BundlePage {
         val actor = requireReader()
         val rows = tx.runAsCurrent {
             named.query(
-                "$bundleSelect WHERE b.deleted_at IS NULL AND (CAST(:tech AS uuid) IS NULL OR b.tech_id = CAST(:tech AS uuid)) ORDER BY b.captured_at DESC, b.id LIMIT :lim OFFSET :off",
+                "$bundleSelect WHERE b.deleted_at IS NULL ${if (open) "AND b.worker_id IS NULL " else ""}AND (CAST(:tech AS uuid) IS NULL OR b.tech_id = CAST(:tech AS uuid)) ORDER BY b.captured_at DESC, b.id LIMIT :lim OFFSET :off",
                 MapSqlParameterSource().addValue("tech", if (actor.role == Role.FIELD_TECH) actor.subject else null, java.sql.Types.OTHER).addValue("lim", limit + 1).addValue("off", offset),
             ) { rs, _ -> bundleRow(rs) }
         }
@@ -469,6 +472,8 @@ class BundleService(
             review.touch(id)
             review.refresh(id)
             if (req.accept == true) {
+                // a form is accepted by turning it into somebody's record (FormIntake); marking it alone would leave the worker without one
+                if (workerId == null) throw ConflictException("The form is nobody's record yet", "no_record_yet")
                 val p = review.progress(id)
                 if (p.awaitingUploads > 0 || p.pendingJobs > 0 || p.lowConfidence > 0) {
                     throw ConflictException("The bundle is not ready for acceptance", "not_ready_for_acceptance", mapOf("awaiting_uploads" to p.awaitingUploads, "pending_jobs" to p.pendingJobs, "unconfirmed_fields" to p.lowConfidence))
@@ -505,6 +510,47 @@ class BundleService(
         // the bundle key is only needed to decrypt what was just moved; destroying it makes any stray copy unreadable
         keys.destroyKeys(id)
         return result
+    }
+
+    // ================================================================== for FormIntake: the form as values, and its link to a worker
+
+    /** What a person or the reader wrote, best source first. Restricted values are in here for the record only and are never sent to the caller. */
+    internal class Form(val id: UUID, val workerId: UUID?, val regionId: UUID?, val capturedAt: Instant, val ready: Boolean, val fields: Map<String, String>)
+
+    /** In the caller's transaction; locks the form. */
+    internal fun form(id: UUID): Form {
+        val actor = requireReader()
+        ownBundleOrThrow(id, actor)
+        class Head(val worker: UUID?, val region: UUID?, val at: Instant)
+        val head = named.query("SELECT worker_id, region_id, captured_at FROM capture_bundle WHERE id = :b FOR UPDATE", mapOf("b" to id)) { rs, _ ->
+            Head(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getTimestamp(3).toInstant())
+        }.first()
+        val best = named.query(
+            "SELECT id, field_key, source, value_enc FROM field_value WHERE bundle_id = :b AND deleted_at IS NULL AND source IN ('ocr', 'typed', 'corrected') AND value_enc IS NOT NULL", mapOf("b" to id),
+        ) { rs, _ -> FieldRow(rs.getObject(1, UUID::class.java), rs.getString(2), rs.getString(3), rs.getBytes(4), null, null, null, null, null) }
+            .groupBy { it.key }.mapValues { (_, rows) -> rows.maxBy { rank(it.source) } }
+        val p = review.progress(id)
+        return Form(id, head.worker, head.region, head.at, p.awaitingUploads == 0 && p.pendingJobs == 0 && p.lowConfidence == 0,
+            best.mapValues { (key, f) -> crypto.dec(head.worker, id, "field_value", "value_enc", f.id, f.valueEnc!!, key) })
+    }
+
+    /** In the caller's transaction: the form's values move under the worker's keys and the form is done. Destroy the old key with [forgetFormKey] after the commit. */
+    internal fun link(id: UUID, workerId: UUID): BundleSummary {
+        rekey(id, workerId)
+        named.update(
+            "UPDATE capture_bundle SET worker_id = :w, review_status = 'accepted', record_problem = NULL, updated_at = now(), version = version + 1 WHERE id = :b",
+            mapOf("w" to workerId, "b" to id),
+        )
+        return summary(id)
+    }
+
+    internal fun summaryOf(id: UUID): BundleSummary = summary(id)
+
+    internal fun forgetFormKey(id: UUID) { keys.destroyKeys(id) }
+
+    internal fun problem(id: UUID, code: String): BundleSummary = tx.runAsCurrent {
+        named.update("UPDATE capture_bundle SET record_problem = :c WHERE id = :b AND worker_id IS NULL", mapOf("c" to code.take(60), "b" to id))
+        summary(id)
     }
 
     private fun rekey(bundleId: UUID, workerId: UUID) {

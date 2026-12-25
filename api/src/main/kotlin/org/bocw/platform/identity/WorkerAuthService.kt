@@ -25,6 +25,7 @@ class WorkerAuthService(
     private val subjects: SubjectLookup,
     private val records: WorkerRecordSignIn,
     private val clock: Clock,
+    private val guard: SignInGuard,
     props: AppProperties,
 ) {
     private val cfg = props.identity
@@ -44,8 +45,10 @@ class WorkerAuthService(
         )
     }
 
-    /** @return worker id on success. */
-    fun login(rawPhone: String?, registrationNo: String?, pin: String): UUID {
+    /** @return worker id on success. Failures count for the worker and, whoever they were for, for the address they came from ([SignInGuard]). */
+    fun login(rawPhone: String?, registrationNo: String?, pin: String, ip: String?): UUID = guard.watch(SignInGuard.Kind.PIN, ip) { check(rawPhone, registrationNo, pin) }
+
+    private fun check(rawPhone: String?, registrationNo: String?, pin: String): UUID {
         // a shared mobile does not say whose PIN this is: those workers use their registration number, and get the same 401 here
         val workerId = if (!registrationNo.isNullOrBlank()) records.workerIdByRegistration(registrationNo)
         else Phone.normaliseE164(rawPhone)?.let(subjects::workersByPhone)?.singleOrNull()
@@ -85,7 +88,9 @@ class WorkerAuthService(
     companion object {
         /** Cumulative failed attempts after which only an OTP-verified PIN reset unlocks the account. */
         const val PIN_HARD_CAP = 30
-        private val WEAK = setOf("0000", "1111", "2222", "3333", "4444", "5555", "6666", "7777", "8888", "9999", "1234", "4321", "0123", "3210")
+        private val WEAK = setOf("0000", "1111", "2222", "3333", "4444", "5555", "6666", "7777", "8888", "9999", "1234", "4321", "0123", "3210",
+            // the ones people choose most after those
+            "1212", "1122", "1313", "2000", "2580", "0852", "6969", "1010", "2345", "5678", "6789", "9876", "1004", "1947")
 
         fun validatePin(pin: String) {
             if (pin.length != 4 || !pin.all { it in '0'..'9' }) throw BadRequestException("PIN must be exactly 4 digits", "invalid_pin")

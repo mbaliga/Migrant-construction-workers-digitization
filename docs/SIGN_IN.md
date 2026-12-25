@@ -29,13 +29,17 @@ JSON in and out, `snake_case`. Null fields are left out. Errors are `application
 After any sign-in call `GET /v1/me/profile`. `ui_mode` (`worker`, `field_tech`, `admin`) picks the home screen and `capabilities` decides what to
 offer. Do not switch on `role`.
 
+Failed sign-ins are counted for the person, for the internet address and for everybody together. `429 sign_in_paused` (with `Retry-After`) means
+that this way in is closed for a while, whoever is trying: say so, and offer the SMS code when it was the PIN.
+
 ## Workers: phone number, then a code or a PIN
 
 A worker can sign in only after a field tech has registered them, or after the NGO's own records were loaded ([RECORDS.md](RECORDS.md)).
 The API never says whether a number is registered.
 
 1. `POST /v1/auth/worker/otp/request {phone}` answers `202 {status, expires_in_seconds}` for any well-formed number.
-   Send the number with or without `+91`. `400 invalid_phone`; `429 otp_rate_limited` with `Retry-After` (5 an hour for a number, 30 for an address).
+   Send the number with or without `+91`. `400 invalid_phone`; `429 otp_rate_limited` with `Retry-After` (5 an hour for a number; the limit
+   for an address is far higher, because a whole labour camp can share one).
 2. `POST /v1/auth/worker/otp/verify {phone, code}` answers tokens. Six digits, 5 minutes, 5 tries. Everything wrong is `401 invalid_otp`.
 3. **`409 worker_choice_needed {choice_ticket, expires_in}`**: the code was right, and more than one worker uses this number. Ask for the last four or
    more digits of the worker's card number or receipt number, then `POST /v1/auth/worker/otp/choose {choice_ticket, last_digits}` answers tokens.

@@ -162,8 +162,8 @@ class StaffSignInService(
 
     private fun SubjectLookup.Staff?.opens(app: String) = this != null && (adminId != null || (app == "field" && techId != null))
 
-    fun verify(body: StaffVerifyBody): StaffTicket {
-        val bidx = blind.phone(otp.verifyCode(body.phone, body.code, OtpPurpose.LOGIN))!!
+    fun verify(body: StaffVerifyBody, ip: String?): StaffTicket {
+        val bidx = blind.phone(otp.verifyCode(body.phone, body.code, OtpPurpose.LOGIN, ip))!!
         val who = subjects.staffOnPhone(bidx)
         if (!who.opens(body.app)) throw noAccess()
         val state = pins.state(bidx)
@@ -222,7 +222,8 @@ class StaffSignInController(private val signIn: StaffSignInService) {
         description = "Ask for the code with POST /v1/auth/worker/otp/request, the same for everybody. 401 `invalid_otp`. After a right code: 403 `no_access` when no admin gave this number " +
             "access to that app, 403 `setup_closed` when there is no PIN yet and an admin has to open the set-up again. Otherwise a `ticket` for /login.",
     )
-    fun verify(@Valid @RequestBody body: StaffVerifyBody): StaffTicket = signIn.verify(body)
+    fun verify(@Valid @RequestBody body: StaffVerifyBody, req: jakarta.servlet.http.HttpServletRequest): StaffTicket =
+        signIn.verify(body, AuditService.normaliseIp(req.remoteAddr ?: ""))
 
     @PostMapping("/login")
     @Operation(
