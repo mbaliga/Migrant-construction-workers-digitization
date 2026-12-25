@@ -171,7 +171,9 @@ data class EnrollmentView(
 )
 
 @Serializable data class CardNumberBody(val registrationNo: String)
-@Serializable data class CardStepBody(val version: Int, val status: String, val registrationNo: String? = null, val enrolledOn: String? = null)
+@Serializable data class CardStepBody(val version: Int, val status: String)
+/** What the card says. [renewed]: a new membership; without it the number, the date and the term of the current card are put right. */
+@Serializable data class CardBody(val registrationNo: String, val approvedOn: String, val membershipTerm: String? = null, val renewed: Boolean = false)
 
 @Serializable
 data class ConsentView(

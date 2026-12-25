@@ -3,6 +3,8 @@
 <resources>
     <string name="w_st_family">If you die, your family can ask for this</string>
     <string name="w_card_filled">Your form is filled in</string>
+    <string name="w_renewal_over">The date on your card is over. Renew it soon.</string>
+    <string name="w_renewal_unknown">We do not know when your card ends. Look at the date on your card, or ask us.</string>
     <string name="w_pin_or">PIN (4 numbers)</string>
     <string name="w_checking">We are still checking the words on this page. Ask the board before you pay any money.</string>
     <string name="w_notgov">Ankita is a service run by an NGO. It is not a government office.</string>

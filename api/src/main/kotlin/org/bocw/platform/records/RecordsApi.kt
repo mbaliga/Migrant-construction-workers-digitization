@@ -50,7 +50,7 @@ data class WorkerRecord(
     @field:Schema(description = "True when name and numbers are shortened (office staff without a reason)") val masked: Boolean,
     val name: String, val phone: String?, val district: String?, val village: String?,
     val registrationNo: String?, val receiptNo: String?,
-    @field:Schema(description = "`filled`: the form is there, but nobody has sent it to the board yet", allowableValues = ["not_applied", "filled", "waiting", "renewal", "approved", "not_approved", "rejected"]) val cardStatus: String,
+    @field:Schema(description = "`filled`: the form is there, but nobody has sent it to the board yet. `lapsed`: the date on the card is over", allowableValues = ["not_applied", "filled", "lapsed", "waiting", "renewal", "approved", "not_approved", "rejected"]) val cardStatus: String,
     @field:Schema(allowableValues = ["yes", "no", "unknown"], description = "`unknown`: nobody wrote it down. Never show that as no.") val cardReceived: String,
     val isRenewal: Boolean, val validUntil: LocalDate?, val renewalDueOn: LocalDate?,
     val hasEshram: Boolean?, val hasPmsby: Boolean?, val healthScreened: Boolean?,
@@ -120,7 +120,7 @@ class RecordsService(
                 workerId = id, masked = !full, name = if (full) name else Masking.name(name),
                 phone = wc.dec("phone_enc", rs.getBytes(2))?.let { if (full) it else Masking.phone(it) }, district = rs.getString(3),
                 village = if (full) rc?.dec("village_enc", rs.getBytes(8)) else null,
-                registrationNo = (rc?.dec("registration_no_enc", rs.getBytes(6)) ?: rs.getString(19))?.let { if (full) it else Masking.tail(it) },
+                registrationNo = (rs.getString(19) ?: rc?.dec("registration_no_enc", rs.getBytes(6)))?.let { if (full) it else Masking.tail(it) },
                 receiptNo = (rc?.dec("receipt_no_enc", rs.getBytes(7)) ?: rs.getString(20))?.let { if (full) it else Masking.tail(it) },
                 cardStatus = rs.getString(9), cardReceived = rs.getString(10), isRenewal = rs.getBoolean(11),
                 validUntil = rs.getDate(12)?.toLocalDate(), renewalDueOn = rs.getDate(13)?.toLocalDate(),
@@ -150,7 +150,7 @@ class RecordsService(
         q.phone?.ifBlank { null }?.let { add("w.phone_bidx = :phone", "phone", columns.blind.phone(it) ?: return none) }
         q.name?.ifBlank { null }?.let { add("w.name_bidx = :name", "name", columns.blind.name(it) ?: return none) }
         q.registration?.ifBlank { null }?.let { raw ->
-            val key = Registration.key(raw)?.let { WorkerRecordSignIn.registrationIndex(columns.blind, it) }
+            val key = Registration.signInKey(raw)?.let { WorkerRecordSignIn.registrationIndex(columns.blind, it) }
             p.addValue("reg", key, java.sql.Types.BINARY).addValue("reg_typed", Registration.signInKey(raw))
             where += "(r.registration_bidx = :reg OR e.registration_key = :reg_typed)"
         }
@@ -219,12 +219,20 @@ class RecordsService(
             if (form == null && line == null) throw org.bocw.platform.common.ConflictException("This worker has no form yet", "no_form_yet")
             form?.let { (id, version) -> enrollments.patch(id, org.bocw.platform.enrollment.EnrollmentPatchRequest(version = version, registrationNo = number)) }
             line?.let { id ->
-                named.update(
+                val index = WorkerRecordSignIn.registrationIndex(columns.blind, Registration.signInKey(number)!!)
+                // a hidden record gives the number up, like its mobile; when it is brought back, somebody has to look at it
+                rls.run(org.bocw.platform.common.RlsContext.system()) {
+                    named.update(
+                        """UPDATE camp_record r SET registration_bidx = NULL, needs_check = array_append(array_remove(r.needs_check, 'registration_clash'), 'registration_clash'), version = r.version + 1
+                             FROM worker w WHERE w.id = r.worker_id AND w.deleted_at IS NOT NULL AND r.registration_bidx = :i AND r.worker_id <> :w""", mapOf("i" to index, "w" to workerId),
+                    )
+                }
+                rls.runAsCurrent { named.update(
                     """UPDATE camp_record SET registration_no_enc = :n, registration_bidx = :i, number_by_staff = true, version = version + 1,
                               needs_check = array_remove(array_remove(needs_check, 'registration_clash'), 'registration_odd') WHERE id = :id""",
                     MapSqlParameterSource("id", id).addValue("n", columns.forRow("camp_record", id, workerId).enc("registration_no_enc", number), java.sql.Types.BINARY)
-                        .addValue("i", Registration.key(number)?.let { WorkerRecordSignIn.registrationIndex(columns.blind, it) }, java.sql.Types.BINARY),
-                )
+                        .addValue("i", index, java.sql.Types.BINARY),
+                ) }
             }
         }
         audit.record("record.card_number", "worker", workerId)
@@ -234,14 +242,16 @@ class RecordsService(
 
     private companion object {
         val STAFF = arrayOf(Role.SUPER_ADMIN, Role.STATE_ADMIN, Role.DISTRICT_COORDINATOR, Role.FIELD_TECH)
-        val STATUSES = CardStatus.entries.map { it.wire } + "not_applied" + "filled"
+        val STATUSES = CardStatus.entries.map { it.wire } + "not_applied" + "filled" + "lapsed"
 
         /** The NGO's own line first; somebody only registered in the apps gets the same fields from their latest enrollment. */
         const val FROM = """FROM worker w LEFT JOIN camp_record r ON r.worker_id = w.id AND r.deleted_at IS NULL
                  LEFT JOIN LATERAL (SELECT x.status, x.registration_no, x.registration_key, x.application_no, x.valid_until, x.renewal_due_on FROM enrollment x
-                                     WHERE x.worker_id = w.id AND x.deleted_at IS NULL ORDER BY x.created_at DESC, x.id DESC LIMIT 1) e ON true"""
-        const val STATUS = """CASE WHEN e.status = 'approved' THEN 'approved' ELSE coalesce(r.card_status, CASE e.status WHEN 'rejected' THEN 'rejected' WHEN 'lapsed' THEN 'renewal'
-                 WHEN 'captured' THEN 'filled' WHEN 'submitted' THEN 'waiting' ELSE 'not_applied' END) END"""
+                                     WHERE x.worker_id = w.id AND x.deleted_at IS NULL 
+                                     ORDER BY (x.status = 'approved') DESC, CASE WHEN x.status = 'approved' THEN x.valid_until END DESC NULLS LAST, x.created_at DESC, x.id DESC LIMIT 1) e ON true"""
+        const val STATUS = """CASE WHEN e.status = 'approved' OR (e.status IN ('captured', 'submitted') AND r.card_status = 'approved') THEN 'approved'
+                 WHEN e.status = 'rejected' THEN 'rejected' WHEN e.status = 'lapsed' THEN 'lapsed' WHEN e.status = 'captured' THEN 'filled' WHEN e.status = 'submitted' THEN 'waiting'
+                 ELSE coalesce(r.card_status, 'not_applied') END"""
         const val RECEIVED = "coalesce(r.card_received, 'unknown')"
     }
 }

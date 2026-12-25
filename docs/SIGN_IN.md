@@ -43,7 +43,7 @@ The API never says whether a number is registered.
    for an address is far higher, because a whole labour camp can share one).
 2. `POST /v1/auth/worker/otp/verify {phone, code}` answers tokens. Six digits, 5 minutes, 5 tries. Everything wrong is `401 invalid_otp`.
 3. **`409 worker_choice_needed {choice_ticket, expires_in}`**: the code was right, and more than one worker uses this number. Ask for the last four or
-   more digits of the worker's card number or receipt number, or their PIN when they have no number yet, then `POST /v1/auth/worker/otp/choose {choice_ticket, last_digits}` answers tokens.
+   more digits of the worker's card number or receipt number, then `POST /v1/auth/worker/otp/choose {choice_ticket, last_digits}` answers tokens. With `{choice_ticket, pin}` their PIN does the same, whether they have a number or not.
    A wrong PIN counts there as on the PIN page, and one mobile has 15 wrong tries a day (`429 too_many_tries`). A code from staff works all the same.
    `401 wrong_digits` (five tries), `401 invalid_choice_ticket` (over or used: ask for a new code), `409 more_digits_needed` (type the whole number).
    Say that several people use the number. The API does not say who or how many, and neither should the screen.

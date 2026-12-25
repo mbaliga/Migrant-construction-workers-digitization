@@ -99,10 +99,10 @@ class FormIntake(
                 val given = consent(form)
                 val worker = if (existing != null) known(existing, form, given, sure) else create(form, sharesPhone)
                 given.forEach { consents.give(worker, it) }
-                enrol(form, worker)
+                val toBoard = enrol(form, worker)
                 activate(worker)
                 linked = true
-                FormRecordResponse(bundles.link(id, worker), worker, existing == null, signIn(worker), if (sharesPhone) alsoOn(worker) else null)
+                FormRecordResponse(bundles.link(id, worker), worker, existing == null, signIn(worker), if (sharesPhone) alsoOn(worker) else null, toBoard)
             }
         } }
         if (linked) {
@@ -195,14 +195,17 @@ class FormIntake(
         }
     }
 
-    private fun enrol(form: BundleService.Form, worker: UUID) {
+    /** False when nothing new goes to the board, because there is a form on its way or a card that is good for longer. */
+    private fun enrol(form: BundleService.Form, worker: UUID): Boolean {
         val body = values(form, "enrollment.")
-        if (!body.hasNonNull("membership_term")) return                       // the term is asked later: the worker has a record, and no form at the board yet
+        if (!body.hasNonNull("membership_term")) return false                 // the term is asked later: the worker has a record, and no form at the board yet
         val open = named.queryForObject(
-            "SELECT count(*) FROM enrollment WHERE worker_id = :w AND status IN ('captured', 'submitted', 'approved') AND deleted_at IS NULL", mapOf("w" to worker), Int::class.java,
+            "SELECT count(*) FROM enrollment WHERE worker_id = :w AND ${EnrollmentService.OPEN} AND deleted_at IS NULL",
+            mapOf("w" to worker, "today" to java.sql.Date.valueOf(Biz.todayJava(clock))), Int::class.java,
         )!!
-        if (open > 0) return
+        if (open > 0) return false
         enrollments.create(worker, read(body, EnrollmentCreateRequest::class.java).copy(captureBundleId = form.id))
+        return true
     }
 
     private fun activate(worker: UUID) {

@@ -113,6 +113,10 @@ try {
   ok('office: a form sent to the board, and its card written down');
   for (let i = 0; ; i++) { await t.js('location.reload()'); await t.see('.card-state'); if (await t.js(`document.querySelector('.card-state').classList.contains('ok') && document.querySelectorAll('.group.now_h li, .group.later_h li').length > 0 && !/r_pending/.test(document.body.className)`)) break; if (i > 10) throw new Error('the worker does not see the card: ' + await t.text('.card-state')); await new Promise((r) => setTimeout(r, 2000)); }
   ok(`that worker's card is good now: ${await t.text('.card-state')}`);
+  // a wrong date is put right: the card ends soon. Then it is renewed. The worker sees both
+  const dated = (step, days) => card(async () => { await admin.js(`document.querySelector('.cardno [name=on]').value = new Date(Date.now() - ${days} * 864e5).toISOString().slice(0, 10); document.querySelector('.cardno [name=term]').value = '1y'`); await admin.click(`[data-step=${step}]`); });
+  const shows = async (state) => { await t.js('location.reload()'); await t.see('.card-state'); if (!await t.js(`document.querySelector('.card-state').classList.contains('${state}')`)) throw new Error(`the worker does not see the card as ${state}: ` + await t.text('.card-state')); };
+  await dated('right', 355); await shows('soon'); await dated('renewed', 1); await shows('ok'); await admin.fits('the open record'); ok('office: a date put right, and a card renewed');
 
   // hide, and bring back
   await t.js(`document.querySelector('#found .step').open = true`); await t.fill('#found [name=why]', 'entered twice'); await t.click('#found .step .btn'); await t.see('#found .found:not(:has(.btn))', 'the hidden record');

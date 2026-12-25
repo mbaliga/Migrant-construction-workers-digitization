@@ -58,6 +58,9 @@ class EnrollmentService(
             "lapsed" to emptySet(),
         )
         private const val OFFICE_NO_MAX = 60
+
+        /** A form on its way, or a card that need not be renewed yet (`:today`). In the renewal month a new form is what is wanted. */
+        const val OPEN = "(status IN ('captured', 'submitted') OR (status = 'approved' AND coalesce(renewal_due_on, valid_until, 'infinity') > :today))"
     }
 
     private val select = """SELECT id, worker_id, board, form_code, application_no, registration_no, acknowledgement_no, membership_term, registration_fee_inr, membership_fee_inr,
@@ -130,8 +133,8 @@ class EnrollmentService(
                     if (named.queryForObject("SELECT count(*) FROM capture_bundle WHERE id = :b", mapOf("b" to b), Int::class.java) == 0) throw PiiAccess.validation("enrollment.capture_bundle_id", "bundle.not_found")
                 }
                 val open = named.queryForObject(
-                    "SELECT count(*) FROM enrollment WHERE worker_id = :w AND board = :b AND status IN ('captured', 'submitted', 'approved') AND deleted_at IS NULL",
-                    mapOf("w" to workerId, "b" to board), Int::class.java,
+                    "SELECT count(*) FROM enrollment WHERE worker_id = :w AND board = :b AND $OPEN AND deleted_at IS NULL",
+                    mapOf("w" to workerId, "b" to board, "today" to java.sql.Date.valueOf(today)), Int::class.java,
                 )!!
                 if (open > 0) throw ConflictException("The worker already has an open enrollment with this board", "enrollment_exists")
                 insert(actor, id, workerId, board, formCode, appNo, null, ackNo, term!!, req.feePaidOn, req.declaredOn, place, signature, docs, req.captureBundleId, "captured",
@@ -263,6 +266,73 @@ class EnrollmentService(
         }
         audit.record("enrollment.update", "enrollment", id, detail = mapOf("worker_id" to workerId.toString(), "from" to from, "to" to (req.status ?: from)))
         return EnrollmentResponse(tx.runAsCurrent { get(id) })
+    }
+
+    /**
+     * What the card says, written down by staff: number, date and for how long. It answers a form that is with the board, puts a wrong number or
+     * date right, or, with [CardRequest.renewed], after a lapse or for somebody who is only on the NGO's list, starts a new membership next to the old one.
+     */
+    fun writeCard(workerId: UUID, req: CardRequest): EnrollmentResponse {
+        val actor = CurrentActor.requireStaffPerm(org.bocw.platform.common.Perms.WORK_CASES, *PATCHERS)
+        CurrentActor.requireNotEmulated()
+        val issues = mutableListOf<ValidationIssue>()
+        val number = officeNo(req.registrationNo, "enrollment.registration_no", issues)?.takeIf { org.bocw.platform.records.Registration.signInKey(it) != null }
+            ?: throw PiiAccess.validation("enrollment.registration_no", "registration_no.invalid")
+        val on = req.approvedOn ?: throw PiiAccess.validation("enrollment.enrolled_on", "enrolled_on.required")
+        if (on > Biz.todayJava(clock)) throw PiiAccess.validation("enrollment.enrolled_on", "enrolled_on.future")
+        val term = req.membershipTerm?.let { MembershipTerm.fromCode(it) ?: throw PiiAccess.validation("enrollment.membership_term", "term.invalid") }
+        if (issues.hasErrors()) throw validationFailed(issues)
+        if (numbers.workersByRegistration(number).any { it != workerId }) throw ConflictException("Somebody else has this card number", "registration_no_in_use")
+        return audit.whenItHolds { tx.runAsCurrent {
+            val status = named.query("SELECT status FROM worker WHERE id = :id AND deleted_at IS NULL FOR UPDATE", mapOf("id" to workerId)) { rs, _ -> rs.getString(1) }.firstOrNull()
+                ?: throw NotFoundException("Worker not found", "worker_not_found")
+            if (status == "deceased") throw ConflictException("The worker is recorded as deceased", "worker_deceased")
+            val all = named.query("$select WHERE worker_id = :w AND deleted_at IS NULL ORDER BY created_at DESC, id DESC", mapOf("w" to workerId)) { rs, _ -> view(rs) }
+            val waiting = all.firstOrNull { it.status == "captured" || it.status == "submitted" }
+            val held = all.filter { it.status == "approved" }.maxByOrNull { it.enrolledOn!! }
+            val over = all.filter { it.status == "lapsed" && it.enrolledOn != null }.maxByOrNull { it.enrolledOn!! }
+            if (!req.renewed) (held ?: over?.takeIf { waiting == null })?.let { return@runAsCurrent putRight(it, number, on, term) }
+            all.mapNotNull { it.enrolledOn }.maxOrNull()?.let { if (on <= it) throw PiiAccess.validation("enrollment.enrolled_on", "enrolled_on.not_newer") }
+            val form = waiting ?: UUID.fromString(Uuid7.generate()).let { id ->
+                val for_ = term ?: all.firstOrNull()?.let { MembershipTerm.fromCode(it.membershipTerm) } ?: throw PiiAccess.validation("enrollment.membership_term", "term.required")
+                insert(actor, id, workerId, MapperContext.BOARD_TS_BOCWWB, MapperContext.FORM_CODE_TS_XXVII, null, null, null, for_, null, null, null, null, emptyList(), null, "submitted", RecordSource.of(actor, creating = true))
+                get(id)
+            }
+            val sent = if (form.status == "captured") patch(form.id, EnrollmentPatchRequest(version = form.version, status = "submitted")).enrollment else form
+            val done = patch(form.id, EnrollmentPatchRequest(version = sent.version, status = "approved", registrationNo = number, enrolledOn = on, membershipTerm = term?.code))
+            // the card before is history from now on: nobody is reminded to renew it
+            held?.let { named.update("UPDATE enrollment SET status = 'lapsed', version = version + 1 WHERE id = :id", mapOf("id" to it.id)) }
+            wake(workerId)
+            events.eligibilityRecompute(workerId, "enrollment.approved")
+            done
+        } }
+    }
+
+    /** The current card, or the last one: a wrong date may be the only reason why it counts as over. */
+    private fun putRight(card: EnrollmentView, number: String, on: java.time.LocalDate, term: MembershipTerm?): EnrollmentResponse {
+        var version = card.version
+        if (card.status == "lapsed") {
+            named.update("UPDATE enrollment SET status = 'approved', version = version + 1 WHERE id = :id", mapOf("id" to card.id))
+            version++
+        }
+        if (term != null && term.code != card.membershipTerm) {
+            named.update(
+                "UPDATE enrollment SET membership_term = :t, registration_fee_inr = :rf, membership_fee_inr = :mf, version = version + 1 WHERE id = :id",
+                mapOf("id" to card.id, "t" to term.code, "rf" to MembershipPolicy.REGISTRATION_FEE_INR, "mf" to MembershipPolicy.membershipFee(term)),
+            )
+            version++
+        }
+        val out = patch(card.id, EnrollmentPatchRequest(version = version, registrationNo = number, enrolledOn = on))
+        if (card.status != "lapsed") return out
+        if (out.enrollment.validUntil!! < Biz.todayJava(clock)) named.update("UPDATE enrollment SET status = 'lapsed', version = version + 1 WHERE id = :id", mapOf("id" to card.id))
+        else wake(card.workerId)
+        events.eligibilityRecompute(card.workerId, "enrollment.updated")
+        return EnrollmentResponse(get(card.id))
+    }
+
+    /** With a card that is good again, somebody who was lapsed is a member again. */
+    private fun wake(worker: UUID) {
+        named.update("UPDATE worker SET status = 'active', version = version + 1 WHERE id = :w AND status = 'lapsed' AND worker_has_required_consents(id)", mapOf("w" to worker))
     }
 
     /** An active worker whose last approved enrollment lapsed becomes `lapsed`. Inside a transaction. */

@@ -136,10 +136,23 @@ enum CardState {
         case "filled": return ["filled"]
         case "waiting": return ["checked"]
         case "renewal": return ["renewing"]
+        case "lapsed": return ["renew_over"]
         case "not_approved", "rejected": return ["refused"]
         case "not_applied": return ["card_none"]
         default: return []
         }
+    }
+}
+
+/// What the renewal page says. It never says that there is no need to renew when nobody wrote down when the card ends.
+enum Renewal {
+    static func line(card: Enrollment?, record: WorkerRecord?, today: String) -> (line: String, day: String?) {
+        if let card, let until = card.validUntil {
+            if until < today || card.status == "lapsed" { return ("renew_over", nil) }
+            return (card.renewalDueOn ?? until) <= today ? ("renew_by", until) : ("renew_none", nil)
+        }
+        guard let record, record.cardStatus != "approved" else { return ("renew_unknown", nil) }
+        return (CardState.lines(record, hasDate: false).first ?? "renew_unknown", nil)
     }
 }
 

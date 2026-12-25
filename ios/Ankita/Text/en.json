@@ -101,6 +101,7 @@
 "renew_by": "Renew before {0}",
 "renew_over": "The date on your card is over. Renew it soon.",
 "renew_none": "You do not have to renew now.",
+"renew_unknown": "We do not know when your card ends. Look at the date on your card, or ask us.",
 "renew_how": "Our field worker renews the card with you. Call us.",
 "nom_none": "No nominee yet",
 "change": "Change",

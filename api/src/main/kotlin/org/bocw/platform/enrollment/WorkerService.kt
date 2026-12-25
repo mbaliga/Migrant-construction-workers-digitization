@@ -57,6 +57,7 @@ class WorkerService(
     private val deletions: org.bocw.platform.capture.storage.ObjectDeletions,
     private val erasureHooks: org.springframework.beans.factory.ObjectProvider<WorkerErasureHook>,
     private val erasure: ErasureRequests,
+    private val numbers: org.bocw.platform.identity.WorkerRecordSignIn,
 ) {
     private val log = org.slf4j.LoggerFactory.getLogger(javaClass)
     // ================================================================== create
@@ -453,7 +454,21 @@ class WorkerService(
             sharing
         }
         audit.record("worker.restore", "worker", id)
-        return RestoreResponse(id, sharesPhone = others > 0)
+        return RestoreResponse(id, sharesPhone = others > 0, numberTaken = giveUpTakenNumber(id))
+    }
+
+    /** The number on the card may have been written down for somebody else while this record was hidden. With one number on two people neither could sign in, so the one that comes back gives it up. */
+    private fun giveUpTakenNumber(id: UUID): Boolean {
+        val mine = tx.runAsCurrent {
+            named.query("SELECT DISTINCT registration_key FROM enrollment WHERE worker_id = :id AND deleted_at IS NULL AND status <> 'rejected' AND registration_key IS NOT NULL", mapOf("id" to id)) { rs, _ -> rs.getString(1) }
+        }
+        val taken = mine.filter { key -> numbers.workersByRegistration(key).any { it != id } }
+        return tx.runAsCurrent {
+            if (taken.isNotEmpty()) named.update("UPDATE enrollment SET registration_key = NULL, registration_no = NULL, version = version + 1 WHERE worker_id = :id AND registration_key IN (:k)", mapOf("id" to id, "k" to taken))
+            taken.isNotEmpty() || named.queryForObject(
+                "SELECT count(*) FROM camp_record WHERE worker_id = :id AND deleted_at IS NULL AND registration_bidx IS NULL AND 'registration_clash' = ANY (needs_check)", mapOf("id" to id), Int::class.java,
+            )!! > 0
+        }
     }
 
     /**

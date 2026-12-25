@@ -84,13 +84,16 @@ def tap(text, **k):
     time.sleep(1)
 
 
-def fill(which, text):
+def fill(which, text, instead=False):
+    """[instead]: of what the box holds already."""
     boxes = [n for n in nodes() if n.get('class') == 'android.widget.EditText']
     if len(boxes) <= which:
         fail(f'no text box number {which + 1}')
     x, y = middle(boxes[which])
     shell('input', 'tap', str(x), str(y))
     time.sleep(.5)
+    if instead:
+        shell('input', 'keyevent', '123', *['67'] * 14)
     shell('input', 'text', "'" + text + "'")
 
 
@@ -451,18 +454,25 @@ def enrol():
     tap('^The card$', scroll=True)
     see('Nobody has written down yet that it went to the board', scroll=True)
     tap('^It has gone to the board$', scroll=True)
-    see('^Date of the approval', scroll=True)
+    see('^Date on the card', scroll=True)
     boxes = sum(b.get('class') == 'android.widget.EditText' for b in nodes())
     fill(boxes - 2, 'ALOSMP/2026/00777')
     shell('input', 'keyevent', '111')
-    see('^Date of the approval', scroll=True)
+    see('^Date on the card', scroll=True)
     boxes = sum(b.get('class') == 'android.widget.EditText' for b in nodes())
     fill(boxes - 1, time.strftime('%d-%m-%Y', time.gmtime(time.time() - 3 * 86400)))
     shell('input', 'keyevent', '111')
     tap('^The board has approved it$', scroll=True)
     see('^Written down. Their benefits open now', scroll=True)
     shot('field-card-approved')
-    done('field tech: a sign-in code from the page of a worker, and their form sent and approved')
+    see('^Approved. The card is good until', scroll=True)
+    see('^Date on the card', scroll=True)
+    boxes = sum(b.get('class') == 'android.widget.EditText' for b in nodes())
+    fill(boxes - 1, time.strftime('%d-%m-%Y', time.gmtime(time.time() - 86400)), instead=True)
+    shell('input', 'keyevent', '111')
+    tap('^It was renewed on this date$', scroll=True)
+    see('^Written down: the card is renewed', scroll=True)
+    done('field tech: a sign-in code from the page of a worker, their form sent and approved, and the card renewed')
     tap('^Back$', scroll=True)
     tap('^Workers$')
     tap('^Today$')

@@ -235,6 +235,63 @@ class RecordsApiTest : EnrollmentTestBase() {
     }
 
     @Test
+    fun `for somebody only on the list, staff write down the card with its date, put it right and renew it`() {
+        val s = sheet(); load(s)
+        val tech = newTechIn(hydRegion()); val balaiah = find(s, 3, tech.token)!!; val today = java.time.LocalDate.now()
+        fun card(vararg v: Pair<String, Any>) = put("/v1/workers/$balaiah/card", tech.token, mapOf("registration_no" to s.reg(3)) + v)
+        fun record() = get("/v1/workers/$balaiah/record", tech.token).expect(200).body()
+        assertEquals("waiting", record()["card_status"].asText())
+        card("approved_on" to today.minusDays(30)).expect(422)                                  // nothing says for how long
+        card("approved_on" to today.plusDays(2), "membership_term" to "1y").expect(422)
+        put("/v1/workers/$balaiah/card", newTechIn().token, mapOf("registration_no" to s.reg(3), "approved_on" to today, "membership_term" to "1y")).expect(404)
+        val first = card("approved_on" to today.minusDays(30), "membership_term" to "1y").expect(200).body()["enrollment"]
+        assertEquals("approved", first["status"].asText()); assertEquals("approved", record()["card_status"].asText())
+        assertEquals(first["valid_until"].asText(), record()["valid_until"].asText())
+        assertEquals("registration_no_in_use", put("/v1/workers/$balaiah/card", tech.token, mapOf("registration_no" to s.reg(2), "approved_on" to today)).expect(409).body()["code"].asText())
+
+        // the year was a slip of the pen: put right, the card is over; put right again, it is good, and nobody has two
+        assertEquals("approved", card("approved_on" to today.minusYears(2), "membership_term" to "5y").expect(200).body()["enrollment"]["status"].asText(), "five years, not one")
+        owner.update("UPDATE enrollment SET status = 'lapsed', valid_until = ? WHERE worker_id = ?", java.sql.Date.valueOf(today.minusDays(9)), balaiah)
+        assertEquals("lapsed", record()["card_status"].asText(), "the list says something older")
+        assertEquals("lapsed", card("approved_on" to today.minusYears(2), "membership_term" to "1y").expect(200).body()["enrollment"]["status"].asText())
+        assertEquals("approved", card("approved_on" to today.minusDays(300)).expect(200).body()["enrollment"]["status"].asText())
+        assertEquals(1, owner.queryForObject("SELECT count(*) FROM enrollment WHERE worker_id = ?", Int::class.java, balaiah))
+
+        // renewed: a new membership, and the old one is history
+        assertEquals("enrolled_on.not_newer", card("approved_on" to today.minusDays(300), "renewed" to true).expect(422).body().toString().let { Regex("enrolled_on[.]not_newer").find(it)?.value })
+        val next = card("approved_on" to today, "renewed" to true).expect(200).body()["enrollment"]
+        assertNotEquals(first["id"].asText(), next["id"].asText())
+        assertEquals(listOf("lapsed", "approved"), owner.queryForList("SELECT status FROM enrollment WHERE worker_id = ? ORDER BY enrolled_on", String::class.java, balaiah))
+        assertEquals(next["valid_until"].asText(), record()["valid_until"].asText())
+    }
+
+    @Test
+    fun `a number that does not fit the pattern opens the record all the same, but never two`() {
+        val s = sheet()
+        load(s, s.tab("HYD", mapOf(8 to "Yadagiri ${s.letters}", 9 to s.phone(6), 12 to "Yes", 13 to "TG-${s.n}-OLD"), mapOf(8 to "Narsimha ${s.letters}", 9 to s.phone(7), 12 to "Yes", 13 to "KX ${s.n}77"),
+            mapOf(8 to "Saraswathi ${s.letters}", 9 to s.phone(8), 12 to "Yes", 13 to "kx-${s.n}77")))
+        fun by(no: String) = get("/v1/records", superToken(), "registration_no" to no).expect(200).body()["items"]
+        assertEquals(1, by("tg ${s.n} old").size())
+        assertEquals(0, by("KX${s.n}77").size(), "two people have it: it proves nothing about either")
+        val one = UUID.fromString(by("TG${s.n}OLD")[0]["worker_id"].asText())
+        assertTrue(get("/v1/workers/$one/record", superToken()).expect(200).body()["needs_check"].map { it.asText() }.contains("registration_odd"))
+        assertEquals(1, load(s, s.tab("HYD", mapOf(8 to "Yadagiri ${s.letters}", 9 to s.phone(6), 12 to "Yes", 13 to "TG-${s.n}-OLD"))).unchanged)
+    }
+
+    @Test
+    fun `a hidden record gives its card number up to whoever has the card`() {
+        val s = sheet(); load(s)
+        val tech = newTechIn(hydRegion()); val balaiah = find(s, 3, tech.token)!!; val lakshmi = find(s, 4, tech.token)!!
+        delete("/v1/workers/$balaiah", tech.token, "reason" to "listed twice").expect(204)
+        put("/v1/workers/$lakshmi/card-number", tech.token, mapOf("registration_no" to s.reg(3))).expect(204)
+        assertEquals(lakshmi, find(s, 3, tech.token))
+        val back = post("/v1/admin/workers/$balaiah/restore", superToken(), emptyMap<String, Any>()).expect(200).body()
+        assertTrue(back["number_taken"].asBoolean(), back.toString())
+        assertEquals(lakshmi, find(s, 3, tech.token), "still one person with this number")
+        assertTrue(get("/v1/workers/$balaiah/record", superToken()).expect(200).body()["needs_check"].map { it.asText() }.contains("registration_clash"))
+    }
+
+    @Test
     fun `an erased worker does not come back with the next copy of the sheet`() {
         val s = sheet()
         load(s)

@@ -90,7 +90,7 @@ actor AnkitaAPI {
     private struct PhoneCode: Codable { var phone: String; var code: String }
     private struct PhonePin: Codable { var phone: String; var pin: String }
     private struct CardPin: Codable { var registrationNo: String; var pin: String }
-    private struct Choice: Codable { var choiceTicket: String; var lastDigits: String }
+    private struct Choice: Codable { var choiceTicket: String; var lastDigits: String?; var pin: String? }
     private struct StaffCode: Codable { var code: String }
     private struct Pin: Codable { var pin: String }
     private struct PinReset: Codable { var phone: String; var code: String; var newPin: String }
@@ -117,8 +117,9 @@ actor AnkitaAPI {
     }
 
     /// After `whichWorker`: the last four or more digits of the card or receipt say which of them this is.
-    func signIn(ticket: String, lastDigits: String) async throws -> Bool {
-        try await finish(call("POST", "auth/worker/otp/choose", json(Choice(choiceTicket: ticket, lastDigits: lastDigits)), signedIn: false))
+    func signIn(ticket: String, lastDigits: String, pin: String = "") async throws -> Bool {
+        let choice = lastDigits.isEmpty && !pin.isEmpty ? Choice(choiceTicket: ticket, pin: pin) : Choice(choiceTicket: ticket, lastDigits: lastDigits)
+        return try await finish(call("POST", "auth/worker/otp/choose", json(choice), signedIn: false))
     }
 
     /// A one-time code that Ankita's staff gave to a worker without a phone.
@@ -178,10 +179,10 @@ actor AnkitaAPI {
     func nominees() async throws -> Fetched<Nominees> { try await saved("nominees", "workers/\(me())/nominees") }
     func family() async throws -> Fetched<[Dependant]> { try await saved("family", "workers/\(me())/dependants") }
 
-    /// The newest registration: the one whose date runs longest.
+    /// The card that counts: the approved one whose date runs longest, or else the last one there was.
     func card() async throws -> Fetched<Enrollment?> {
         let all: Fetched<[Enrollment]> = try await saved("enrollments", "workers/\(me())/enrollments")
-        return Fetched(value: all.value.max { ($0.validUntil ?? "") < ($1.validUntil ?? "") }, isSaved: all.isSaved)
+        return Fetched(value: all.value.max { ($0.status == "approved" ? 1 : 0, $0.validUntil ?? "") < ($1.status == "approved" ? 1 : 0, $1.validUntil ?? "") }, isSaved: all.isSaved)
     }
 
     func change(_ fields: WorkerChange, version: Int) async throws {

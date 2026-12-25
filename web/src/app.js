@@ -87,7 +87,7 @@
   function which(x, after) {
     if (x.code !== 'worker_choice_needed') throw x;
     show(head('card', 'many_h', say('p', 'many_p', 'lede')) + form('which', field('last', 'name="last" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" class="wide" data-first') + pinField('pin'), 'enter', link('worker', 'back')));
-    onSubmit('which', function (f) { return call('POST', '/v1/auth/worker/otp/choose', { choice_ticket: x.more.choice_ticket, last_digits: value(f, 'last') || value(f, 'pin') }).then(after || enter); },
+    onSubmit('which', function (f) { return call('POST', '/v1/auth/worker/otp/choose', value(f, 'last') ? { choice_ticket: x.more.choice_ticket, last_digits: value(f, 'last') } : { choice_ticket: x.more.choice_ticket, pin: value(f, 'pin') }).then(after || enter); },
       function (e) { return e.code === 'more_digits_needed' ? T.e_whole : e.code === 'invalid_choice_ticket' ? T.e_code : e.code === 'wrong_digits' || e.code === 'validation_failed' ? T.e_last : null; });
   }
   function staffCode() {

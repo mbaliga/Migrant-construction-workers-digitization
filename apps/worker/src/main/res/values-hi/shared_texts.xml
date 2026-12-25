@@ -3,6 +3,8 @@
 <resources>
     <string name="w_st_family">अगर आपकी मौत हो जाए, तो परिवार यह मांग सकता है</string>
     <string name="w_card_filled">आपका फॉर्म भर गया है</string>
+    <string name="w_renewal_over">आपके कार्ड की तारीख निकल चुकी है। जल्दी रिन्यू कराएं।</string>
+    <string name="w_renewal_unknown">हमें नहीं पता कि आपका कार्ड कब तक चलेगा। अपने कार्ड पर तारीख देखें, या हमसे पूछें।</string>
     <string name="w_pin_or">PIN (4 अंक)</string>
     <string name="w_checking">हम इस पेज पर लिखी बातें अभी जांच रहे हैं। कोई भी पैसा देने से पहले लेबर वेलफेयर बोर्ड से पूछ लें।</string>
     <string name="w_notgov">अंकिता एक सेवा है, जिसे एक एनजीओ (समाज सेवा की संस्था) चलाता है। यह सरकारी दफ्तर नहीं है।</string>

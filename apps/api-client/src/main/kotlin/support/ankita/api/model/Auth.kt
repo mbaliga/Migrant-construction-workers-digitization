@@ -17,7 +17,7 @@ data class AuthTokens(
 @Serializable data class PinSetBody(val pin: String)
 /** [phone], or [registrationNo] for a worker who shares a phone or has none. */
 @Serializable data class PinLoginBody(val phone: String? = null, val registrationNo: String? = null, val pin: String)
-@Serializable data class WorkerChoiceBody(val choiceTicket: String, val lastDigits: String)
+@Serializable data class WorkerChoiceBody(val choiceTicket: String, val lastDigits: String = "", val pin: String? = null)
 @Serializable data class WorkerCodeLoginBody(val code: String)
 @Serializable data class PinResetBody(val phone: String, val code: String, val newPin: String)
 /** Staff: the number and code everybody uses, then a six-digit PIN. [app] `field` is this app. */

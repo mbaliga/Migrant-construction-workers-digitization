@@ -95,6 +95,7 @@ data class FormRecordResponse(
     @field:Schema(description = "false when the form was added to a record that was there already, or had been finished before") val created: Boolean,
     @field:Schema(description = "`phone`: the worker signs in with a code to their mobile. `staff_code`: no mobile of their own, staff give them a sign-in code, and they make a PIN", allowableValues = ["phone", "staff_code"]) val signIn: String,
     @field:Schema(description = "With `shared_phone`: the others on this mobile whom the caller may see. They too need their card's last digits or their PIN after the SMS code now, so somebody without both needs a code from staff") val sharesWith: List<UUID>? = null,
+    @field:Schema(description = "False when nothing new goes to the board: they have a form on its way, or a card that need not be renewed yet") val newForm: Boolean? = null,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)

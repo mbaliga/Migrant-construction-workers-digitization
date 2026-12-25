@@ -157,7 +157,7 @@ private fun WhichWorker(ticket: String, onBack: () -> Unit, onChosen: suspend ()
             busy = true
             scope.launch {
                 try {
-                    app.core.api.chooseWorker(ticket, pin.ifEmpty { last.trim() })
+                    app.core.api.chooseWorker(ticket, last.trim(), pin.ifEmpty { null })
                     onChosen()
                 } catch (e: Exception) {
                     error = ctx.getString(

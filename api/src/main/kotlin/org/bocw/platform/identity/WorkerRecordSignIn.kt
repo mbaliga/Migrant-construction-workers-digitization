@@ -54,10 +54,10 @@ class WorkerRecordSignIn(
     }
 
     /**
-     * The worker on the ticket's mobile whose registration or receipt number ends in [typed], or whose PIN it is: somebody who has just been
+     * The worker on the ticket's mobile whose registration or receipt number ends in [typed], or whose [pin] it is: somebody who has just been
      * enrolled has no number yet, but made a PIN with the code from staff. Five tries for each ticket, and a ticket takes a right code by SMS.
      */
-    fun choose(ticket: String, typed: String): UUID {
+    fun choose(ticket: String, typed: String, pin: String? = null): UUID {
         val hash = sha256(ticket.toByteArray())
         val bidx = jdbc.query(
             "UPDATE worker_choice SET attempts = attempts + 1 WHERE ticket_hash = ? AND attempts < ? AND expires_at > ? RETURNING phone_bidx",
@@ -67,14 +67,14 @@ class WorkerRecordSignIn(
         val today = jdbc.queryForObject("SELECT coalesce(sum(attempts), 0) FROM worker_choice WHERE phone_bidx = ? AND expires_at > ?", Int::class.java, bidx, ts(clock.instant().plus(CHOICE_TTL).minus(Duration.ofDays(1))))!!
         if (today > CHOICES_A_DAY) throw TooManyRequestsException("Too many tries on this number today; a code from staff still works", "too_many_tries")
         val digits = typed.filter { it in '0'..'9' }
-        if (digits.length < 4) throw wrongDigits()
+        if (digits.length < 4 && pin == null) throw wrongDigits()
         class Candidate(val id: UUID, val name: ByteArray?, val approved: Boolean)
         val fits = rls.run(RlsContext.system()) {
             jdbc.query(
                 """SELECT w.id, w.name_bidx, r.id, r.registration_no_enc, r.receipt_no_enc, coalesce(r.card_status = 'approved', false),
                           (SELECT string_agg(concat_ws(' ', e.registration_no, e.application_no), ' ') FROM enrollment e WHERE e.worker_id = w.id AND e.deleted_at IS NULL)
                      FROM worker w LEFT JOIN camp_record r ON r.worker_id = w.id AND r.deleted_at IS NULL
-                    WHERE w.phone_bidx = ? AND w.deleted_at IS NULL AND w.status <> 'deceased'""",
+                    WHERE w.phone_bidx = ? AND w.deleted_at IS NULL AND w.status <> 'deceased' ORDER BY w.id""",
                 { rs, _ ->
                     val id = rs.getObject(1, UUID::class.java)
                     val rc = rs.getObject(3, UUID::class.java)?.let { columns.forRow("camp_record", it, id) }
@@ -83,11 +83,8 @@ class WorkerRecordSignIn(
                 }, bidx,
             )
         }.let { all ->
-            all.filter { (_, numbers) -> numbers.any { it.length >= 4 && it.endsWith(digits) } }.map { it.first }.ifEmpty {
-                // only people without any number yet are asked for their PIN here, and a wrong one counts like on the PIN screen
-                val unnumbered = all.filter { (_, numbers) -> numbers.none { it.length >= 4 } }.map { it.first }.take(MOST_ON_ONE_MOBILE)
-                if (typed.trim().length != 4) emptyList() else pins.whose(unnumbered.map { it.id }, digits).let { who -> unnumbered.filter { it.id == who } }
-            }
+            if (pin == null) all.filter { (_, numbers) -> numbers.any { it.length >= 4 && it.endsWith(digits) } }.map { it.first }
+            else pins.whose(all.map { it.first.id }.take(MOST_ON_ONE_MOBILE), pin).let { who -> all.map { it.first }.filter { it.id == who } }      // a wrong one counts like on the PIN screen
         }
         // the same person listed twice: either line is theirs, the approved one tells them more
         val same = fits.isNotEmpty() && fits.all { BlindIndex.equal(it.name, fits[0].name) }
@@ -111,7 +108,7 @@ class WorkerRecordSignIn(
 
     fun workersByRegistration(raw: String): List<UUID> {
         val typed = Registration.signInKey(raw) ?: return emptyList()
-        val listed = Registration.key(raw)?.let { registrationIndex(blind, it) }
+        val listed = registrationIndex(blind, typed)
         return rls.run(RlsContext.system()) {
             jdbc.query(
                 """SELECT w.id FROM worker w WHERE w.deleted_at IS NULL AND w.status <> 'deceased' AND w.id IN (
@@ -161,7 +158,7 @@ class WorkerRecordSignIn(
         /** Wrong tries on one mobile in 24 hours, over all its tickets. */
         const val CHOICES_A_DAY = 15
         /** How many people's PINs one try is compared with; checking a PIN is slow on purpose. */
-        private const val MOST_ON_ONE_MOBILE = 6
+        private const val MOST_ON_ONE_MOBILE = 10
         val CODE_TTL: Duration = Duration.ofHours(24)
 
         /** The importer and the sign-in must index a registration number the same way. */

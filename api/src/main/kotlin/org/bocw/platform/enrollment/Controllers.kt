@@ -253,6 +253,14 @@ class EnrollmentController(
     @Operation(summary = "List the worker's enrollments")
     fun list(@PathVariable id: UUID): List<EnrollmentView> = enrollments.listForWorker(id)
 
+    @org.springframework.web.bind.annotation.PutMapping("/v1/workers/{id}/card")
+    @Operation(
+        summary = "Write down what the card says: number, date, 1 or 5 years (staff)",
+        description = "Answers the form that is with the board, puts a wrong number or date right, or, with `renewed: true`, for a lapsed card or for somebody only on the NGO's list, starts a new membership. " +
+            "409 `registration_no_in_use`; 422 `enrolled_on.not_newer` when a renewal is not after the card before, `term.required` when nothing says for how long.",
+    )
+    fun card(@PathVariable id: UUID, @RequestBody req: CardRequest): EnrollmentResponse = enrollments.writeCard(id, req)
+
     @GetMapping("/v1/enrollments/{id}")
     @Operation(summary = "Get an enrollment")
     fun get(@PathVariable id: UUID): EnrollmentView = enrollments.getById(id)

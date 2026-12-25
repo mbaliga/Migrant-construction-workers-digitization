@@ -3,6 +3,8 @@
 <resources>
     <string name="w_st_family">ଆପଣଙ୍କ ମୃତ୍ୟୁ ହେଲେ, ପରିବାର ଏହା ମାଗିପାରିବେ</string>
     <string name="w_card_filled">ଆପଣଙ୍କ ଫର୍ମ ପୂରଣ ହୋଇଛି</string>
+    <string name="w_renewal_over">ଆପଣଙ୍କ କାର୍ଡର ତାରିଖ ସରିଯାଇଛି। ଶୀଘ୍ର ବଢ଼ାନ୍ତୁ।</string>
+    <string name="w_renewal_unknown">ଆପଣଙ୍କ କାର୍ଡ କେବେ ସରିବ ଆମେ ଜାଣିନୁ। କାର୍ଡ ଉପରେ ଥିବା ତାରିଖ ଦେଖନ୍ତୁ, କିମ୍ବା ଆମକୁ ପଚାରନ୍ତୁ।</string>
     <string name="w_pin_or">PIN (4 ଅଙ୍କ)</string>
     <string name="w_checking">ଏହି ପେଜ୍‌ର ଲେଖା ଆମେ ଏବେ ବି ଯାଞ୍ଚ କରୁଛୁ। କିଛି ବି ଟଙ୍କା ଦେବା ଆଗରୁ ଶ୍ରମିକ କଲ୍ୟାଣ ବୋର୍ଡକୁ ପଚାରନ୍ତୁ।</string>
     <string name="w_notgov">ଅଙ୍କିତା ଗୋଟିଏ ସେବା, ଯାହାକୁ ଗୋଟିଏ ଏନଜିଓ (ସ୍ୱେଚ୍ଛାସେବୀ ସଂସ୍ଥା) ଚଳାଏ। ଏହା ସରକାରୀ ଅଫିସ ନୁହେଁ।</string>

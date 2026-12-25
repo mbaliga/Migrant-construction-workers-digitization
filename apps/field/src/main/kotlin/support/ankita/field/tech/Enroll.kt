@@ -74,8 +74,8 @@ sealed interface FormSource {
 
 /** How sending a form ended. */
 private sealed interface Sent {
-    /** A worker with a record. [code]: no mobile of their own, so staff give them a code. [others]: who else is on the mobile they share, as far as the tech may see. */
-    data class Done(val workerId: String, val code: Boolean, val others: List<String>? = null) : Sent
+    /** A worker with a record. [code]: no mobile of their own, so staff give them a code. [others]: who else is on the mobile they share, as far as the tech may see. [nothingNew]: their card or a form before this one stands. */
+    data class Done(val workerId: String, val code: Boolean, val others: List<String>? = null, val nothingNew: Boolean = false) : Sent
     data class Waiting(val code: Boolean) : Sent
     data class Unfinished(val reason: Int) : Sent
 
@@ -200,7 +200,7 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
                             work {
                                 keep(onServer.id)
                                 val r = app.core.api.bundleRecord(onServer.id)
-                                sent = Sent.Done(r.workerId, r.signIn == "staff_code")
+                                sent = Sent.Done(r.workerId, r.signIn == "staff_code", nothingNew = r.newForm == false)
                             }
                         })
                         clash?.let { c ->
@@ -211,7 +211,7 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
                                     work {
                                         keep(onServer.id)
                                         val r = app.core.api.bundleRecord(onServer.id, worker, samePerson = looked, version = version)
-                                        sent = Sent.Done(r.workerId, r.signIn == "staff_code")
+                                        sent = Sent.Done(r.workerId, r.signIn == "staff_code", nothingNew = r.newForm == false)
                                     }
                                 })
                             }
@@ -283,6 +283,7 @@ private fun Finished(app: FieldApp, s: Sent, onDone: () -> Unit) {
         }
         is Sent.Done -> {
             StateChip(StateGlyph.FULL, stringResource(R.string.f_form_done))
+            if (s.nothingNew) Text("⚠ " + stringResource(R.string.f_form_not_new), style = MaterialTheme.typography.bodyLarge)
             Text(stringResource(if (s.code) R.string.f_form_done_code else R.string.f_form_done_note), style = MaterialTheme.typography.bodyLarge)
             if (s.code) SignInCodeStep(s.workerId)
             s.others?.let { OthersOnMobile(it) }

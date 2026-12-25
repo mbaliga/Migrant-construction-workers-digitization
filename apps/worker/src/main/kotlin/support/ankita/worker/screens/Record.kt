@@ -44,6 +44,7 @@ import support.ankita.api.model.WorkerDetail
 import support.ankita.api.model.MyErasure
 import support.ankita.api.model.WorkerRecord
 import support.ankita.api.model.WorkerFields
+import support.ankita.api.validation.CardDates
 import support.ankita.api.validation.FormRules
 import support.ankita.core.ui.BigButton
 import support.ankita.core.ui.Dates
@@ -71,11 +72,12 @@ private fun cardWords(r: WorkerRecord): Int = when (r.cardStatus) {
     "filled" -> R.string.w_card_filled
     "waiting" -> R.string.w_card_waiting
     "renewal" -> R.string.w_card_renewing
+    "lapsed" -> R.string.w_renewal_over
     "not_approved", "rejected" -> R.string.w_card_refused
     else -> R.string.w_card_none
 }
 
-private fun latest(list: List<EnrollmentView>): EnrollmentView? = list.maxByOrNull { it.validUntil ?: "" }
+private fun latest(list: List<EnrollmentView>): EnrollmentView? = CardDates(list).card ?: list.maxByOrNull { it.id }
 
 /** W8: my record / ID card. Aadhaar is shown as the last four digits only. */
 @Composable
@@ -218,10 +220,20 @@ fun EraseScreen(onBack: () -> Unit) {
 @Composable
 fun RenewalScreen(onBack: () -> Unit, onHelp: () -> Unit) {
     val app = LocalWorkerApp.current
-    val load = rememberLoad(app) { latest(app.core.api.enrollments(app.workerId ?: error("not signed in")).value) }
-    val e = (load.state as? Load.Ready<EnrollmentView?>)?.value
-    val due = e?.renewalDueOn ?: e?.validUntil
-    val dueText = due?.let { stringResource(R.string.w_renewal_due_on, Dates.day(it)) } ?: stringResource(R.string.w_renewal_none)
+    val load = rememberLoad(app) {
+        val forms = app.core.api.enrollments(app.workerId ?: error("not signed in")).value
+        CardDates(forms) to runCatching { app.core.api.myRecord() }.getOrNull()?.value
+    }
+    val dueText = (load.state as? Load.Ready<Pair<CardDates, WorkerRecord?>>)?.value?.let { (dates, record) ->
+        val until = dates.card?.validUntil?.let { Dates.day(it) }.orEmpty()
+        when (dates.renewal(record?.cardStatus)) {
+            CardDates.Renewal.UNKNOWN -> stringResource(R.string.w_renewal_unknown)
+            CardDates.Renewal.STATE -> stringResource(cardWords(record!!))
+            CardDates.Renewal.LATER -> stringResource(R.string.w_renewal_none) + "\n" + stringResource(R.string.w_valid_until, until)
+            CardDates.Renewal.SOON -> stringResource(R.string.w_renewal_due_on, until)
+            CardDates.Renewal.OVER -> stringResource(R.string.w_renewal_over)
+        }
+    }.orEmpty()
     val how = stringResource(R.string.w_renewal_how)
     WScreen(stringResource(R.string.w_renewal_title), "$dueText. $how", onBack = onBack) {
         when (val s = load.state) {

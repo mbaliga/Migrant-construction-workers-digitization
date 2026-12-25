@@ -353,6 +353,7 @@ private fun cardWords(w: WorkerRecord): Int = when (w.cardStatus) {
     "filled" -> R.string.f_card_filled
     "waiting" -> R.string.f_card_waiting
     "renewal" -> R.string.f_card_renewing
+    "lapsed" -> R.string.f_card_lapsed
     "not_approved", "rejected" -> R.string.f_card_refused
     else -> R.string.f_card_none
 }

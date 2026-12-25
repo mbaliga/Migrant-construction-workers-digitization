@@ -3,6 +3,8 @@
 <resources>
     <string name="w_st_family">اگر آپ کی موت ہو جائے، تو خاندان یہ مانگ سکتا ہے</string>
     <string name="w_card_filled">آپ کا فارم بھر گیا ہے</string>
+    <string name="w_renewal_over">آپ کے کارڈ کی تاریخ نکل چکی ہے۔ جلدی رینیو کرائیں۔</string>
+    <string name="w_renewal_unknown">ہمیں نہیں پتہ کہ آپ کا کارڈ کب تک چلے گا۔ اپنے کارڈ پر تاریخ دیکھیں، یا ہم سے پوچھیں۔</string>
     <string name="w_pin_or">PIN (4 ہندسے)</string>
     <string name="w_checking">اس پیج پر لکھی باتیں ہم ابھی جانچ رہے ہیں۔ کوئی بھی پیسہ دینے سے پہلے لیبر ویلفیئر بورڈ سے پوچھ لیں۔</string>
     <string name="w_notgov">انکیتا ایک سروس ہے، جسے ایک این جی او (سماجی خدمت کا ادارہ) چلاتی ہے۔ یہ سرکاری دفتر نہیں ہے۔</string>

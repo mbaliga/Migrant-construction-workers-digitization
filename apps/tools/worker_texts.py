@@ -19,7 +19,7 @@ own = load('apps/tools/worker_texts.json')
 
 # Android name: where the line comes from. i the iPhone app, w the sign-in pages, s the website; several are put one after the other.
 NEW = {
-    'w_st_family': 'w:family_h', 'w_card_filled': 'w:filled', 'w_pin_or': 'w:pin', 'w_checking': 'i:checking', 'w_notgov': 'i:notgov',
+    'w_st_family': 'w:family_h', 'w_card_filled': 'w:filled', 'w_renewal_over': 'i:renew_over', 'w_renewal_unknown': 'i:renew_unknown', 'w_pin_or': 'w:pin', 'w_checking': 'i:checking', 'w_notgov': 'i:notgov',
     'w_help_soon': 'i:help_us_wait', 'w_help_board': 'i:help_board', 'w_help_board_p': 'i:help_board_p', 'w_help_office': 'i:help_office', 'w_help_free': 'i:help_free',
     'w_help_112': 'i:help_112', 'w_help_181': 'i:help_181', 'w_help_1930': 'i:help_1930', 'w_help_cheat': 'i:sign_cheat',
     'w_q_benefits': 'i:need_benefits', 'w_q_claim': 'i:q_claim', 'w_q_renew': 'i:q_renew', 'w_q_nominee': 'i:q_nominee', 'w_q_school': 'i:q_school', 'w_q_help': 'i:need_help',

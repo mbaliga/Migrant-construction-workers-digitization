@@ -11,4 +11,7 @@ object BoardDate {
     /** For the server (2026-12-25), or null when it is no day, a day to come, or longer ago than any card. */
     fun parse(typed: String, today: LocalDate = LocalDate.now()): String? =
         runCatching { LocalDate.parse(typed.trim().replace('/', '-').replace('.', '-'), WRITTEN) }.getOrNull()?.takeIf { it <= today && it.year >= 1996 }?.toString()
+
+    /** The other way round, for the box and the lines on the page. */
+    fun write(day: String): String = LocalDate.parse(day).let { "%02d-%02d-%d".format(java.util.Locale.ROOT, it.dayOfMonth, it.monthValue, it.year) }
 }

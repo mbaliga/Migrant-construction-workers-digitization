@@ -209,14 +209,47 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/workers/{id}/card-number:
+    put:
+      tags:
+      - Records
+      summary: "Write down or put right the number on a worker's card (staff, audit\
+        \ logged)"
+      description: With it and a PIN the worker signs in without a mobile. 409 `registration_no_in_use`;
+        409 `no_form_yet` for a worker without a form or a line in the NGO's list.
+      operationId: cardNumber
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CardNumberRequest"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/bundles/{id}/worker:
     put:
       tags:
       - Capture
       summary: Attach the worker to a bundle captured without one
-      description: Re-encrypts the bundle's stored values under the worker's keys
-        and destroys the bundle key. Idempotent for the same worker; 409 `worker_already_attached`
-        otherwise.
+      description: "Re-encrypts the bundle's stored values under the worker's keys\
+        \ and destroys the bundle key. Idempotent for the same worker; 409 `worker_already_attached`\
+        \ otherwise, and 409 `person_differs` as for /record."
       operationId: attachWorker
       parameters:
       - name: id
@@ -1244,8 +1277,8 @@ paths:
         \ accepted and flagged, not rejected. 201 on a new shift; 200 when the identical\
         \ signed event was already accepted (idempotent retry). Errors (problem+json):\
         \ 400 `malformed_json`; 422 `validation_failed`; 401 `invalid_signature`;\
-        \ 403 `tech_mismatch`, `device_not_owned`, `device_revoked`, `device_mismatch`,\
-        \ `site_not_assigned`; 409 `shift_already_open`, `replay_detected`."
+        \ 403 `tech_mismatch`, `device_not_owned`, `device_revoked`, `site_not_assigned`;\
+        \ 409 `shift_already_open`, `replay_detected`."
       operationId: checkIn
       requestBody:
         content:
@@ -1695,10 +1728,13 @@ paths:
         \ call is for the others, after somebody put them right with PATCH /fields:\
         \ it creates the worker, the family, the consents and the enrolment from the\
         \ form in one go, and the worker can sign in. With `worker_id` the form is\
-        \ added to that person's record instead. Needs `work_cases`; a field tech\
-        \ finishes their own forms, the office those of its districts. Idempotent.\
-        \ 409 `duplicate_phone` with `existing_worker_id`, `consent_missing`, `not_ready_for_acceptance`,\
-        \ `worker_already_attached`; 422 `validation_failed` naming the fields."
+        \ added to that person's record instead, with `shared_phone` it is somebody\
+        \ else on the same mobile. Needs `work_cases`; a field tech finishes their\
+        \ own forms, the office those of its districts. Idempotent. 409 `duplicate_phone`\
+        \ with `existing_worker_id`, `existing_initials` and `existing_age` where\
+        \ the caller may see that person, `person_differs` with the same and `differs`,\
+        \ `consent_withdrawn`, `consent_missing`, `not_ready_for_acceptance`, `worker_already_attached`;\
+        \ 422 `validation_failed` naming the fields."
       operationId: record
       parameters:
       - name: id
@@ -1779,8 +1815,8 @@ paths:
         \ a mobile or has none (a shared number is answered like an unknown one).\
         \ 5 consecutive failures lock the PIN with doubling backoff (1, 2, 4 ... 60\
         \ min). Bad PIN, locked, no PIN set and unknown phone are all 401 `invalid_credentials`.\
-        \ Failures also count for the address and for everybody together: 429 `sign_in_paused`\
-        \ then, and the way in by SMS code stays open."
+        \ Failures also count for the address: 429 `sign_in_paused` then, and the\
+        \ way in by SMS code stays open."
       operationId: pinLogin
       requestBody:
         content:
@@ -1854,9 +1890,10 @@ paths:
       - "Auth: worker"
       summary: Say which worker on a shared number is signing in
       description: "`last_digits`: the last four or more digits of the worker's registration\
-        \ or receipt number. 401 `wrong_digits` (five tries for each ticket), 401\
-        \ `invalid_choice_ticket` when it ran out, 409 `more_digits_needed` when two\
-        \ numbers end alike. The answer never says who else uses the number. After\
+        \ or receipt number, or the PIN of a worker who has no number yet; a wrong\
+        \ PIN counts as on /pin/login. 401 `wrong_digits` (five tries for each ticket),\
+        \ 401 `invalid_choice_ticket` when it ran out, 409 `more_digits_needed` when\
+        \ two numbers end alike. The answer never says who else uses the number. After\
         \ a `pin_reset` code this signs the worker in too: set the new PIN with /pin/set."
       operationId: choose
       requestBody:
@@ -2170,7 +2207,9 @@ paths:
       - Deleting a record
       summary: Bring a hidden record back (office staff with `hide_worker`)
       description: "The worker can sign in again. If somebody else has registered\
-        \ the mobile meanwhile, it becomes a shared number."
+        \ the mobile meanwhile, it becomes a shared number (`shares_phone`): the SMS\
+        \ code alone opens neither record then, and whoever has no PIN and no card\
+        \ number needs a code from staff."
       operationId: restore
       parameters:
       - name: id
@@ -2180,8 +2219,12 @@ paths:
           type: string
           format: uuid
       responses:
-        "204":
-          description: No Content
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/RestoreResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -3516,7 +3559,9 @@ paths:
         \ `confirm: true` confirms the current value. `version` must be the bundle\
         \ version last read (409 `version_conflict`). `accept: true` marks the bundle\
         \ accepted when it belongs to a worker (409 `no_record_yet` otherwise: use\
-        \ POST /record) and nothing is pending or unconfirmed (409 `not_ready_for_acceptance`)."
+        \ POST /record) and nothing is pending or unconfirmed (409 `not_ready_for_acceptance`).\
+        \ Needs `work_cases`; `consent.*` can only be changed by the field tech (403\
+        \ `consent_from_worker_only`)."
       operationId: patch_3
       parameters:
       - name: id
@@ -4757,7 +4802,8 @@ paths:
       description: "Personal data: every call is audit logged. `worker.social_category`\
         \ is returned as `value: null, restricted: true` unless the caller has `view_social_category`.\
         \ `needs_confirmation` marks values below the confidence threshold that nobody\
-        \ confirmed yet."
+        \ confirmed yet. The office needs `work_cases` for a form that is nobody's\
+        \ record yet, and a `reason` with `view_pii` for one that is."
       operationId: get_4
       parameters:
       - name: id
@@ -4766,6 +4812,13 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: reason
+        in: query
+        description: "Why the office reads a form that belongs to a worker (3 to 200\
+          \ characters, logged). Without it the values are left out"
+        required: false
+        schema:
+          type: string
       responses:
         "200":
           description: OK
@@ -5461,13 +5514,23 @@ components:
       - nominees
       - version
       - warnings
+    CardNumberRequest:
+      type: object
+      properties:
+        registration_no:
+          type: string
+      required:
+      - registration_no
     AttachWorkerRequest:
       type: object
       properties:
         worker_id:
           type: string
           format: uuid
+        same_person:
+          type: boolean
       required:
+      - same_person
       - worker_id
     BundleSummary:
       type: object
@@ -7383,6 +7446,26 @@ components:
           format: uuid
           description: "Somebody who has a record already: the form is added to it,\
             \ and nothing in the record is changed. Leave it out to make a new record"
+        same_person:
+          type: boolean
+          description: "With `worker_id`: somebody has looked at both and says it\
+            \ is the same person, although the name or the age is another one (409\
+            \ `person_differs` otherwise)"
+        shared_phone:
+          type: boolean
+          description: "Without `worker_id`: somebody else uses this mobile too. Both\
+            \ sign in with a code by SMS and then the last digits of their card, or\
+            \ their PIN"
+        version:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: "The version of the form that was looked at: 409 `version_conflict`\
+            \ when it has changed since"
+      required:
+      - same_person
+      - shared_phone
     FormRecordResponse:
       type: object
       properties:
@@ -7398,10 +7481,19 @@ components:
         sign_in:
           type: string
           description: "`phone`: the worker signs in with a code to their mobile.\
-            \ `staff_code`: no mobile, staff give them a sign-in code"
+            \ `staff_code`: no mobile of their own, staff give them a sign-in code,\
+            \ and they make a PIN"
           enum:
           - phone
           - staff_code
+        shares_with:
+          type: array
+          description: "With `shared_phone`: the others on this mobile whom the caller\
+            \ may see. They too need their card's last digits or their PIN after the\
+            \ SMS code now, so somebody without both needs a code from staff"
+          items:
+            type: string
+            format: uuid
       required:
       - bundle
       - created
@@ -7537,8 +7629,8 @@ components:
           minLength: 0
         last_digits:
           type: string
-          description: The last four or more digits of the worker's registration or
-            receipt number
+          description: "The last four or more digits of the worker's registration\
+            \ or receipt number, or their PIN"
           example: "1234"
           maxLength: 40
           minLength: 4
@@ -7828,6 +7920,17 @@ components:
           - deceased
       required:
       - reason
+    RestoreResponse:
+      type: object
+      properties:
+        worker_id:
+          type: string
+          format: uuid
+        shares_phone:
+          type: boolean
+      required:
+      - shares_phone
+      - worker_id
     AdminNomineeRequest:
       type: object
       properties:
@@ -9211,8 +9314,11 @@ components:
           type: string
         card_status:
           type: string
+          description: "`filled`: the form is there, but nobody has sent it to the\
+            \ board yet"
           enum:
           - not_applied
+          - filled
           - waiting
           - renewal
           - approved
@@ -9250,6 +9356,10 @@ components:
             \ `registration_odd`, `maybe_twice`"
           items:
             type: string
+        pin_paused:
+          type: boolean
+          description: "Staff only: too many wrong tries, so the worker's PIN does\
+            \ not work for now. With a sign-in code they can make a new one"
         updated_at:
           type: string
           format: date-time

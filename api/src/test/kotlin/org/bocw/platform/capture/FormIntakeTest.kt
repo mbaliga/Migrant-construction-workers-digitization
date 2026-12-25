@@ -203,7 +203,7 @@ class FormIntakeTest : CaptureTestBase() {
             sms.clear(); mvc.perform(postJson("/v1/auth/worker/otp/request", mapOf("phone" to "+91$phone"))).andReturn()
             val again = mvc.perform(postJson("/v1/auth/worker/otp/verify", mapOf("phone" to "+91$phone", "code" to org.bocw.platform.identity.MockOtpSender.codeOf(sms.lastTo("+91$phone")!!.message)))).andReturn()
             assertEquals("worker_choice_needed", json(again)["code"].asText())
-            return mvc.perform(postJson("/v1/auth/worker/otp/choose", mapOf("choice_ticket" to json(again)["choice_ticket"].asText(), "last_digits" to pin))).andReturn()
+            return mvc.perform(postJson("/v1/auth/worker/otp/choose", mapOf("choice_ticket" to json(again)["choice_ticket"].asText(), "pin" to pin))).andReturn()
         }
         fun whose(r: MvcResult) = json(mvc.perform(get("/v1/auth/me").header("Authorization", "Bearer ${json(r)["access_token"].asText()}")).andReturn())["sub"].asText()
         assertEquals(wife.toString(), whose(byPin("7319"))); assertEquals(husband.toString(), whose(byPin("4826")))
@@ -228,7 +228,7 @@ class FormIntakeTest : CaptureTestBase() {
             owner.update("INSERT INTO worker_choice (ticket_hash, phone_bidx, expires_at) SELECT ?, phone_bidx, ? FROM worker WHERE id = ?",
                 java.security.MessageDigest.getInstance("SHA-256").digest(it.toByteArray()), java.sql.Timestamp.from(clock.now.plusSeconds(600)), second)
         }
-        fun choose(pin: String): String = json(mvc.perform(postJson("/v1/auth/worker/otp/choose", mapOf("choice_ticket" to ticket(), "last_digits" to pin)).with { it.remoteAddr = "198.51.100.77"; it }).andReturn()).let { it["code"]?.asText() ?: "in" }
+        fun choose(pin: String): String = json(mvc.perform(postJson("/v1/auth/worker/otp/choose", mapOf("choice_ticket" to ticket(), "pin" to pin)).with { it.remoteAddr = "198.51.100.77"; it }).andReturn()).let { it["code"]?.asText() ?: "in" }
         assertEquals("in", choose("7319"))
         repeat(5) { assertEquals("wrong_digits", choose("5555")) }
         assertEquals("wrong_digits", choose("7319"), "the PIN rests, also with a new ticket")
@@ -261,6 +261,29 @@ class FormIntakeTest : CaptureTestBase() {
         assertEquals(422, step("status" to "approved", "enrolled_on" to on), "an approval has a number")
         assertEquals(200, step("status" to "approved", "enrolled_on" to on, "registration_no" to "ALOTST/2026/0" + (10000..99999).random())); assertEquals("approved", state())
         assertTrue(owner.queryForObject("SELECT valid_until IS NOT NULL AND renewal_due_on IS NOT NULL FROM enrollment WHERE worker_id = ?", Boolean::class.java, worker)!!)
+    }
+
+    @Test
+    fun `a form in the renewal month goes to the board, and one before that says that nothing new was sent`() {
+        val fx = fixture(); val phone = phone10(); val name = "Test Mason Ravi"
+        val worker = UUID.fromString(json(createBundle(fx, BundleSpec(fields = typed(phone, name))))["bundle"]["worker_id"].asText())
+        val number = "ALOTST/2026/0" + (10000..99999).random()
+        fun card(on: java.time.LocalDate, renewed: Boolean = false) = mvc.perform(
+            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/v1/workers/$worker/card").contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(mapOf("registration_no" to number, "approved_on" to on, "renewed" to renewed))).header("Authorization", "Bearer ${techTok(fx)}"),
+        ).andReturn().response.status
+        fun another(): com.fasterxml.jackson.databind.JsonNode { val spec = BundleSpec(fields = typed(phone, name)); createBundle(fx, spec); return json(record(spec.id, techTok(fx), worker)) }
+        fun forms() = owner.queryForList("SELECT status FROM enrollment WHERE worker_id = ? ORDER BY created_at, id", String::class.java, worker)
+        val today = java.time.LocalDate.now()
+        assertEquals(200, card(today.minusDays(100)), "the form was with the board: this is its answer"); assertEquals(listOf("approved"), forms())
+        assertFalse(another()["new_form"].asBoolean(), "the card is good for months"); assertEquals(1, forms().size)
+        // the date was a slip of the pen: the card ends next week
+        assertEquals(200, card(today.minusDays(358))); assertEquals(listOf("approved"), forms())
+        assertTrue(another()["new_form"].asBoolean()); assertEquals(listOf("approved", "captured"), forms())
+        assertFalse(another()["new_form"].asBoolean(), "one form is on its way already")
+        assertEquals(200, card(today.minusDays(357)), "the current card can still be put right"); assertEquals(listOf("approved", "captured"), forms())
+        assertEquals(200, card(today, renewed = true)); assertEquals(listOf("lapsed", "approved"), forms())
+        assertEquals(422, card(today.minusDays(400), renewed = true), "a renewal is never older than the card before")
     }
 
     @Test

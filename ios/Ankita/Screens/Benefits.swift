@@ -139,6 +139,7 @@ struct SchemeScreen: View {
 struct RenewalScreen: View {
     @EnvironmentObject var app: AppModel
     @State private var load = Load<Fetched<Enrollment?>>.waiting
+    @State private var record: WorkerRecord?
     @State private var tries = 0
 
     var body: some View {
@@ -153,16 +154,18 @@ struct RenewalScreen: View {
             }
         }
         .task(id: tries) {
-            do { load = .ready(try await app.api.card()) } catch is CancellationError {} catch { load = .failed(error) }
+            do {
+                let card = try await app.api.card()
+                record = try? await app.api.record().value
+                load = .ready(card)
+            } catch is CancellationError {} catch { load = .failed(error) }
         }
     }
 
     private func status(_ w: Words) -> String {
-        guard let card = load.value?.value, let until = card.validUntil else { return w("renew_none") }
-        let today = Day.today()
-        if until < today || card.status == "lapsed" { return w("renew_over") }
-        if (card.renewalDueOn ?? until) <= today { return w("renew_by", w.day(until)) }
-        return w("renew_none")
+        guard let found = load.value else { return "" }
+        let said = Renewal.line(card: found.value, record: record, today: Day.today())
+        return said.day.map { w(said.line, w.day($0)) } ?? w(said.line)
     }
 }
 

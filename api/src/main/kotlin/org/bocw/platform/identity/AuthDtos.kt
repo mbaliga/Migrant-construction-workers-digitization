@@ -28,8 +28,8 @@ data class OtpVerifyBody(
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class WorkerChoiceBody(
     @field:NotBlank @field:Size(max = 100) @field:Schema(description = "`choice_ticket` from the 409 `worker_choice_needed`") val choiceTicket: String = "",
-    @field:NotBlank @field:Size(min = 4, max = 40) @field:Schema(example = "1234", description = "The last four or more digits of the worker's registration or receipt number, or their PIN")
-    val lastDigits: String = "",
+    @field:Size(max = 40) @field:Schema(example = "1234", description = "The last four or more digits of the worker's registration or receipt number") val lastDigits: String = "",
+    @field:Size(max = 12) @field:Schema(description = "Instead of `last_digits`: the worker's PIN") val pin: String? = null,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)

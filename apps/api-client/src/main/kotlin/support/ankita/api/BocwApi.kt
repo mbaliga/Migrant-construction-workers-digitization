@@ -89,8 +89,8 @@ class BocwApi(
         login(send("POST", "/v1/auth/worker/pin/login", body(PinLoginBody(registrationNo = registrationNo, pin = pin)), auth = false))
 
     /** After `worker_choice_needed`: the last digits of the worker's card or receipt say whose record it is. */
-    suspend fun chooseWorker(ticket: String, lastDigits: String): AuthTokens =
-        login(send("POST", "/v1/auth/worker/otp/choose", body(WorkerChoiceBody(ticket, lastDigits)), auth = false))
+    suspend fun chooseWorker(ticket: String, lastDigits: String = "", pin: String? = null): AuthTokens =
+        login(send("POST", "/v1/auth/worker/otp/choose", body(WorkerChoiceBody(ticket, lastDigits, pin)), auth = false))
 
     /** A one-time code handed over by staff, for a worker without a phone of their own. */
     suspend fun codeLogin(code: String): AuthTokens =
@@ -228,9 +228,14 @@ class BocwApi(
     /** The number on the card, once the board has given it: with it and a PIN the worker signs in without any mobile. */
     suspend fun setCardNumber(workerId: String, number: String) = sendUnit("PUT", "/v1/workers/${seg(workerId)}/card-number", body(CardNumberBody(number)))
 
-    /** What became of the form at the board: `submitted`, then `approved` with the number and the date on the card, or `rejected`. */
-    suspend fun cardStep(enrollmentId: String, version: Int, status: String, registrationNo: String? = null, enrolledOn: String? = null) {
-        send<JsonObject>("PATCH", "/v1/enrollments/${seg(enrollmentId)}", body(CardStepBody(version, status, registrationNo, enrolledOn)))
+    /** The number and the date on the card, for whoever has one: the answer to a form, a mistake put right, or a renewal. */
+    suspend fun card(workerId: String, number: String, approvedOn: String, term: String, renewed: Boolean) {
+        send<JsonObject>("PUT", "/v1/workers/${seg(workerId)}/card", body(CardBody(number, approvedOn, term, renewed)))
+    }
+
+    /** What became of the form at the board: `submitted`, or `rejected`. What an approval says goes to [card]. */
+    suspend fun cardStep(enrollmentId: String, version: Int, status: String) {
+        send<JsonObject>("PATCH", "/v1/enrollments/${seg(enrollmentId)}", body(CardStepBody(version, status)))
     }
 
     suspend fun consents(workerId: String): List<ConsentView> =

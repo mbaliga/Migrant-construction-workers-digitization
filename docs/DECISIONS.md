@@ -486,6 +486,11 @@ One line per decision, grouped by module. Newest decisions are appended to their
 - What a form does is written to the audit log when all of it holds, so the log never names a record that was undone (`AuditService.whenItHolds`)
 - Staff write down what became of a form at the board: sent, then approved with the number and the date on the card, or refused, in the Field app and on the open record in the office. A worker's benefits and the renewal date hang on it, and until somebody writes it down the apps say that the form is filled in, not that the board is checking it (`card_status: filled`)
 - The number on the card has one address for everybody, also for workers from the NGO's list (`PUT /v1/workers/{id}/card-number`). The next import keeps what staff wrote, and finds people enrolled here by that number
+- What a card says has one address too (`PUT /v1/workers/{id}/card`: number, date, 1 or 5 years). It answers the form that is with the board, puts the current card right, or, with `renewed`, starts a new membership and makes the old one history. Somebody who is only on the NGO's list gets their first membership this way, so their benefits open as well. Whether a renewal keeps its number at the board is not known: staff write what is on the card.
+- A new form counts as a renewal from the day the card is due (`renewal_due_on`). Before that, or while a form is on its way, nothing new is made, and the answer says so (`new_form: false`) instead of only "done".
+- Where nobody wrote down when a card ends, the apps say that they do not know, never that there is no need to renew.
+- In a record, what staff did with a form is newer than the NGO's list and is shown, except that an approved card on the list stays "approved" while a new form is on its way. `lapsed` means that the date on the card is over; `renewal` is only what the list says.
+- A card number is compared the same way everywhere (`Registration.signInKey`), also when it does not fit the board's pattern. A hidden record gives its number up when staff write it down for somebody else, and whoever brings the record back is told.
 - A tech's phone holds the workers of one tech and their districts: another tech, or another district, starts with an empty copy
 
 

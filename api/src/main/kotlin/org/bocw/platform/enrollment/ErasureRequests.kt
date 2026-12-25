@@ -73,7 +73,10 @@ data class FamilyAsk(
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
-data class RestoreResponse(val workerId: UUID, val sharesPhone: Boolean)
+data class RestoreResponse(
+    val workerId: UUID, val sharesPhone: Boolean,
+    @field:io.swagger.v3.oas.annotations.media.Schema(description = "True when the number on their card is somebody else's now: look at the card and write the number down again") val numberTaken: Boolean = false,
+)
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class ErasureAsk(val reason: String = "")

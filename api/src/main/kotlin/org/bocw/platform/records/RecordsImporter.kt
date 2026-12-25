@@ -130,7 +130,7 @@ class RecordsImporter(
 
     private fun one(w: CampWorker, regionId: UUID, checks: List<String>, used: MutableSet<UUID>, joined: MutableList<Finding>): Outcome {
         val name = TextNormalizer.nameForBlindIndex(w.name)
-        val registration = w.registrationNo?.let(Registration::key)?.let { WorkerRecordSignIn.registrationIndex(blind, it) }
+        val registration = w.registrationNo?.let(Registration::signInKey)?.let { WorkerRecordSignIn.registrationIndex(blind, it) }
         val person = blind.hash("camp_person", personKey(w, name))
         if (suppressed(person) || (registration != null && suppressed(registration))) return Outcome.SKIPPED
 

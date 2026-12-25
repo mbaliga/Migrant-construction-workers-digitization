@@ -3,6 +3,8 @@
 <resources>
     <string name="w_st_family">अगर राउर मौत हो जाए, त परिवार ई माँग सकेला</string>
     <string name="w_card_filled">राउर फॉर्म भर गइल बा</string>
+    <string name="w_renewal_over">राउर कार्ड के तारीख बीत गइल बा। जल्दी रिन्यू कराईं।</string>
+    <string name="w_renewal_unknown">हमनी के नइखे मालूम कि राउर कार्ड कब ले चली। आपन कार्ड पर तारीख देखीं, चाहे हमनी से पूछीं।</string>
     <string name="w_pin_or">PIN (4 अंक)</string>
     <string name="w_checking">एह पेज पर लिखल बात हमनी के अभी जाँचत बानी जा। कवनो पइसा देवे से पहिले लेबर वेलफेयर बोर्ड से पूछ लीं।</string>
     <string name="w_notgov">अंकिता एगो सेवा ह, जेकरा के एगो संस्था (एनजीओ) चलावेला। ई सरकारी ऑफिस ना ह।</string>

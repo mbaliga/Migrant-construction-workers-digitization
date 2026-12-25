@@ -88,6 +88,20 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(CardState.lines(nil, hasDate: false), [])
     }
 
+    func testNobodyHearsThatACardNeedNotBeRenewedWhenItsDateIsNotKnown() {
+        func says(_ status: String?, _ card: Enrollment? = nil) -> String {
+            Renewal.line(card: card, record: status.map { WorkerRecord(name: "A", cardStatus: $0, cardReceived: "unknown", camps: []) }, today: "2026-12-25").line
+        }
+        func card(_ status: String, _ until: String?, _ due: String? = nil) -> Enrollment { Enrollment(id: "1", validUntil: until, renewalDueOn: due, status: status) }
+        XCTAssertEqual(says("approved"), "renew_unknown")
+        XCTAssertEqual(says(nil), "renew_unknown")
+        XCTAssertEqual(says("not_applied"), "card_none")
+        XCTAssertEqual(says("waiting", card("submitted", nil)), "checked")
+        XCTAssertEqual(says("approved", card("approved", "2027-12-24", "2027-11-24")), "renew_none")
+        XCTAssertEqual(says("approved", card("approved", "2027-01-04", "2026-12-04")), "renew_by")
+        XCTAssertEqual(says("lapsed", card("lapsed", "2026-12-01")), "renew_over")
+    }
+
     func testSpokenQuestions() {
         XCTAssertEqual(Question.about("when does my scholarship start"), .school)
         XCTAssertEqual(Question.about("मेरी अर्जी का क्या हुआ"), .claim)

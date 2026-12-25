@@ -133,6 +133,20 @@ class RoutingAndRulesTest {
         val today = java.time.LocalDate.of(2026, 12, 25)
         for ((typed, day) in mapOf("25-12-2026" to "2026-12-25", "5/1/2026" to "2026-01-05", " 05.01.2026 " to "2026-01-05", "26-12-2026" to null, "31-02-2026" to null, "2026-01-05" to null, "5-1-26" to null, "" to null))
             assertEquals(day, support.ankita.api.validation.BoardDate.parse(typed, today), typed)
+        assertEquals("05-01-2026", support.ankita.api.validation.BoardDate.write("2026-01-05"))
+    }
+
+    @Test
+    fun `nobody hears that a card need not be renewed when its date is not known`() {
+        val today = LocalDate.of(2026, 12, 25)
+        fun form(id: String, status: String, until: String? = null, due: String? = null) = support.ankita.api.model.EnrollmentView(id, "w", "b", "f", membershipTerm = "1y", status = status, validUntil = until, renewalDueOn = due, version = 1)
+        fun says(listed: String?, vararg f: support.ankita.api.model.EnrollmentView) = support.ankita.api.validation.CardDates(f.toList(), today).renewal(listed).name
+        assertEquals("UNKNOWN", says("approved")); assertEquals("UNKNOWN", says(null)); assertEquals("STATE", says("not_applied")); assertEquals("STATE", says("waiting", form("1", "submitted")))
+        assertEquals("LATER", says("approved", form("1", "approved", "2027-12-24", "2027-11-24")))
+        assertEquals("SOON", says("approved", form("1", "approved", "2027-01-04", "2026-12-04"), form("2", "captured")))
+        assertEquals("OVER", says("lapsed", form("1", "lapsed", "2026-12-01"))); assertEquals("OVER", says("approved", form("1", "approved", "2026-12-24")), "the server has not looked yet today")
+        assertEquals("STATE", says("filled", form("1", "lapsed", "2026-12-01"), form("2", "captured")))
+        assertEquals("LATER", says("approved", form("1", "lapsed", "2028-12-01"), form("2", "approved", "2027-12-24", "2027-11-24")), "the card that is approved counts, not the longest date")
     }
 
     @Test

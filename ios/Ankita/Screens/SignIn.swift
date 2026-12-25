@@ -202,7 +202,7 @@ struct WhichCardScreen: View {
 
     private func choose() {
         work.run {
-            guard try await app.api.signIn(ticket: ticket, lastDigits: last.isEmpty ? pin : last) else { return work.problem = "wrong_app" }
+            guard try await app.api.signIn(ticket: ticket, lastDigits: last, pin: pin) else { return work.problem = "wrong_app" }
             guard let newPin else { return steps = [.setPin] }
             try await app.api.setPin(newPin)
             app.signedIn()
