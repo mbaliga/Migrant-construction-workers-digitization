@@ -83,7 +83,7 @@ class ClaimService(
             }
             else -> req.workerId ?: throw PiiAccess.validation("worker_id", "worker_id.required")
         }
-        val type = req.claimantType ?: throw PiiAccess.validation("claimant_type", "claimant_type.required")
+        val type = req.claimantType ?: if (actor.role == Role.WORKER) "worker" else throw PiiAccess.validation("claimant_type", "claimant_type.required")
         if (type !in CLAIMANT_TYPES) throw PiiAccess.validation("claimant_type", "claimant_type.invalid")
         if (req.schemeId == null && req.schemeCode.isNullOrBlank()) throw PiiAccess.validation("scheme_id", "scheme.required")
         validateAmount(req.amountInr)

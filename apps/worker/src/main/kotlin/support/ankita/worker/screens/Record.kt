@@ -35,7 +35,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import kotlinx.coroutines.launch
-import support.ankita.api.http.ApiException
 import support.ankita.api.model.ConsentRequest
 import support.ankita.api.model.ConsentView
 import support.ankita.api.model.DependantView
@@ -46,6 +45,7 @@ import support.ankita.api.model.WorkerRecord
 import support.ankita.api.model.WorkerFields
 import support.ankita.api.validation.CardDates
 import support.ankita.api.validation.FormRules
+import support.ankita.core.consentNotice
 import support.ankita.core.ui.BigButton
 import support.ankita.core.ui.Dates
 import support.ankita.core.ui.ErrorPanel
@@ -350,6 +350,7 @@ fun ConsentsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val load = rememberLoad(app) { app.core.api.consents(app.workerId ?: error("not signed in")) }
     var confirm by remember { mutableStateOf<ConsentView?>(null) }
+    var asking by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     val pending = confirm
     if (pending != null) {
@@ -368,6 +369,14 @@ fun ConsentsScreen(onBack: () -> Unit) {
         }, onBack = { confirm = null })
         return
     }
+    asking?.let { purpose ->
+        YesScreen(purposeTitle(purpose), onBack = { asking = null }) { notice, language ->
+            app.core.api.giveConsent(app.workerId ?: error("not signed in"), ConsentRequest(purpose, notice, language, "app_tap", Instant.now().toString()))
+            asking = null
+            load.reload()
+        }
+        return
+    }
     val consents = (load.state as? Load.Ready<List<ConsentView>>)?.value.orEmpty()
     val titles = PURPOSES.associateWith { purposeTitle(it) }
     WScreen(stringResource(R.string.w_consents_title), titles.values.joinToString(". "), onBack = onBack) {
@@ -382,24 +391,9 @@ fun ConsentsScreen(onBack: () -> Unit) {
                         if (active != null) StateChip(StateGlyph.FULL, stringResource(R.string.w_consent_given, Dates.day(active.givenAt)))
                         else StateChip(StateGlyph.EMPTY, stringResource(R.string.w_consent_off))
                         when {
-                            purpose == "enrollment" -> Text(stringResource(R.string.w_consent_required), style = MaterialTheme.typography.bodyMedium)
+                            purpose == "enrollment" -> Text(stringResource(if (active != null) R.string.w_consent_required else R.string.w_consent_ask), style = MaterialTheme.typography.bodyMedium)
                             active != null -> QuietButton(stringResource(R.string.w_consent_withdraw), { confirm = active })
-                            else -> QuietButton(stringResource(R.string.w_consent_give), {
-                                scope.launch {
-                                    message = try {
-                                        app.core.api.giveConsent(
-                                            app.workerId ?: return@launch,
-                                            ConsentRequest(purpose, NOTICE_VERSION, app.core.settings.language ?: "en", "app_tap", Instant.now().toString()),
-                                        )
-                                        null
-                                    } catch (e: ApiException) {
-                                        context.getString(ErrorText.of(e))
-                                    } catch (e: Exception) {
-                                        context.getString(ErrorText.of(e))
-                                    }
-                                    load.reload()
-                                }
-                            })
+                            else -> QuietButton(stringResource(R.string.w_consent_give), { message = null; asking = purpose })
                         }
                     }
                 }
@@ -409,8 +403,37 @@ fun ConsentsScreen(onBack: () -> Unit) {
     }
 }
 
-/** Version of the consent notice text the worker saw. PLACEHOLDER until the DPDP notice is final. */
-const val NOTICE_VERSION = "worker-app-v1"
+/** What the worker says yes to, shown and read out before the yes: the same notice that is played before a form, and its version goes with the yes. */
+@Composable
+private fun YesScreen(purpose: String, onBack: () -> Unit, onYes: suspend (notice: String, language: String) -> Unit) {
+    val app = LocalWorkerApp.current
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val notice = remember { consentNotice(context) }
+    val text = notice.languages.firstOrNull { it.code == app.core.settings.language } ?: notice.languages.first { it.code == "en" }
+    val rows = remember(text) { text.rowsFor(purpose) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    WScreen(stringResource(R.string.w_consents_title), (rows.map { it.first } + text.ask).joinToString(". "), onBack = onBack) {
+        CheckingNotice()
+        rows.forEach { (words, heading) -> Text(words, style = if (heading) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge) }
+        Text(text.ask, style = MaterialTheme.typography.headlineSmall)
+        error?.let { Text("⚠ $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge) }
+        BigButton(text.yes, icon = Icons.Filled.Check, enabled = !busy, onClick = {
+            busy = true
+            scope.launch {
+                try {
+                    onYes(notice.version, text.code)
+                } catch (e: Exception) {
+                    error = context.getString(ErrorText.of(e))
+                } finally {
+                    busy = false
+                }
+            }
+        })
+        QuietButton(text.no, onBack)
+    }
+}
 
 @Composable
 private fun purposeTitle(p: String): String = stringResource(

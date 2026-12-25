@@ -12,6 +12,9 @@ object SchemeChips {
     /** Money after the worker's death. The website and the iPhone app sort by the same codes. */
     fun isForFamily(schemeCode: String): Boolean = schemeCode.startsWith("DEATH_") || schemeCode.startsWith("FUNERAL_")
 
+    /** Not a no: something is not written down, or the worker has stopped it. The website and the iPhone app sort by the same codes. */
+    private val ASK_US = setOf("details_missing", "age_unknown", "paused")
+
     fun kindOf(c: SchemeChip): ChipKind = when (c.stateChip) {
         "renewal_due" -> ChipKind.RENEWAL_DUE
         "claim_in_progress" -> ChipKind.CLAIM_IN_PROGRESS
@@ -19,7 +22,7 @@ object SchemeChips {
         "active" -> if (isForFamily(c.schemeCode)) ChipKind.FAMILY else ChipKind.ACTIVE
         "unlocks_on" -> ChipKind.UNLOCKS_ON
         "claimed" -> ChipKind.CLAIMED
-        "not_eligible" -> ChipKind.NOT_ELIGIBLE
+        "not_eligible" -> if (c.reasonCode in ASK_US) ChipKind.UNKNOWN else ChipKind.NOT_ELIGIBLE
         else -> ChipKind.UNKNOWN
     }
 

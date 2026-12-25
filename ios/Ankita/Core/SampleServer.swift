@@ -188,7 +188,9 @@ actor SampleServer: Transport {
 
     /// A claim that is open shows on its scheme, and stopping the reminders pauses them all, as on the server.
     private func schemesNow() -> [SchemeChip] {
-        guard state.consents.contains(where: { $0.purpose == "benefit_tracking" && $0.withdrawnAt == nil }) else { return [] }
+        guard state.consents.contains(where: { $0.purpose == "benefit_tracking" && $0.withdrawnAt == nil }) else {
+            return state.schemes.map { var s = $0; s.stateChip = "not_eligible"; s.reasonCode = "paused"; s.unlocksOn = nil; s.renewalDueOn = nil; return s }
+        }
         let open = Set(state.claims.filter { !["paid", "rejected"].contains($0.status) }.map(\.schemeCode))
         let names = state.nominees.map { NomineeShare(name: $0.fullName, relation: $0.relation, sharePercent: $0.sharePercent) }
         return state.schemes.map { s in

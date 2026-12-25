@@ -8,9 +8,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** The notice the Field app plays (apps/tools/consent_notice.py) and the fields that carry the answer to the server. */
+/** The notice both apps show and play (apps/tools/consent_notice.py) and the fields that carry the answer to the server. */
 class ConsentNoticeTest {
-    private val notice = ConsentNotice.parse(listOf("../field", "apps/field", "field").map { File(it, "src/main/res/raw/consent_notice.json") }.first { it.isFile }.readText())
+    private val notice = ConsentNotice.parse(listOf("../core-android", "apps/core-android", "core-android").map { File(it, "src/main/res/raw/consent_notice.json") }.first { it.isFile }.readText())
 
     @Test
     fun `every language says the same things, in its own script`() {
@@ -21,6 +21,11 @@ class ConsentNoticeTest {
             assertTrue(l.spoken.all { it.isNotBlank() } && l.yes.isNotBlank() && l.no.isNotBlank() && l.voices.isNotEmpty(), l.code)
             if (l.code != "en") assertTrue(l.spoken.zip(en.spoken).none { (a, b) -> a == b }, "${l.code} is not translated")
         }
+        // somebody who has a record already is not told that a no means that nothing is written down
+        val again = en.rowsFor("Remind me")
+        assertEquals("Remind me" to true, again.first())
+        assertTrue(again.none { "You can say no" in it.first } && again.any { "My permissions" in it.first } && again.any { "Aadhaar" in it.first })
+        for (l in notice.languages) assertEquals(again.size, l.rowsFor("x").size, l.code)
         // what an informed yes needs to have heard: identity papers, bank account, who sees it, and that no is an answer
         val all = en.spoken.joinToString(" ")
         for (word in listOf("Aadhaar", "bank account", "welfare board", "You can say no", "complaint")) assertTrue(word in all, word)
@@ -43,7 +48,7 @@ class ConsentNoticeTest {
         val f = WorkerForm("Test Mason", "9000000001", age = "34", term = "1y", language = "te")
         assertTrue(f.complete)
         assertFalse(f.copy(phone = "").complete); assertTrue(f.copy(phone = "", noPhone = true).complete)
-        assertFalse(f.copy(age = "17").complete); assertFalse(f.copy(age = "61").complete); assertFalse(f.copy(term = "").complete); assertFalse(f.copy(name = " ").complete)
+        assertFalse(f.copy(age = "17").complete); assertFalse(f.copy(age = "60").complete); assertFalse(f.copy(term = "").complete); assertFalse(f.copy(name = " ").complete)
         assertEquals(f, WorkerForm.of { k -> f.fields().toMap()[k]?.let { if (k == WorkerForm.PHONE) "+91$it" else it } })
         assertFalse(f.copy(noPhone = true).fields().any { it.first == WorkerForm.PHONE })
     }

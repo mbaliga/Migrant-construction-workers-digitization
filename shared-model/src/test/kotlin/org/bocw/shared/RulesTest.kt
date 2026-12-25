@@ -74,19 +74,15 @@ class RulesTest {
         // one day short of 18 -> 17
         val young = AgeRules.validateWorker(d(2008, 6, 16), null, ref)
         assertEquals(listOf("age.too_young"), young.errors.map { it.code })
-        // turns 60 exactly on ref: still valid
-        assertEquals(60, AgeRules.validateWorker(d(1966, 6, 15), null, ref).value)
-        // day before the 60th birthday: 59
+        // day before the 60th birthday: 59, valid
         assertEquals(59, AgeRules.validateWorker(d(1966, 6, 16), null, ref).value)
-        // turns 61 exactly on ref: rejected
-        assertEquals(listOf("age.too_old"), AgeRules.validateWorker(d(1965, 6, 15), null, ref).errors.map { it.code })
-        // day before the 61st birthday: still 60, valid
-        assertEquals(60, AgeRules.validateWorker(d(1965, 6, 16), null, ref).value)
+        // turns 60 exactly on ref: rejected
+        assertEquals(listOf("age.too_old"), AgeRules.validateWorker(d(1966, 6, 15), null, ref).errors.map { it.code })
     }
 
     @Test
     fun declaredAgeTable() {
-        val cases = listOf(17 to false, 18 to true, 35 to true, 60 to true, 61 to false)
+        val cases = listOf(17 to false, 18 to true, 35 to true, 59 to true, 60 to false)
         for ((age, ok) in cases) assertEquals(ok, AgeRules.validateWorker(null, age, ref).isValid, "age $age")
         assertEquals("age.implausible", AgeRules.validateWorker(null, 200, ref).errors.single().code)
         assertEquals("age.implausible", AgeRules.validateWorker(null, -1, ref).errors.single().code)

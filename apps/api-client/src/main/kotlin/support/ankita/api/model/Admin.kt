@@ -25,11 +25,11 @@ data class TechCreateRequest(
     val phone: String,
     val assignedRegionId: String,
     val languages: List<String>,
-    val employmentType: String = "ngo_staff",
+    val employmentType: String? = null,
     val employeeCode: String? = null,
 )
 
-@Serializable data class TechInviteRequest(val channel: String = "sms")
+@Serializable data class TechInviteRequest(val channel: String)      // no default: one would not be sent (ApiJson.encodeDefaults)
 
 @Serializable
 data class TechInviteResponse(

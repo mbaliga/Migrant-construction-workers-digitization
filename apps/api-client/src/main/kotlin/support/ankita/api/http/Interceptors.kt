@@ -39,7 +39,7 @@ internal class HeadersInterceptor(
 
 /**
  * On 401, refreshes once with the rotating refresh token and retries. Single-flight: concurrent 401s wait for one
- * refresh and reuse its result. A failed refresh clears the session and calls [onSessionExpired].
+ * refresh and reuse its result. A refused refresh clears the session and calls [onSessionExpired].
  */
 internal class TokenRefreshAuthenticator(
     private val tokens: TokenStore,
@@ -65,11 +65,8 @@ internal class TokenRefreshAuthenticator(
                 expire()
                 return null
             }
-            val fresh = try {
-                doRefresh(refresh)
-            } catch (e: java.io.IOException) {
-                return null // offline: surface the 401 to the caller, keep the session for a later retry
-            } ?: run {
+            // offline, or the server has a fault: that IOException goes to the caller like any lost connection, and the session stays for a later try
+            val fresh = doRefresh(refresh) ?: run {
                 expire()
                 return null
             }
@@ -87,7 +84,8 @@ internal class TokenRefreshAuthenticator(
         val body = ApiJson.encodeToString(RefreshBody(refreshToken)).toRequestBody(JSON)
         val req = Request.Builder().url(baseUrl.trimEnd('/') + "/v1/auth/refresh").post(body).build()
         refreshClient().newCall(req).execute().use { r ->
-            if (!r.isSuccessful) return null
+            if (r.code == 401 || r.code == 403) return null        // only a real no ends the session
+            if (!r.isSuccessful) throw java.io.IOException("refresh answered ${r.code}")
             val t = ApiJson.decodeFromString(AuthTokens.serializer(), r.body!!.string())
             return t.toSession(nowMs())
         }

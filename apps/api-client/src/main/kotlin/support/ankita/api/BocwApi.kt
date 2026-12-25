@@ -257,6 +257,26 @@ class BocwApi(
 
     suspend fun createClaim(req: ClaimCreateRequest): ClaimView = send("POST", "/v1/claims", body(req))
 
+    /** For staff: every claim of their area that still waits, the longest wait first. */
+    suspend fun openClaims(offset: Int = 0): ClaimPage = send("GET", url("/v1/claims") { addQueryParameter("open", "true"); addQueryParameter("limit", "50"); addQueryParameter("offset", offset.toString()) })
+
+    suspend fun claimStep(id: String, step: ClaimStepBody): ClaimView = send("PATCH", "/v1/claims/${seg(id)}/status", body(step))
+
+    /** A claim that was only started, and goes nowhere. */
+    suspend fun dropClaim(id: String, reason: String) {
+        execute(request("DELETE", url("/v1/claims/${seg(id)}") { addQueryParameter("reason", reason) }, null, true, null)) { }
+    }
+
+    // ---------------------------------------------------------------- one worker's case, for staff
+
+    suspend fun case(workerId: String): WorkerCase = send("GET", "/v1/workers/${seg(workerId)}/case")
+    suspend fun casePerson(workerId: String, person: CasePersonBody) = sendUnit("PUT", "/v1/workers/${seg(workerId)}/case/person", body(person))
+    suspend fun addRelative(workerId: String, relative: CaseRelativeBody) = sendUnit("POST", "/v1/workers/${seg(workerId)}/case/family", body(relative))
+    suspend fun removeRelative(workerId: String, relativeId: String) = sendUnit("DELETE", "/v1/workers/${seg(workerId)}/case/family/${seg(relativeId)}", null)
+    suspend fun caseNominee(workerId: String, nominee: CaseNomineeBody) = sendUnit("PUT", "/v1/workers/${seg(workerId)}/case/nominee", body(nominee))
+    suspend fun died(workerId: String, death: CaseDeathBody) = sendUnit("PUT", "/v1/workers/${seg(workerId)}/case/death", body(death))
+    suspend fun aliveAfterAll(workerId: String) = sendUnit("DELETE", "/v1/workers/${seg(workerId)}/case/death", null)
+
     // ---------------------------------------------------------------- field tech
 
     suspend fun currentShift(): ShiftDto? = try {

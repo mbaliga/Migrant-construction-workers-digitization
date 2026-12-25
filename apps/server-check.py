@@ -162,8 +162,9 @@ def worker():
     see('Enter the code')
     fill(0, '000000' if SECRETS['BETA_TESTER_OTP'] != '000000' else '111111')
     tap('^Continue$')
-    see('⚠')
-    done('worker: a wrong code is refused')
+    see('This code is wrong or too old')
+    see('^Send the code again$', scroll=True)
+    done('worker: a wrong code is refused in words that say so, with a way to get another one')
     boxes = [n for n in nodes() if n.get('class') == 'android.widget.EditText']
     shell('input', 'tap', *map(str, middle(boxes[0])))
     shell('input', 'keyevent', 'KEYCODE_MOVE_END')
@@ -312,7 +313,7 @@ def sign():
 
 def form(name, phone):
     """Enrols a made-up worker: the notice in Telugu, the worker's own yes, the details, the signature."""
-    te = next(l for l in json.load(open(os.path.dirname(os.path.abspath(__file__)) + '/field/src/main/res/raw/consent_notice.json'))['languages'] if l['code'] == 'te')
+    te = next(l for l in json.load(open(os.path.dirname(os.path.abspath(__file__)) + '/core-android/src/main/res/raw/consent_notice.json'))['languages'] if l['code'] == 'te')
     tap('^Enroll a worker$', scroll=True)
     tap('^' + te['name'] + '$', scroll=True)
     see('^' + re.escape(te['title']) + '$')
@@ -536,6 +537,7 @@ def three_checks():
     staff_in('6000009111')
     see('Check in|Check out|On shift')
     done('field tech: signed in with the mobile number and PIN')
+    work_on_the_claim()
     tap('^Workers$')
     see('Search name')
     fill(0, 'zzzz')      # empties the list on the phone, so that the search on the server is in sight
@@ -617,6 +619,75 @@ def family():
     done('the second admin finished it: hidden, family, two admins')
 
 
+def permission():
+    """Before a yes in the app the worker sees what it is for, and the yes carries that notice."""
+    en = next(l for l in json.load(open(os.path.dirname(os.path.abspath(__file__)) + '/core-android/src/main/res/raw/consent_notice.json'))['languages'] if l['code'] == 'en')
+    tap('^My card$')
+    tap('^My permissions$', scroll=True)
+    see('^Use my data, without my name', scroll=True)
+    tap('^Allow$', scroll=True)
+    see('^' + re.escape(en['title']) + '$')
+    shot('worker-notice')
+    tap('^' + re.escape(en['yes']) + '$', scroll=True, seconds=90)
+    see('^Use my data, without my name', scroll=True)
+    if any(w == 'Allow' for w in words()):
+        fail('the yes was not written down')
+    done('worker: reads the notice before saying yes to one more thing')
+
+
+def claim_from_the_phone():
+    """A worker starts a claim by tapping, and it is on the server."""
+    office = call('POST', '/v1/auth/admin/login', body={'username': 'hyd@demo.bocw.example', 'password': SECRETS['BETA_ADMIN_HYD_PASSWORD']})['access_token']
+    call('POST', '/v1/auth/worker/otp/request', body={'phone': '6000009303'})
+    me = call('POST', '/v1/auth/worker/otp/verify', body={'phone': '6000009303', 'code': SECRETS['BETA_TESTER_OTP']})['access_token']
+    helper = call('GET', '/v1/auth/me', me)['sub']
+    call('PUT', f'/v1/workers/{helper}/card', office, {'registration_no': 'ALOSMP/2024/00303', 'approved_on': time.strftime('%Y-%m-%d', time.gmtime(time.time() - 730 * 86400)), 'membership_term': '5y'})
+    fresh('worker')
+    tap('^English$')
+    see('Your mobile number')
+    fill(0, '6000009303')
+    tap('^Send code$')
+    see('Enter the code')
+    fill(0, SECRETS['BETA_TESTER_OTP'])
+    tap('^Continue$')
+    see('Set a 4-digit PIN')
+    tap('^Later$', scroll=True)
+    see('My schemes')
+    tap('^Marriage$', scroll=True)
+    tap('^Start a claim$', scroll=True)
+    see('^Start a claim for Marriage')
+    tap('^Start a claim$', scroll=True)
+    time.sleep(4)
+    shot('worker-claim-started')
+    waiting = [c for c in call('GET', '/v1/claims?open=true&limit=200', office)['items'] if c['worker_id'] == helper]
+    if [c['status'] for c in waiting] != ['draft']:
+        fail('the claim started on the phone is not on the server')
+    done('worker: a claim started on the phone waits on the list of the office')
+    permission()
+
+
+def work_on_the_claim():
+    """The field tech finds it under Today, opens the worker, and writes down that it went to the board."""
+    tap('^Claims to work on: ', scroll=True, seconds=60)
+    see('^S\\*+ H\\*+|^Sample Helper', scroll=True)
+    shot('field-claims')
+    tap('^Open this worker$', scroll=True)
+    tap('^Benefits and claims$', scroll=True)
+    see('^Started, and not sent to the board yet', scroll=True)
+    shot('field-claims-of-worker')
+    tap('^It has gone to the board$', scroll=True)
+    see('^Written down: the claim has gone to the board', scroll=True)
+    tap('^Person, family and nominee$', scroll=True)
+    see('^The worker is|^A woman$', scroll=True)
+    tap('^A woman$', scroll=True)
+    tap('^Save$', scroll=True)
+    see('^Saved', scroll=True)
+    shot('field-person')
+    done('field tech: worked on the claim that a worker started on their phone, and filled in what was missing about them')
+    fresh_start('field')
+    see('Check in|Check out|On shift', seconds=40)
+
+
 def refused(what, who, why='checks_missing'):
     try:
         what()
@@ -645,6 +716,7 @@ def main():
     office()
     tech()
     enrol()
+    claim_from_the_phone()
     new_key()
     three_checks()
     family()

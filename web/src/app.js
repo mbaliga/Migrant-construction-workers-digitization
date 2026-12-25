@@ -135,19 +135,20 @@
   }
   // What the NGO's own list says, for a worker the app has no form of. It has no end date, so it never says that a card is good.
   function listState(rec) {
-    var k = { approved: 'given', filled: 'filled', waiting: 'checked', renewal: 'renewing', not_approved: 'refused', rejected: 'refused' }[rec.card_status];
+    var k = { approved: 'given', filled: 'filled', waiting: 'checked', renewal: 'renewing', not_approved: 'refused', rejected: 'refused', lapsed: 'over' }[rec.card_status];
     return k ? [k, { registration_no: rec.registration_no, got: k === 'given' && { yes: 'got_yes', no: 'got_no' }[rec.card_received] }] : ['none'];
   }
   var CARD_PIC = { ok: 'card', soon: 'renew', over: 'late', checked: 'board', filled: 'form', refused: 'complaint', none: 'register', given: 'card', renewing: 'renew' };
+  var ASK_US = ['details_missing', 'age_unknown', 'paused'];   // not a no: something is not written down, or the worker has stopped it. The apps sort by the same codes.
   function workerHome(me) {
     var id = me.subject;
     return Promise.all([get('/v1/workers/' + id), get('/v1/workers/' + id + '/enrollments'), get('/v1/me/schemes'), get('/v1/claims?limit=50'), get('/v1/me/record'), get('/v1/me/erasure')]).then(function (r) {
       var who = r[0], rec = r[4], card = cardState(r[1]); if (card[0] === 'none') card = listState(rec);
-      var k = card[0], e = card[1], until = e && e.valid_until && day(e.valid_until), groups = { now_h: [], with_h: [], family_h: [], later_h: [], got_h: [], not_h: [] };
+      var k = card[0], e = card[1], until = e && e.valid_until && day(e.valid_until), groups = { now_h: [], with_h: [], family_h: [], later_h: [], open_h: [], got_h: [], not_h: [] };
       r[2].forEach(function (s) {
-        var c = s.state_chip, g = c === 'active' || c === 'renewal_due' ? 'now_h' : c === 'claim_in_progress' ? 'with_h' : c === 'unlocks_on' ? 'later_h' : c === 'claimed' ? 'got_h' : 'not_h';
+        var c = s.state_chip, g = c === 'active' || c === 'renewal_due' ? 'now_h' : c === 'claim_in_progress' ? 'with_h' : c === 'unlocks_on' ? 'later_h' : c === 'claimed' ? 'got_h' : ASK_US.indexOf(s.reason_code) >= 0 ? 'open_h' : 'not_h';
         if (g === 'now_h' && /^(DEATH|FUNERAL)_/.test(s.scheme_code) && who.status !== 'deceased') g = 'family_h';   // the worker is covered, but it is not theirs to ask for
-        var why = c === 'unlocks_on' && s.unlocks_on ? say('p', 'opens', '', day(s.unlocks_on)) : g === 'later_h' || g === 'not_h' ? (T['r_' + s.reason_code] ? say('p', 'r_' + s.reason_code) : '') : '';
+        var why = c === 'unlocks_on' && s.unlocks_on ? say('p', 'opens', '', day(s.unlocks_on)) : g === 'later_h' || g === 'open_h' || g === 'not_h' ? (T['r_' + s.reason_code] ? say('p', 'r_' + s.reason_code) : '') : '';
         var nominees = (s.nominee_display || []).map(function (n) { return '<li>' + esc(n.name) + ' <bdi>' + esc(n.share_percent) + '%</bdi></li>'; }).join('');
         groups[g].push('<li>' + schemePic(s.scheme_code) + '<div><h3 data-say>' + schemeName(s.scheme_code, s.name) + '</h3>' + why + (nominees ? '<p class="soft">' + esc(T.nom_h) + '</p><ul class="nominees">' + nominees + '</ul>' : '') + '</div></li>');
       });

@@ -30,6 +30,10 @@
     <string name="w_b_funeral">Last rites</string>
     <string name="w_b_school">Child\'s school</string>
     <string name="w_b_birth">Childbirth</string>
+    <string name="w_e_code">This code is wrong or too old.</string>
+    <string name="w_e_pin">The phone number or the PIN is wrong. You can use a code.</string>
+    <string name="w_code_again">Send the code again</string>
+    <string name="w_consent_ask">Our person asks you this when they fill in your form.</string>
     <string name="w_b_marriage">Marriage</string>
     <string name="w_b_pension">Pension</string>
     <string name="w_r_active">You can ask for this. The board decides.</string>
@@ -42,6 +46,8 @@
     <string name="w_r_lapsed">The date on your card is over. Renew it.</string>
     <string name="w_r_age_exceeded">You are over the age limit.</string>
     <string name="w_r_age_unknown">We do not have your age. Call us.</string>
+    <string name="w_r_details_missing">We do not have all your details for this. Call us.</string>
+    <string name="w_r_paused">You have stopped this. To see it again, open “My permissions” and say yes.</string>
     <string name="w_r_no_nominee">Choose your nominee first.</string>
     <string name="w_r_no_dependant">No one in the family on your card fits this.</string>
     <string name="w_r_condition_not_met">The conditions do not fit you now.</string>

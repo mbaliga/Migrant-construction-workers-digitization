@@ -60,6 +60,10 @@ final class RulesTests: XCTestCase {
         func s(_ code: String, _ chip: String) -> SchemeChip { SchemeChip(schemeCode: code, name: code, stateChip: chip, reasonCode: "active") }
         XCTAssertEqual(["DEATH_NATURAL", "DEATH_ACCIDENTAL", "FUNERAL_EXPENSES", "PENSION"].map { SchemeState(s($0, "active")) }, [.family, .family, .family, .active])
         XCTAssertEqual(SchemeState(s("DEATH_NATURAL", "renewal_due")), .renewalDue)
+        for (code, state) in [("details_missing", SchemeState.unknown), ("age_unknown", .unknown), ("paused", .unknown), ("no_dependant", .notEligible)] {
+            var chip = s("MATERNITY", "not_eligible"); chip.reasonCode = code
+            XCTAssertEqual(SchemeState(chip), state, code)
+        }
         XCTAssertNil(SchemeLook.reason(s("DEATH_NATURAL", "active"), Words(.en)))
         XCTAssertEqual(SchemeState.forHome([s("DEATH_NATURAL", "active"), s("PENSION", "active")]).map(\.schemeCode), ["PENSION", "DEATH_NATURAL"])
     }
@@ -89,8 +93,8 @@ final class RulesTests: XCTestCase {
     }
 
     func testNobodyHearsThatACardNeedNotBeRenewedWhenItsDateIsNotKnown() {
-        func says(_ status: String?, _ card: Enrollment? = nil) -> String {
-            Renewal.line(card: card, record: status.map { WorkerRecord(name: "A", cardStatus: $0, cardReceived: "unknown", camps: []) }, today: "2026-12-25").line
+        func says(_ status: String?, _ card: Enrollment? = nil, _ isWaiting: Bool = false) -> String {
+            Renewal.line(card: card, isWaiting: isWaiting, record: status.map { WorkerRecord(name: "A", cardStatus: $0, cardReceived: "unknown", camps: []) }, today: "2026-12-25").line
         }
         func card(_ status: String, _ until: String?, _ due: String? = nil) -> Enrollment { Enrollment(id: "1", validUntil: until, renewalDueOn: due, status: status) }
         XCTAssertEqual(says("approved"), "renew_unknown")
@@ -100,6 +104,9 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(says("approved", card("approved", "2027-12-24", "2027-11-24")), "renew_none")
         XCTAssertEqual(says("approved", card("approved", "2027-01-04", "2026-12-04")), "renew_by")
         XCTAssertEqual(says("lapsed", card("lapsed", "2026-12-01")), "renew_over")
+        XCTAssertEqual(says("waiting", card("lapsed", "2026-12-01"), true), "checked", "the new form is with the board already")
+        XCTAssertEqual(says("filled", card("approved", "2026-12-01"), true), "filled")
+        XCTAssertEqual(says(nil, card("lapsed", "2026-12-01"), true), "checked")
     }
 
     func testSpokenQuestions() {
@@ -129,6 +136,17 @@ final class WordsTests: XCTestCase {
         }
     }
 
+    func testTheNoticeIsThereInEveryLanguage() {
+        let english = ConsentNotice.shared.text(.en)
+        for l in Language.allCases {
+            let text = ConsentNotice.shared.text(l)
+            XCTAssertEqual(text.code, l.rawValue)
+            XCTAssertEqual(text.again.map(\.lines.count), english.again.map(\.lines.count), "\(l)")
+            XCTAssertFalse(text.everything.contains(""), "\(l)")
+        }
+        XCTAssertTrue(english.everything.contains { $0.contains("Aadhaar") })
+    }
+
     /// A letter with no shape in the brand's fonts would show as a system font in the middle of a word.
     func testFontsCoverEveryLetter() {
         for l in Language.allCases {
@@ -136,7 +154,7 @@ final class WordsTests: XCTestCase {
             XCTAssertTrue(font.fontName.hasPrefix(l == .ur ? "AnkitaNastaliq" : "Anek"), "\(l): \(font.fontName)")
             func shapes(_ f: UIFont) -> CharacterSet { CTFontCopyCharacterSet(f as CTFont) as CharacterSet }
             let own = shapes(font).intersection(shapes(Lettering.font(.title, l))).union(shapes(Lettering.font(.body, .en)))
-            let letters = Set((Array(Words.load(l).values) + [l.name, l.brand]).joined().unicodeScalars)
+            let letters = Set((Array(Words.load(l).values) + [l.name, l.brand] + ConsentNotice.shared.text(l).everything).joined().unicodeScalars)
             let missing = letters.filter { $0.value > 0x20 && ![0x200c, 0x200d].contains($0.value) && !own.contains($0) }
             XCTAssertTrue(missing.isEmpty, "\(l) has no shape for \(missing)")
         }

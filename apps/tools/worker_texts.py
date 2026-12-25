@@ -25,9 +25,10 @@ NEW = {
     'w_q_benefits': 'i:need_benefits', 'w_q_claim': 'i:q_claim', 'w_q_renew': 'i:q_renew', 'w_q_nominee': 'i:q_nominee', 'w_q_school': 'i:q_school', 'w_q_help': 'i:need_help',
     'w_help_complaint': 'i:help_complaint', 'w_help_complaint_soon': 'i:help_complaint_wait',
     'w_b_death_natural': 'i:b_death_nat', 'w_b_death_accidental': 'i:b_death_acc', 'w_b_funeral': 'i:b_funeral', 'w_b_school': 'i:b_school', 'w_b_birth': 'i:b_birth',
+    'w_e_code': 'w:e_code', 'w_e_pin': 'w:e_pin', 'w_code_again': 'i:code_again', 'w_consent_ask': 'i:p_ask',
     'w_b_marriage': 'i:b_marriage', 'w_b_pension': 'i:b_pension',
     **{'w_r_' + r: 'i:r_' + r for r in ('active', 'active_unlocked', 'unlock_wait', 'unlock_member', 'unlock_age', 'pending_approval', 'no_registration', 'lapsed', 'age_exceeded',
-                                        'age_unknown', 'no_nominee', 'no_dependant', 'condition_not_met', 'no_rule', 'claimed')},
+                                        'age_unknown', 'details_missing', 'paused', 'no_nominee', 'no_dependant', 'condition_not_met', 'no_rule', 'claimed')},
 }
 WORKER = {
     'w_phone_title': 'i:phone_h', 'w_phone_hint': 'i:phone_p', 'w_phone_label': 'i:phone_h', 'w_send_code': 'i:send_code', 'w_use_pin': 'i:use_pin', 'w_otp_title': 'i:otp_h',

@@ -7,6 +7,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -90,6 +91,31 @@ fun PhoneScreen(onCodeSent: () -> Unit, onUsePin: () -> Unit, onStaffCode: () ->
     }
 }
 
+/** A wrong code or PIN has its own words: "please sign in again" is for a session that has ended. */
+private fun wrongOr(e: Exception, wrong: Int): Int = if ((e as? ApiException)?.isAuth == true) wrong else ErrorText.of(e)
+
+/** No SMS, or too late with it: another one, to the same number. */
+@Composable
+private fun CodeAgain(phone: String?, purpose: String, busy: Boolean, onBusy: (Boolean) -> Unit, onSaid: (String?) -> Unit) {
+    val app = LocalWorkerApp.current
+    val scope = rememberCoroutineScope()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    QuietButton(stringResource(R.string.w_code_again), enabled = !busy && phone != null, icon = Icons.Filled.Refresh, onClick = {
+        onBusy(true)
+        scope.launch {
+            onSaid(
+                try {
+                    app.core.api.requestOtp(phone!!, purpose)
+                    null
+                } catch (e: Exception) {
+                    ctx.getString(ErrorText.of(e))
+                },
+            )
+            onBusy(false)
+        }
+    })
+}
+
 /** W2 (second half): the 6-digit code. */
 @Composable
 fun OtpScreen(onBack: () -> Unit, onSignedIn: (firstLogin: Boolean) -> Unit) {
@@ -127,12 +153,13 @@ fun OtpScreen(onBack: () -> Unit, onSignedIn: (firstLogin: Boolean) -> Unit) {
                     }
                 } catch (e: Exception) {
                     ticket = e.choiceTicket()
-                    if (ticket == null) error = ctx.getString(if ((e as? ApiException)?.code == "no_worker_record") R.string.w_staff_number else ErrorText.of(e))
+                    if (ticket == null) error = ctx.getString(if ((e as? ApiException)?.code == "no_worker_record") R.string.w_staff_number else wrongOr(e, R.string.w_e_code))
                 } finally {
                     busy = false
                 }
             }
         })
+        CodeAgain(LoginFlow.phoneE164, "login", busy, { busy = it }, { error = it; code = "" })
     }
 }
 
@@ -270,7 +297,7 @@ fun PinLoginScreen(onBack: () -> Unit, onSignedIn: () -> Unit, onForgot: () -> U
                     if (e164 != null) app.core.api.pinLogin(e164, pin) else app.core.api.pinLoginWithCard(card.trim(), pin)
                     if (finishLogin(app)) onSignedIn() else { error = wrongApp }
                 } catch (e: Exception) {
-                    error = if (byCard && (e as? ApiException)?.isAuth == true) wrongCard else ctx.getString(ErrorText.of(e))
+                    error = if (byCard && (e as? ApiException)?.isAuth == true) wrongCard else ctx.getString(wrongOr(e, R.string.w_e_pin))
                 } finally {
                     busy = false
                 }
@@ -343,12 +370,13 @@ fun ForgotPinScreen(onBack: () -> Unit, onDone: () -> Unit, onSignedIn: () -> Un
                         done = true
                     } catch (e: Exception) {
                         ticket = e.choiceTicket()
-                        if (ticket == null) error = ctx.getString(if ((e as? ApiException)?.code == "weak_pin") R.string.w_pin_simple else ErrorText.of(e))
+                        if (ticket == null) error = ctx.getString(if ((e as? ApiException)?.code == "weak_pin") R.string.w_pin_simple else wrongOr(e, R.string.w_e_code))
                     } finally {
                         busy = false
                     }
                 }
             })
+            CodeAgain(FormRules.phoneE164(phone), "pin_reset", busy, { busy = it }, { error = it; code = "" })
         }
         error?.let { Text("⚠ $it", color = MaterialTheme.colorScheme.error) }
         Spacer(Modifier.height(8.dp))

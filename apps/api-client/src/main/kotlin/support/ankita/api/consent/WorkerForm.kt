@@ -32,7 +32,7 @@ data class WorkerForm(
 
         /** How long the board's card is asked for. */
         val TERMS = listOf("1y", "5y")
-        val AGES = 18..60
+        val AGES = 18..59
 
         fun of(value: (String) -> String?): WorkerForm = WorkerForm(
             name = value(NAME).orEmpty(),

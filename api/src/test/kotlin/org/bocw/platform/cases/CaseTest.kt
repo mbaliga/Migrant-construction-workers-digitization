@@ -21,6 +21,7 @@ class CaseTest : EnrollmentTestBase() {
     private fun adminToken(role: Role, vararg regions: UUID) = jwt.issue(AuthenticatedPrincipal(UUID.randomUUID(), role, regions.toList(), org.bocw.platform.identity.RolePermissions.forRole(role))).token
     private fun workerToken(id: UUID) = jwt.issue(AuthenticatedPrincipal(id, Role.WORKER)).token
     private fun case(id: UUID, token: String): JsonNode { recompute.recompute(id); return get("/v1/workers/$id/case", token).expect(200).body() }
+    private fun JsonNode.no(field: String) = path(field).let { it.isMissingNode || it.isNull }       // empty fields are left out of the answers
     private fun JsonNode.benefit(code: String) = this["benefits"].first { it["scheme_code"].asText() == code }
 
     /** Like somebody from the NGO's list with a card of [years] years: a name and a number, and nothing else. */
@@ -36,7 +37,7 @@ class CaseTest : EnrollmentTestBase() {
     fun `an empty field asks, staff fill it in, and the benefit opens`() {
         val tech = newTechIn(AdminDemo.HYD); val id = bare(tech)
         val before = case(id, tech.token)
-        assertTrue(before["gender"].isNull && before["age"].isNull && !before["birth_date_known"].asBoolean())
+        assertTrue(before.no("gender") && before.no("age") && !before["birth_date_known"].asBoolean())
         for (code in listOf("MATERNITY", "EDU_SCHOLARSHIP")) assertEquals("details_missing", before.benefit(code)["reason_code"].asText(), code)
 
         put("/v1/workers/$id/case/person", tech.token, mapOf("gender" to "female", "age" to 31)).expect(204)
@@ -89,13 +90,13 @@ class CaseTest : EnrollmentTestBase() {
         fun died(on: String, seen: Boolean = true) = put("/v1/workers/$id/case/death", tech.token, mapOf("died_on" to on, "certificate_seen" to seen))
         put("/v1/workers/$id/case/nominee", tech.token, mapOf("name" to "Fakespouse Three", "relation" to "spouse", "age" to 40)).expect(204)
         val alive = case(id, tech.token)
-        assertEquals("active", alive.benefit("DEATH_NATURAL")["state_chip"].asText()); assertTrue(alive.benefit("DEATH_NATURAL")["claim_for"].isNull)
+        assertEquals("active", alive.benefit("DEATH_NATURAL")["state_chip"].asText()); assertTrue(alive.benefit("DEATH_NATURAL").no("claim_for"))
         died(day, seen = false).expect(422); died(todayInIndia().plusDays(1).toString()).expect(422)
         died(day).expect(204)
         assertEquals(1, auditCountFor("worker.deceased", id))
         val c = case(id, tech.token)
         assertEquals("deceased", c["status"].asText()); assertEquals(day, c["died_on"].asText())
-        assertEquals("nominee", c.benefit("DEATH_NATURAL")["claim_for"].asText()); assertTrue(c.benefit("MARRIAGE_ASSISTANCE")["claim_for"].isNull)
+        assertEquals("nominee", c.benefit("DEATH_NATURAL")["claim_for"].asText()); assertTrue(c.benefit("MARRIAGE_ASSISTANCE").no("claim_for"))
         assertEquals("nominee_chosen", put("/v1/workers/$id/case/nominee", tech.token, mapOf("name" to "Somebody Else", "relation" to "other", "age" to 50)).expect(409).body()["code"].asText())
 
         val nominee = c["nominees"][0]["id"].asText()
@@ -104,7 +105,7 @@ class CaseTest : EnrollmentTestBase() {
         // the wrong worker: what was only started goes away with it
         delete("/v1/workers/$id/case/death", tech.token).expect(204)
         val back = case(id, tech.token)
-        assertTrue(back["died_on"].isNull); assertEquals(0, back["claims"].size()); assertEquals("not_deceased", delete("/v1/workers/$id/case/death", tech.token).expect(409).body()["code"].asText())
+        assertTrue(back.no("died_on")); assertEquals(0, back["claims"].size()); assertEquals("not_deceased", delete("/v1/workers/$id/case/death", tech.token).expect(409).body()["code"].asText())
 
         died(day).expect(204); recompute.recompute(id)
         val sent = claim().expect(201).body()
@@ -120,8 +121,8 @@ class CaseTest : EnrollmentTestBase() {
     fun `what a worker starts on their phone waits on the list of staff until somebody takes it on`() {
         val tech = newTechIn(AdminDemo.HYD); val id = bare(tech); val office = adminToken(Role.DISTRICT_COORDINATOR, AdminDemo.HYD)
         recompute.recompute(id)
-        val mine = post("/v1/claims", workerToken(id), mapOf("scheme_code" to "MARRIAGE_ASSISTANCE", "claimant_type" to "worker")).expect(201).body()
-        assertTrue(mine["worker_name"].isNull)
+        val mine = post("/v1/claims", workerToken(id), mapOf("scheme_code" to "MARRIAGE_ASSISTANCE")).expect(201).body()
+        assertTrue(mine.no("worker_name"))
         fun waiting(token: String): List<JsonNode> = generateSequence(0) { it + 200 }.map { get("/v1/claims", token, "open" to "true", "limit" to "200", "offset" to "$it").expect(200).body() }
             .let { pages -> val out = mutableListOf<JsonNode>(); for (p in pages) { out += p["items"].toList(); if (!p["has_more"].asBoolean()) break }; out }
         for (staff in listOf(tech.token, office)) {

@@ -30,6 +30,10 @@
     <string name="w_b_funeral">ଶବ ସତ୍କାର</string>
     <string name="w_b_school">ପିଲାର ସ୍କୁଲ</string>
     <string name="w_b_birth">ପିଲା ଜନ୍ମ</string>
+    <string name="w_e_code">ଏହି କୋଡ୍ ଭୁଲ କିମ୍ବା ପୁରୁଣା।</string>
+    <string name="w_e_pin">ଫୋନ ନମ୍ବର କିମ୍ବା PIN ଭୁଲ। ଆପଣ କୋଡ୍ ରେ ମଧ୍ୟ ଆସିପାରିବେ।</string>
+    <string name="w_code_again">କୋଡ୍ ପୁଣି ପଠାନ୍ତୁ</string>
+    <string name="w_consent_ask">ଆମ ଲୋକ ଆପଣଙ୍କ ଫର୍ମ ପୂରଣ କଲାବେଳେ ଆପଣଙ୍କୁ ଏହା ପଚାରିବେ।</string>
     <string name="w_b_marriage">ବାହାଘର</string>
     <string name="w_b_pension">ପେନସନ</string>
     <string name="w_r_active">ଆପଣ ଏହା ମାଗିପାରିବେ। ବୋର୍ଡ ଠିକ୍ କରେ।</string>
@@ -42,6 +46,8 @@
     <string name="w_r_lapsed">ଆପଣଙ୍କ କାର୍ଡର ତାରିଖ ସରିଯାଇଛି। ତାରିଖ ବଢ଼ାନ୍ତୁ।</string>
     <string name="w_r_age_exceeded">ଆପଣଙ୍କ ବୟସ ସୀମାଠାରୁ ଅଧିକ।</string>
     <string name="w_r_age_unknown">ଆମ ପାଖରେ ଆପଣଙ୍କ ବୟସ ନାହିଁ। ଆମକୁ ଫୋନ କରନ୍ତୁ।</string>
+    <string name="w_r_details_missing">ଏଥିପାଇଁ ଆପଣଙ୍କ ସବୁ ତଥ୍ୟ ଆମ ପାଖରେ ନାହିଁ। ଆମକୁ ଫୋନ କରନ୍ତୁ।</string>
+    <string name="w_r_paused">ଆପଣ ଏହା ବନ୍ଦ କରିଛନ୍ତି। ପୁଣି ଦେଖିବାକୁ “ମୋ ଅନୁମତି” ଖୋଲି ହଁ କୁହନ୍ତୁ।</string>
     <string name="w_r_no_nominee">ଆଗ ନିଜ ନୋମିନି ବାଛନ୍ତୁ।</string>
     <string name="w_r_no_dependant">କାର୍ଡରେ ଥିବା ପରିବାରର କାହା ପାଇଁ ଏହା ଲାଗୁ ହୁଏ ନାହିଁ।</string>
     <string name="w_r_condition_not_met">ଏହାର ସର୍ତ୍ତ ଏବେ ଆପଣଙ୍କ ପାଇଁ ଲାଗୁ ହେଉନାହିଁ।</string>

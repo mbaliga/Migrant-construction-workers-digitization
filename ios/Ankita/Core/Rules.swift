@@ -146,9 +146,19 @@ enum CardState {
 
 /// What the renewal page says. It never says that there is no need to renew when nobody wrote down when the card ends.
 enum Renewal {
-    static func line(card: Enrollment?, record: WorkerRecord?, today: String) -> (line: String, day: String?) {
+    struct Papers {
+        var card: Enrollment?
+        /// A new form is with us or with the board: nobody is told to renew a second time. The Android app has the same rule (CardDates).
+        var isWaiting = false
+    }
+
+    static func line(card: Enrollment?, isWaiting: Bool = false, record: WorkerRecord?, today: String) -> (line: String, day: String?) {
         if let card, let until = card.validUntil {
-            if until < today || card.status == "lapsed" { return ("renew_over", nil) }
+            if until < today || card.status == "lapsed" {
+                guard isWaiting else { return ("renew_over", nil) }
+                guard let record, record.cardStatus != "approved", record.cardStatus != "lapsed" else { return ("checked", nil) }
+                return (CardState.lines(record, hasDate: false).first ?? "checked", nil)
+            }
             return (card.renewalDueOn ?? until) <= today ? ("renew_by", until) : ("renew_none", nil)
         }
         guard let record, record.cardStatus != "approved" else { return ("renew_unknown", nil) }
@@ -169,6 +179,8 @@ enum SchemeState: Int, CaseIterable {
         switch chip.stateChip {
         case "renewal_due": self = .renewalDue
         case "claim_in_progress": self = .claimInProgress
+        // not a no: something is not written down, or the worker has stopped it. The website and the Android app sort by the same codes.
+        case "not_eligible" where ["details_missing", "age_unknown", "paused"].contains(chip.reasonCode ?? ""): self = .unknown
         // the worker is covered, but it is not theirs to ask for: the server takes this claim only from the nominee of a worker who has died
         case "active": self = SchemeLook.isForFamily(chip.schemeCode) ? .family : .active
         case "unlocks_on": self = .unlocksOn

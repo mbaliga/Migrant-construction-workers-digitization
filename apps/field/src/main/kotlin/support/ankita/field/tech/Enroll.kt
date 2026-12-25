@@ -52,6 +52,7 @@ import support.ankita.api.signing.BundleSigning
 import support.ankita.api.signing.Canonical
 import support.ankita.api.sync.OutItem
 import support.ankita.api.validation.FormRules
+import support.ankita.core.consentNotice
 import support.ankita.core.speech.Speaker
 import support.ankita.core.sync.SyncWorker
 import support.ankita.core.ui.BigButton
@@ -97,7 +98,7 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
     val app = LocalFieldApp.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val notice = remember { ConsentNotice.parse(context.resources.openRawResource(R.raw.consent_notice).reader().use { it.readText() }) }
+    val notice = remember { consentNotice(context) }
     val old = remember { (again as? FormSource.OnPhone)?.let { app.outbox.find(it.id) }?.let(::fieldsOf).orEmpty() }
     val onServer = again as? FormSource.OnServer
 

@@ -342,17 +342,21 @@ window.AnkitaOffice = function (app) {
     return send(f, function () { return (to === 'drop' ? app.api('DELETE', path + '?reason=' + encodeURIComponent(body.reason)) : app.api('PATCH', path + '/status', body)).then(function () { return f.closest('.record') ? again(f, CLAIM_DONE[to]) : claims().then(function () { said2(CLAIM_DONE[to]); }); }); });
   }
   // What every worker of these districts has asked for and nobody has finished, the longest wait first.
+  var claimStage = '', claimFrom = 0;
   function claims() {
-    return app.api('GET', '/v1/claims?open=true&limit=100').then(function (l) {
-      app.show(frame('claims', 'Claims to work on', '<p>What workers have asked for, and what is with the board. The longest wait comes first.</p>') + '<section><div class="wrap">' + (!l.items.length ? '<p class="empty">No claims are waiting in your districts.</p>' : '<ul class="roles claims">' + l.items.map(function (c) {
+    return app.api('GET', '/v1/claims?open=true&limit=50&offset=' + claimFrom + (claimStage ? '&status=' + claimStage : '')).then(function (l) {
+      if (!l.items.length && claimFrom) { claimFrom = 0; return claims(); }
+      app.show(frame('claims', 'Claims to work on', '<p>What workers have asked for, and what is with the board. The longest wait comes first.</p>') + '<section><div class="wrap"><form class="search stage" novalidate><label>Show<select name="stage">' + option('', 'Everything that waits', !claimStage) + ['draft', 'filed', 'under_review'].map(function (k) { return option(k, CLAIM_AT[k], k === claimStage); }).join('') + '</select></label></form>' + (!l.items.length ? '<p class="empty">No claims are waiting ' + (claimStage ? 'at this step' : 'in your districts') + '.</p>' : '<ul class="roles claims">' + l.items.map(function (c) {
         return '<li><h3>' + esc(c.scheme_name) + '</h3><p class="soft">' + esc([c.worker_name, c.worker_district].filter(Boolean).join(', ')) + '</p><p><button class="btn quiet small" type="button" data-open="' + esc(c.worker_id) + '">Open the record, to ring them</button></p>' + claimForm(c, true) + '</li>'; }).join('') + '</ul>') +
-        (l.has_more ? '<p class="soft">The first 100 are shown.</p>' : '') + '<div id="hits"></div><div id="one" tabindex="-1"></div></div></section></div>');
-      records(main.querySelector('.office'));
+        '<p class="row">' + (claimFrom ? '<button class="btn quiet" type="button" data-from="' + Math.max(0, claimFrom - 50) + '">The 50 before</button>' : '') + (l.has_more ? '<button class="btn quiet" type="button" data-from="' + (claimFrom + 50) + '">The next 50</button>' : '') + '</p><div id="hits"></div><div id="one" tabindex="-1"></div></div></section></div>');
+      var root = main.querySelector('.office'), over = function () { claims().catch(hitch); }; records(root);
+      root.addEventListener('change', function (e) { if (e.target.name === 'stage') { claimStage = e.target.value; claimFrom = 0; over(); } });
+      root.addEventListener('click', function (e) { var b = e.target.closest('[data-from]'); if (b) { claimFrom = +b.getAttribute('data-from'); over(); scrollTo(0, 0); } });
     });
   }
   var casePart = function (c) {
     if (!c) return '';
-    var dead = c.status === 'deceased', open = c.claims.filter(function (x) { return x.status !== 'paid' && x.status !== 'rejected'; }).length, can = c.benefits.filter(function (b) { return b.claim_for; }), gaps = !c.gender || c.age === null || !c.nominees.length;
+    var dead = c.status === 'deceased', open = c.claims.filter(function (x) { return x.status !== 'paid' && x.status !== 'rejected'; }).length, can = c.benefits.filter(function (b) { return b.claim_for; }), gaps = !c.gender || c.age === undefined || c.age === null || !c.nominees.length;
     var rest = c.benefits.filter(function (b) { return !b.claim_for && b.state_chip !== 'claim_in_progress'; }), at = ' data-id="' + esc(c.worker_id) + '"', who = function (p) { return esc(p.name) + ', ' + (REL[p.relation] || esc(p.relation)).toLowerCase() + (p.age === null ? '' : ', ' + p.age) + (p.is_student ? ', goes to school' + (p.school_class ? ', class ' + esc(p.school_class) : '') : ''); };
     return '<details class="step claims-of"><summary>Benefits and claims' + (open ? ': ' + open + ' open' : '') + '</summary>' + (c.stopped ? '<p class="note">The worker has stopped this: no benefits are worked out and no SMS is sent, until they say yes again.</p>' : '') +
         c.claims.map(function (x) { return claimForm(x); }).join('') +
@@ -413,7 +417,7 @@ window.AnkitaOffice = function (app) {
   var FORM_WHY = { duplicate_phone: 'Somebody with this mobile number has a record already. Is it the same person?', consent_missing: 'The worker’s yes is not in the form. Only the worker can give it: the field tech has to ask them again, in the Field app.', validation_failed: 'Something in the form is wrong or missing.',
     not_ready_for_acceptance: 'A photo of the form is still being read, or a field needs somebody’s look.', worker_deceased: 'This record belongs to somebody who has died.', version_conflict: 'Somebody else changed this form. Open it again.', worker_already_attached: 'This form belongs to a record already.',
     person_differs: 'The name or the age on the form is not the one in that record. Look at both before you go on.', consent_withdrawn: 'The worker took their yes back after this form was filled in. The field tech has to ask them again, with a new form.' };
-  var FORM_FIELDS = [['worker.full_name', 'Name'], ['worker.phone', 'Mobile number, or empty if they have none'], ['worker.age_declared', 'Age, 18 to 60'], ['enrollment.membership_term', 'Card for']], TERM = { '1y': '1 year', '5y': '5 years' };
+  var FORM_FIELDS = [['worker.full_name', 'Name'], ['worker.phone', 'Mobile number, or empty if they have none'], ['worker.age_declared', 'Age, 18 to 59'], ['enrollment.membership_term', 'Card for']], TERM = { '1y': '1 year', '5y': '5 years' };
   var formWhy = function (code) { return FORM_WHY[code] || 'Nobody has made a record from it yet.'; };
   function forms() {
     return app.api('GET', '/v1/bundles?open=true&limit=100').then(function (l) {

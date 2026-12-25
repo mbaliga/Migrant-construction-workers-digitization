@@ -283,45 +283,83 @@ struct DetailsScreen: View {
     }
 }
 
+/// What the worker says yes to, shown and read out before the yes: the same notice that is played before a form, and its version goes with the yes.
+struct AgreeScreen: View {
+    @EnvironmentObject var app: AppModel
+    @StateObject private var work = Work()
+    let purpose: String
+    let back: () -> Void
+    let onYes: (String) async throws -> Void
+
+    var body: some View {
+        let text = ConsentNotice.shared.text(app.language)
+        Screen(title: { $0(purpose) }, picture: "agree", back: back, read: { ConsentNotice.shared.text($0.language).spoken }) {
+            Text(text.title).style(.sub).foregroundStyle(Color.ink)
+            ForEach(Array(text.again.enumerated()), id: \.offset) { _, part in
+                VStack(alignment: .leading, spacing: 6) {
+                    if let heading = part.heading { Text(heading).style(.sub) }
+                    ForEach(part.lines, id: \.self) { Text($0).style(.body) }
+                }
+                .foregroundStyle(Color.ink)
+            }
+            Text(text.ask).style(.sub).foregroundStyle(Color.ink)
+            if let p = work.problem { Notice(text: app.words(p), kind: .wrong) }
+            BigButton(title: text.yes, symbol: "checkmark", isBusy: work.isBusy) { work.run { try await onYes(ConsentNotice.shared.version) } }.accessibilityIdentifier("agree-yes")
+            BigButton(title: text.no, kind: .quiet, action: back).accessibilityIdentifier("agree-no")
+        }
+        .background(Color.white)
+    }
+}
+
 struct PermissionsScreen: View {
     @EnvironmentObject var app: AppModel
     @StateObject private var work = Work()
     @State private var load = Load<[Consent]>.waiting
     @State private var tries = 0
     @State private var stopping: Consent?
+    @State private var asking: String?
     private let purposes = [("enrollment", "board"), ("benefit_tracking", "benefits"), ("research", "list")]
 
     var body: some View {
         ZStack {
-            Screen(title: { $0("perms") }, picture: "agree", back: app.back, read: { w in purposes.map { w("p_" + $0.0) + ". " + state($0.0, w) } + [w("pv3")] }) {
-                Loaded(load: load, retry: { load = .waiting; tries += 1 }) { _ in
-                    if let p = work.problem { Notice(text: app.words(p), kind: .wrong) }
-                    ForEach(purposes, id: \.0) { purpose, picture in
-                        let given = consent(purpose)
-                        Card {
-                            HStack(alignment: .top, spacing: 12) {
-                                Picture(name: picture, size: 56)
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(app.words("p_" + purpose)).style(.sub)
-                                    HStack(alignment: .firstTextBaseline, spacing: 7) {
-                                        Image(systemName: given == nil ? "circle" : "checkmark.circle.fill").font(.system(size: 17, weight: .bold)).foregroundStyle(given == nil ? Color.soft : .peacock)
-                                        Text(state(purpose, app.words)).style(.body)
+            if let asking {
+                AgreeScreen(purpose: "p_" + asking, back: { app.speaker.stop(); self.asking = nil }) { notice in
+                    try await app.api.sayYes(asking, notice: notice)
+                    app.speaker.stop()
+                    self.asking = nil
+                    tries += 1
+                }
+            } else {
+                Screen(title: { $0("perms") }, picture: "agree", back: app.back, read: { w in purposes.map { w("p_" + $0.0) + ". " + state($0.0, w) } + [w("pv3")] }) {
+                    Loaded(load: load, retry: { load = .waiting; tries += 1 }) { _ in
+                        if let p = work.problem { Notice(text: app.words(p), kind: .wrong) }
+                        ForEach(purposes, id: \.0) { purpose, picture in
+                            let given = consent(purpose)
+                            Card {
+                                HStack(alignment: .top, spacing: 12) {
+                                    Picture(name: picture, size: 56)
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text(app.words("p_" + purpose)).style(.sub)
+                                        HStack(alignment: .firstTextBaseline, spacing: 7) {
+                                            Image(systemName: given == nil ? "circle" : "checkmark.circle.fill").font(.system(size: 17, weight: .bold)).foregroundStyle(given == nil ? Color.soft : .peacock)
+                                            Text(state(purpose, app.words)).style(.body)
+                                        }
                                     }
                                 }
-                            }
-                            .foregroundStyle(Color.ink)
-                            if purpose == "enrollment" {
-                                if given != nil { Text(app.words("p_needed")).style(.small).foregroundStyle(Color.soft) }
-                            } else if let given {
-                                BigButton(title: app.words("p_stop"), kind: .quiet) { app.speaker.stop(); stopping = given }.accessibilityIdentifier("stop-\(purpose)")
-                            } else {
-                                BigButton(title: app.words("p_allow"), symbol: "checkmark", isBusy: work.isBusy) { work.run { try await app.api.sayYes(purpose); tries += 1 } }.accessibilityIdentifier("allow-\(purpose)")
+                                .foregroundStyle(Color.ink)
+                                if purpose == "enrollment" {
+                                    Text(app.words(given != nil ? "p_needed" : "p_ask")).style(.small).foregroundStyle(Color.soft)
+                                } else if let given {
+                                    BigButton(title: app.words("p_stop"), kind: .quiet) { app.speaker.stop(); stopping = given }.accessibilityIdentifier("stop-\(purpose)")
+                                } else {
+                                    BigButton(title: app.words("p_allow"), symbol: "checkmark") { app.speaker.stop(); asking = purpose }.accessibilityIdentifier("allow-\(purpose)")
+                                }
                             }
                         }
+                        Text(app.words("pv3")).style(.body).foregroundStyle(Color.ink)
+                        if app.erasure != nil { BigButton(title: app.words("x_h"), symbol: "trash", kind: .quiet) { app.open(.erasure) }.accessibilityIdentifier("erasure") }
+                        BigButton(title: app.words("m_help"), symbol: "phone.fill", kind: .quiet) { app.go(.help) }
                     }
-                    Text(app.words("pv3")).style(.body).foregroundStyle(Color.ink)
-                    if app.erasure != nil { BigButton(title: app.words("x_h"), symbol: "trash", kind: .quiet) { app.open(.erasure) }.accessibilityIdentifier("erasure") }
-                    BigButton(title: app.words("m_help"), symbol: "phone.fill", kind: .quiet) { app.go(.help) }
                 }
             }
             if let stopping {

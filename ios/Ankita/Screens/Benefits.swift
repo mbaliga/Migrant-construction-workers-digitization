@@ -138,16 +138,16 @@ struct SchemeScreen: View {
 
 struct RenewalScreen: View {
     @EnvironmentObject var app: AppModel
-    @State private var load = Load<Fetched<Enrollment?>>.waiting
+    @State private var load = Load<Fetched<Renewal.Papers>>.waiting
     @State private var record: WorkerRecord?
     @State private var tries = 0
 
     var body: some View {
         Screen(title: { $0("renew_h") }, picture: "renew", back: app.back, read: { w in [status(w), w("renew_how")] }) {
-            Loaded(load: load, retry: { load = .waiting; tries += 1 }) { card in
-                SavedNotice(isSaved: card.isSaved)
+            Loaded(load: load, retry: { load = .waiting; tries += 1 }) { papers in
+                SavedNotice(isSaved: papers.isSaved)
                 Row(picture: "calendar", title: status(app.words), detail: {
-                    if let day = card.value?.validUntil { Text(app.words("valid", app.words.day(day))).style(.body).foregroundStyle(Color.ink) }
+                    if let day = papers.value.card?.validUntil { Text(app.words("valid", app.words.day(day))).style(.body).foregroundStyle(Color.ink) }
                 })
                 Row(picture: "field", title: app.words("renew_how"))
                 BigButton(title: app.words("m_help"), symbol: "phone.fill") { app.go(.help) }
@@ -155,16 +155,16 @@ struct RenewalScreen: View {
         }
         .task(id: tries) {
             do {
-                let card = try await app.api.card()
+                let papers = try await app.api.renewal()
                 record = try? await app.api.record().value
-                load = .ready(card)
+                load = .ready(papers)
             } catch is CancellationError {} catch { load = .failed(error) }
         }
     }
 
     private func status(_ w: Words) -> String {
         guard let found = load.value else { return "" }
-        let said = Renewal.line(card: found.value, record: record, today: Day.today())
+        let said = Renewal.line(card: found.value.card, isWaiting: found.value.isWaiting, record: record, today: Day.today())
         return said.day.map { w(said.line, w.day($0)) } ?? w(said.line)
     }
 }

@@ -53,6 +53,20 @@ class BocwApiTest {
     @AfterTest fun stop() { server.shutdown() }
 
     @Test
+    fun `what a request must say is sent, also when it is the usual thing`() = runTest {
+        tokens.save(Session("A", "R", "worker", Long.MAX_VALUE))
+        val claim = """{"id":"c1","worker_id":"w1","scheme_id":"s1","scheme_code":"MATERNITY","claimant_type":"worker","status":"draft","version":1}"""
+        server.enqueue(json(201, claim))
+        api().createClaim(support.ankita.api.model.ClaimCreateRequest(workerId = "w1", schemeCode = "MATERNITY", claimantType = "worker"))
+        assertEquals("worker", Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject["claimant_type"]!!.jsonPrimitive.content)
+        server.enqueue(json(200, claim))
+        api().claimStep("c1", support.ankita.api.model.ClaimStepBody(1, "filed"))
+        assertEquals(setOf("version", "status"), Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject.keys)
+        val channel = ApiJson.encodeToString(support.ankita.api.model.TechInviteRequest.serializer(), support.ankita.api.model.TechInviteRequest("sms"))
+        assertEquals("""{"channel":"sms"}""", channel)
+    }
+
+    @Test
     fun `otp login stores the session and every call sends Accept-Language and the bearer token`() = runTest {
         server.enqueue(json(200, tokensJson))
         server.enqueue(json(200, """{"sub":"w1","role":"worker","region_ids":[],"perms":["view_social_category"]}"""))
@@ -117,6 +131,16 @@ class BocwApiTest {
         assertFailsWith<ApiException> { api().me() }
         assertNull(tokens.current())
         assertEquals(2, expired.get())
+    }
+
+    @Test
+    fun `a server fault while refreshing signs nobody out`() = runTest {
+        tokens.save(Session("OLD", "R0", "worker", 0))
+        server.enqueue(json(401, """{"code":"invalid_token"}"""))
+        server.enqueue(json(503, """{"code":"unavailable"}"""))
+        assertFailsWith<OfflineException> { api().me() }
+        assertEquals("R0", tokens.current()?.refreshToken)
+        assertEquals(0, expired.get())
     }
 
     @Test

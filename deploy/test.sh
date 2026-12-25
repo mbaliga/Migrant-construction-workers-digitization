@@ -53,7 +53,7 @@ expect 401 "published worker PIN" -X POST "$URL/v1/auth/worker/pin/login" "${jso
 expect 202 "worker asks for a code" -X POST "$URL/v1/auth/worker/otp/request" "${json[@]}" -d '{"phone":"6000000001"}'
 expect 401 "wrong code" -X POST "$URL/v1/auth/worker/otp/verify" "${json[@]}" -d '{"phone":"6000000001","code":"000000"}'
 expect 200 "tester code" -X POST "$URL/v1/auth/worker/otp/verify" "${json[@]}" -d "{\"phone\":\"6000000001\",\"code\":\"$(get BETA_TESTER_OTP)\"}"
-WORKER="$(jq -r .access_token "$T/body")"
+WORKER="$(jq -r .access_token "$T/body")"; WORKER_REFRESH="$(jq -r .refresh_token "$T/body")"
 expect 200 "worker sees their schemes" "$URL/v1/me/schemes" -H "authorization: Bearer $WORKER"
 expect 403 "worker is kept out of admin" "$URL/v1/admin/techs" -H "authorization: Bearer $WORKER"
 echo "== staff: the same sign-in, and only what an admin has granted"
@@ -140,7 +140,12 @@ wait_up
 objects > "$T/after"; cmp "$T/before" "$T/after"
 [ "$(bundles)" = "$b" ] || { echo "FAIL: bundle count changed"; exit 1; }
 [ -z "$(dc exec -T postgres psql -U bocw -d bocw -tAc "SELECT to_regclass('public.restore_probe')")" ] || { echo "FAIL: the database was not replaced"; exit 1; }
-expect 200 "session from before the restore still works" "$URL/v1/me/schemes" -H "authorization: Bearer $WORKER"
+grep -q 'People and roles' "$T/restore" || { echo "FAIL: the restore does not say what to check"; exit 1; }
+expect 401 "a sign-in from before the restore has ended" -X POST "$URL/v1/auth/refresh" "${json[@]}" -d "{\"refresh_token\":\"$WORKER_REFRESH\"}"
+expect 202 "the worker asks for a new code" -X POST "$URL/v1/auth/worker/otp/request" "${json[@]}" -d '{"phone":"6000000001"}'
+expect 200 "and is in again" -X POST "$URL/v1/auth/worker/otp/verify" "${json[@]}" -d "{\"phone\":\"6000000001\",\"code\":\"$(get BETA_TESTER_OTP)\"}"
+WORKER="$(jq -r .access_token "$T/body")"
+expect 200 "with their schemes" "$URL/v1/me/schemes" -H "authorization: Bearer $WORKER"
 
 echo "== a second 'up' keeps the data"
 "$A" up | tee "$T/up"; grep -q 'already loaded' "$T/up"

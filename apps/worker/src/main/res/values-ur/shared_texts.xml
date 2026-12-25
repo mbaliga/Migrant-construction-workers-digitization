@@ -30,6 +30,10 @@
     <string name="w_b_funeral">آخری رسومات</string>
     <string name="w_b_school">بچے کا اسکول</string>
     <string name="w_b_birth">بچے کی پیدائش</string>
+    <string name="w_e_code">یہ کوڈ غلط ہے یا پرانا ہو گیا ہے۔</string>
+    <string name="w_e_pin">فون نمبر یا PIN غلط ہے۔ آپ کوڈ سے بھی آ سکتے ہیں۔</string>
+    <string name="w_code_again">کوڈ دوبارہ بھیجیں</string>
+    <string name="w_consent_ask">ہمارے کارکن آپ کا فارم بھرتے وقت آپ سے یہ پوچھیں گے۔</string>
     <string name="w_b_marriage">شادی</string>
     <string name="w_b_pension">پنشن</string>
     <string name="w_r_active">آپ یہ مانگ سکتے ہیں۔ فیصلہ بورڈ کرتا ہے۔</string>
@@ -42,6 +46,8 @@
     <string name="w_r_lapsed">کارڈ کی تاریخ نکل چکی ہے۔ رینیو کرائیں۔</string>
     <string name="w_r_age_exceeded">آپ کی عمر طے کی ہوئی حد سے زیادہ ہے۔</string>
     <string name="w_r_age_unknown">ہمارے پاس آپ کی عمر نہیں ہے۔ ہمیں فون کریں۔</string>
+    <string name="w_r_details_missing">اس کے لیے آپ کی پوری معلومات ہمارے پاس نہیں ہے۔ ہمیں فون کریں۔</string>
+    <string name="w_r_paused">آپ نے اسے روک دیا ہے۔ پھر سے دیکھنے کے لیے “میری اجازتیں” کھولیں اور ہاں کہیں۔</string>
     <string name="w_r_no_nominee">پہلے اپنا نامینی چنیں۔</string>
     <string name="w_r_no_dependant">کارڈ پر لکھے خاندان میں سے کسی پر یہ لاگو نہیں ہوتا۔</string>
     <string name="w_r_condition_not_met">اس کی شرطیں ابھی آپ پر لاگو نہیں ہوتیں۔</string>

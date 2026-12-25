@@ -185,6 +185,13 @@ actor AnkitaAPI {
         return Fetched(value: all.value.max { ($0.status == "approved" ? 1 : 0, $0.validUntil ?? "") < ($1.status == "approved" ? 1 : 0, $1.validUntil ?? "") }, isSaved: all.isSaved)
     }
 
+    /// The card, and whether a new form is on its way to the board already.
+    func renewal() async throws -> Fetched<Renewal.Papers> {
+        let card = try await card()
+        let all: Fetched<[Enrollment]> = try await saved("enrollments", "workers/\(me())/enrollments")
+        return Fetched(value: Renewal.Papers(card: card.value, isWaiting: all.value.contains { ["captured", "submitted"].contains($0.status) }), isSaved: card.isSaved || all.isSaved)
+    }
+
     func change(_ fields: WorkerChange, version: Int) async throws {
         let _: WorkerSaved = try await call("PATCH", "workers/\(me())", json(fields), version: version)
     }
@@ -195,8 +202,9 @@ actor AnkitaAPI {
 
     func consents() async throws -> [Consent] { try await call("GET", "workers/\(me())/consents") }
 
-    func sayYes(_ purpose: String) async throws {
-        let body = ConsentInput(purpose: purpose, noticeVersion: "worker-app-v1", language: language.rawValue, method: "app_tap",
+    /// `notice` is the version of the words the worker has just read or heard.
+    func sayYes(_ purpose: String, notice: String) async throws {
+        let body = ConsentInput(purpose: purpose, noticeVersion: notice, language: language.rawValue, method: "app_tap",
                                 givenAt: ISO8601DateFormatter().string(from: Date()))
         let _: Consent = try await call("POST", "workers/\(me())/consents", json(body))
     }

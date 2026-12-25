@@ -56,7 +56,7 @@ class ReceiptEraseRlsTest : EnrollmentTestBase() {
         assertTrue(r["sms_sent"].asBoolean()); assertFalse(r["replayed"].asBoolean()); assertEquals("te", r["language"].asText()); assertEquals("ACK-2026-555", r["reference_no"].asText())
         val msg = sms.lastTo(phone)!!.message
         val date = java.time.LocalDate.ofInstant(clock.now, Biz.IST).format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy"))
-        assertTrue(msg.contains("ACK-2026-555")); assertTrue(msg.contains(date)); assertTrue(msg.contains("సంక్షేమ"), msg)
+        assertTrue(msg.contains("ACK-2026-555")); assertTrue(msg.contains(date)); assertTrue(msg.startsWith("Ankita: ") && msg.contains("సంఖ్య"), msg)
         assertEquals(ReceiptTemplates.render("te", "ACK-2026-555", java.time.LocalDate.ofInstant(clock.now, Biz.IST)), msg)
         assertFalse(msg.contains(name) || msg.contains(name.substringBefore(' ')) || msg.contains(phone.drop(3)))
         // recorded without phone or text; audit has no phone either

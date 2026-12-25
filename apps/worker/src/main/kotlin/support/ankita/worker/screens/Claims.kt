@@ -136,7 +136,7 @@ fun ClaimStartScreen(code: String?, onBack: () -> Unit, onStarted: (String) -> U
         FullSheetConfirm(stringResource(R.string.w_claim_start_confirm, benefitName(chosen.schemeCode, chosen.name)), stringResource(R.string.w_start_claim), onConfirm = {
             scope.launch {
                 try {
-                    val claim = app.core.api.createClaim(ClaimCreateRequest(workerId = app.workerId ?: return@launch, schemeCode = chosen.schemeCode))
+                    val claim = app.core.api.createClaim(ClaimCreateRequest(workerId = app.workerId ?: return@launch, schemeCode = chosen.schemeCode, claimantType = "worker"))
                     onStarted(claim.id)
                 } catch (e: Exception) {
                     message = context.getString(ErrorText.of(e))

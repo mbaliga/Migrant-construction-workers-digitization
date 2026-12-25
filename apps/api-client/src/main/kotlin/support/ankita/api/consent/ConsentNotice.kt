@@ -18,9 +18,16 @@ data class ConsentNotice(val version: String, val languages: List<Text>) {
         val yes: String,
         val no: String,
         val parts: List<Part>,
+        /** The same for a worker who has a record already and says yes to one more thing in the app. */
+        val again: List<Part>,
     ) {
         /** Every line in order; true for a heading. */
-        val rows: List<Pair<String, Boolean>> get() = listOf(title to true) + parts.flatMap { p -> listOfNotNull(p.heading?.let { it to true }) + p.lines.map { it to false } }
+        val rows: List<Pair<String, Boolean>> get() = listOf(title to true) + lines(parts)
+
+        /** What the app shows before the yes: what it is for, and then the notice. */
+        fun rowsFor(purpose: String): List<Pair<String, Boolean>> = listOf(purpose to true, title to true) + lines(again)
+
+        private fun lines(of: List<Part>) = of.flatMap { p -> listOfNotNull(p.heading?.let { it to true }) + p.lines.map { it to false } }
 
         /** All of it in the order it is read out, the question last. */
         val spoken: List<String> get() = rows.map { it.first } + ask

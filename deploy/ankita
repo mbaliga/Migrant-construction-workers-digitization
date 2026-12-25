@@ -48,6 +48,15 @@ SELECT count(*) FROM erase_again WHERE done_at IS NULL;
 SQL
   } | dc exec -T postgres psql -qtA1 -v ON_ERROR_STOP=1 -U bocw -d bocw
 }
+end_sessions() { # the backup may know sign-ins and one-time codes that were ended since: everybody signs in again
+  dc exec -T postgres psql -qtA1 -v ON_ERROR_STOP=1 -U bocw -d bocw <<'SQL'
+SET app.role = 'system';
+UPDATE refresh_token SET revoked_at = now(), revoked_reason = 'restore' WHERE revoked_at IS NULL;
+UPDATE worker_signin_code SET revoked_at = now() WHERE revoked_at IS NULL AND used_at IS NULL;
+UPDATE tech_enrollment_code SET revoked_at = now() WHERE revoked_at IS NULL AND used_at IS NULL;
+DELETE FROM staff_ticket; DELETE FROM worker_choice; DELETE FROM otp_challenge;
+SQL
+}
 prune() { # the newest $KEEP archives, and none older than $KEEP days: the privacy page says how long a deleted record stays in a backup. The newest one always stays.
   local all newest; all="$(find "$BACKUPS" -maxdepth 1 -type f -name 'ankita-*.tar' | sort -r)"
   [ -n "$all" ] || return 0
@@ -251,8 +260,15 @@ T
     wait_api
     back=0
     [ ! -s "$DELETED" ] || back="$(delete_again < "$DELETED")"
+    end_sessions
     dc up -d
     say "Restored $src"
+    say "Everybody is signed out, and one-time codes that were not used yet are gone."
+    say "What changed after this backup was made ($(date -u -r "$src" '+%F %H:%M UTC')) is as it was before. Go through this list before anybody works with the server:"
+    say "  1. Access: on the office page, under People and roles, is anybody there who has left, or whose access was taken away or changed? A PIN that was changed is the old one again."
+    say "  2. Workers who changed their mobile number, or took back a permission: write the change down again, before the next SMS goes out."
+    say "  3. Records that were hidden after the backup are in sight again: hide them again."
+    say "  4. Forms, cards and claims from after the backup are not here: ask the field team what they sent."
     if [ "$known" != all ]; then
       say "WARNING: the database could not be read before it was replaced. Records deleted for good after ${known:-this backup was made} are back, and nothing here knows which."
       say "Ask every admin which records they deleted since then, and delete those again before anybody works with this server."

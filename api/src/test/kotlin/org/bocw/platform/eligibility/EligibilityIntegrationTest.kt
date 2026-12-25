@@ -349,10 +349,10 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         owner.update("UPDATE enrollment SET membership_term = '1y', valid_until = ?, renewal_due_on = ? WHERE id = ?", java.sql.Date.valueOf(today().plusDays(30)), java.sql.Date.valueOf(today()), w.enrollmentId)
         drainAll(); sms.clear()
         val me = workerToken(w.id)
-        val yes = get("/v1/workers/${w.id}/consents", me).expect(200).body().first { it["purpose"].asText() == "benefit_tracking" && it["withdrawn_at"].isNull }["id"].asText()
+        val yes = get("/v1/workers/${w.id}/consents", me).expect(200).body().first { it["purpose"].asText() == "benefit_tracking" && !it.hasNonNull("withdrawn_at") }["id"].asText()
         post("/v1/workers/${w.id}/consents/$yes/withdraw", me).expect(200); drainAll()
         val off = get("/v1/me/schemes", me).expect(200).body()
-        assertTrue(off.all { it["state"].asText() == "not_eligible" && it["reason_code"].asText() == "paused" && it["renewal_due_on"].isNull }, off.toString())
+        assertTrue(off.all { it["state"].asText() == "not_eligible" && it["reason_code"].asText() == "paused" && !it.hasNonNull("renewal_due_on") }, off.toString())
         nightly.run(); drainAll()
         assertTrue(sms.messagesTo(w.phone).isEmpty(), "no reminder after the no")
 

@@ -42,7 +42,9 @@ archives go on time even when a new one cannot be made (only the newest always s
 
 The ids of deleted records, and nothing else, are copied every ten minutes to `/opt/ankita/deleted-records.txt`, outside the database. `ankita restore`
 hides the records that came back before anybody can sign in, and the server deletes them again by itself. If the database could not be read before it
-was replaced, the command says since when the list may be incomplete: ask every admin what they deleted after that.
+was replaced, the command says since when the list may be incomplete: ask every admin what they deleted after that. A restore
+also signs everybody out and lists what somebody has to check by hand: access, mobile numbers, permissions and hidden records are as they were on the day of the
+backup.
 
 Backups stay on the same server, so also turn on the provider's automatic snapshots. A backup is useless without the two `BOCW_` keys from
 `ankita secrets`.

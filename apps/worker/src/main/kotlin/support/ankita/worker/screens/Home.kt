@@ -112,6 +112,8 @@ private fun reason(c: SchemeChip): String = when (c.reasonCode) {
     "lapsed" -> R.string.w_r_lapsed
     "age_exceeded" -> R.string.w_r_age_exceeded
     "age_unknown" -> R.string.w_r_age_unknown
+    "details_missing" -> R.string.w_r_details_missing
+    "paused" -> R.string.w_r_paused
     "no_nominee" -> R.string.w_r_no_nominee
     "no_dependant" -> R.string.w_r_no_dependant
     "condition_not_met" -> R.string.w_r_condition_not_met

@@ -100,7 +100,7 @@ fun WorkersScreen(onOpen: (String) -> Unit) {
     }
 }
 
-private fun may(app: FieldApp, capability: String) = capability in app.lastProfile?.capabilities.orEmpty()
+internal fun may(app: FieldApp, capability: String) = capability in app.lastProfile?.capabilities.orEmpty()
 
 private fun stepError(e: Exception): Int = when ((e as? ApiException)?.code) {
     "same_person" -> R.string.f_erase_same
@@ -343,6 +343,7 @@ private fun FindOnServer(onHidden: () -> Unit) {
         Text(stringResource(R.string.f_signin_code_note), style = MaterialTheme.typography.bodyMedium)
         SignInCodeStep(w.workerId)
         CardStep(w.workerId)
+        CaseStep(w.workerId)
         RecordSteps(w.workerId, onHidden = { found = found?.filter { it.workerId != w.workerId }; hidden = true; onHidden() })
         HorizontalDivider()
     }
@@ -412,6 +413,7 @@ fun WorkerDetailScreen(id: String, onBack: () -> Unit) {
             Text(stringResource(R.string.f_signin_code_note), style = MaterialTheme.typography.bodyMedium)
             SignInCodeStep(id)
             CardStep(id)
+            CaseStep(id)
             HorizontalDivider()
             RecordSteps(id, onHidden = onBack)
         }

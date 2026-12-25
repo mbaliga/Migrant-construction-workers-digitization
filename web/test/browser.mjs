@@ -117,6 +117,24 @@ try {
   const dated = (step, days) => card(async () => { await admin.js(`document.querySelector('.cardno [name=on]').value = new Date(Date.now() - ${days} * 864e5).toISOString().slice(0, 10); document.querySelector('.cardno [name=term]').value = '1y'`); await admin.click(`[data-step=${step}]`); });
   const shows = async (state) => { await t.js('location.reload()'); await t.see('.card-state'); if (!await t.js(`document.querySelector('.card-state').classList.contains('${state}')`)) throw new Error(`the worker does not see the card as ${state}: ` + await t.text('.card-state')); };
   await dated('right', 355); await shows('soon'); await dated('renewed', 1); await shows('ok'); await admin.fits('the open record'); ok('office: a date put right, and a card renewed');
+  // the case: what the short form left open, then a death, and the family's claim from the start to the money
+  const part = async (cls, go) => { await admin.js(`document.querySelectorAll('#one details .note').forEach((n) => n.remove()); document.querySelector('#one details.${cls}').open = true`); await go(); await admin.see(`#one details.${cls} .note`, `what was written down under ${cls}`); };
+  const set = (css, v) => admin.js(`document.querySelector(${JSON.stringify(css)}).value = ${JSON.stringify(v)}`);
+  await part('person', async () => { await set('.who [name=gender]', 'female'); await admin.click('.who .btn'); });
+  await part('person', async () => { await admin.fill('.kin [name=name]', 'Sample Child'); await set('.kin [name=relation]', 'son'); await admin.fill('.kin [name=age]', '9'); await set('.kin [name=school]', 'yes'); await admin.fill('.kin [name=class]', '4'); await admin.click('.kin .btn'); });
+  if (!/Sample Child, son, 9, goes to school, class 4/.test(await admin.text('.gone'))) throw new Error('the child is not in the family: ' + await admin.text('details.person'));
+  await part('person', async () => { await admin.fill('.nominee [name=name]', 'Sample Husband'); await set('.nominee [name=relation]', 'spouse'); await admin.fill('.nominee [name=age]', '36'); await admin.click('.nominee .btn'); });
+  await admin.fits('the open case'); ok('office: the person, the family and the nominee written down');
+  await admin.js(`document.querySelector('#one details.death').open = true`); await set('.died [name=on]', new Date().toISOString().slice(0, 10)); await admin.click('.died .btn'); await admin.see('.died .wrong:not(:empty)', 'a refusal without the certificate');
+  await part('death', async () => { await admin.click('.died [name=seen]'); await admin.click('.died .btn'); });
+  if (await admin.js(`!!document.querySelector('form.nominee')`)) throw new Error('the nominee can still be changed after the death');
+  await part('claims-of', () => admin.click('.start[data-code=DEATH_NATURAL] .btn')); for (const to of ['filed', 'under_review']) await part('claims-of', () => admin.click(`#one .claim [data-to=${to}]`));
+  await admin.click('#one .claim [data-to=paid]'); await admin.see('#one .claim .wrong:not(:empty)', 'a refusal without the amount'); await admin.fill('#one .claim [name=amount]', '11,111'); await admin.fill('#one .claim [name=ref]', 'B/2026/7'); await part('claims-of', () => admin.click('#one .claim [data-to=paid]'));
+  if (!/The board has paid it.*B\/2026\/7.*11,111/.test(await admin.text('#one .claim'))) throw new Error('the paid claim does not say so: ' + await admin.text('#one .claim'));
+  await part('claims-of', () => admin.click('.start[data-code=FUNERAL_EXPENSES] .btn')); await admin.click('[data-view=claims]'); await admin.see('.claims .claim'); await admin.fits('the claims page');
+  await admin.js(`(() => { const s = document.querySelector('[name=stage]'); s.value = 'draft'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  for (let i = 0; !/S\*\*\* P\*\*\*/.test(await admin.text('.claims li')); i++) { if (i > 40) throw new Error('the started claim is not on the list: ' + (await admin.text('.claims')).slice(0, 500)); await new Promise((r) => setTimeout(r, 200)); if (await admin.js(`!!document.querySelector('[data-from]:last-of-type')`)) await admin.js(`document.querySelector('.row [data-from]:last-of-type').click()`); }
+  ok("office: a death written down, and the nominee's claim from the start to the money");
 
   // hide, and bring back
   await t.js(`document.querySelector('#found .step').open = true`); await t.fill('#found [name=why]', 'entered twice'); await t.click('#found .step .btn'); await t.see('#found .found:not(:has(.btn))', 'the hidden record');

@@ -30,6 +30,10 @@
     <string name="w_b_funeral">अंतिम संस्कार</string>
     <string name="w_b_school">बच्चा के स्कूल</string>
     <string name="w_b_birth">बच्चा के जनम</string>
+    <string name="w_e_code">ई कोड गलत बा चाहे पुरान हो गइल बा।</string>
+    <string name="w_e_pin">फोन नंबर चाहे PIN गलत बा। रउआ कोड से भी आ सकेनी।</string>
+    <string name="w_code_again">कोड फेर से भेजीं</string>
+    <string name="w_consent_ask">हमनी के आदमी राउर फॉर्म भरे के बेरा रउआ से ई पूछी।</string>
     <string name="w_b_marriage">बियाह</string>
     <string name="w_b_pension">पेंशन</string>
     <string name="w_r_active">रउआ ई माँग सकेनी। फैसला बोर्ड करेला।</string>
@@ -42,6 +46,8 @@
     <string name="w_r_lapsed">कार्ड के तारीख बीत गइल बा। रिन्यू कराईं।</string>
     <string name="w_r_age_exceeded">राउर उमिर तय सीमा से जादे बा।</string>
     <string name="w_r_age_unknown">हमनी लगे राउर उमिर नइखे। हमनी के फोन करीं।</string>
+    <string name="w_r_details_missing">एकरा खातिर राउर पूरा जानकारी हमनी लगे नइखे। हमनी के फोन करीं।</string>
+    <string name="w_r_paused">रउआ एकरा के रोक देले बानी। फेर से देखे खातिर “हमार इजाजत” खोलीं आ हँ कहीं।</string>
     <string name="w_r_no_nominee">पहिले आपन नॉमिनी चुनीं।</string>
     <string name="w_r_no_dependant">कार्ड पर लिखल परिवार में से केहू पर ई लागू ना होला।</string>
     <string name="w_r_condition_not_met">एकर शर्त अभी रउआ पर लागू नइखे होत।</string>

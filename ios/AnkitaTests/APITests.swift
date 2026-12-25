@@ -149,10 +149,10 @@ final class APITests: XCTestCase {
         let track = try await api.consents().first { $0.purpose == "benefit_tracking" }!
         try await api.stop(track)
         let none = try await api.schemes().value
-        XCTAssertTrue(none.isEmpty)
-        try await api.sayYes("benefit_tracking")
+        XCTAssertTrue(!none.isEmpty && none.allSatisfy { $0.reasonCode == "paused" && SchemeState($0) == .unknown })
+        try await api.sayYes("benefit_tracking", notice: ConsentNotice.shared.version)
         let back = try await api.schemes().value
-        XCTAssertFalse(back.isEmpty)
+        XCTAssertTrue(back.contains { $0.stateChip == "active" || $0.stateChip == "renewal_due" })
 
         let worker = try await api.worker().value
         try await api.change(WorkerChange(presentAddress: "New camp"), version: worker.version)
