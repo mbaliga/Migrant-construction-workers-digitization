@@ -104,4 +104,4 @@ internal class TokenRefreshAuthenticator(
 }
 
 fun AuthTokens.toSession(nowMs: Long): Session =
-    Session(accessToken, refreshToken, role, nowMs + expiresIn * 1000)
+    Session(accessToken, refreshToken, role, nowMs + expiresIn * 1000, subject)

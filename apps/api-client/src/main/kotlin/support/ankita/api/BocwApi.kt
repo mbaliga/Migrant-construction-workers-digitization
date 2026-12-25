@@ -32,6 +32,7 @@ import support.ankita.api.signing.Signer
 import support.ankita.api.signing.TechLoginSigning
 import java.io.IOException
 import java.util.Base64
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /**
@@ -94,7 +95,13 @@ class BocwApi(
 
     /** A one-time code handed over by staff, for a worker without a phone of their own. */
     suspend fun codeLogin(code: String): AuthTokens =
-        login(send("POST", "/v1/auth/worker/code/login", body(WorkerCodeLoginBody(code)), auth = false))
+        login(send("POST", "/v1/auth/worker/code/login", body(WorkerCodeLoginBody(code, attempt)), auth = false)).also { attempt = UUID.randomUUID().toString() }
+
+    /** The code works once. When the answer gets lost on the way, the server takes the same code again from this phone, because it knows this word. */
+    @Volatile private var attempt = UUID.randomUUID().toString()
+
+    /** Who is signed in, as the sign-in itself said: no second call, which could get lost. */
+    fun signedInAs(): MeResponse? = tokens.current()?.let { s -> s.subject?.let { MeResponse(sub = it, role = s.role) } }
 
     suspend fun setPin(pin: String) = sendUnit("POST", "/v1/auth/worker/pin/set", body(PinSetBody(pin, tokens.current()?.refreshToken)))
 
@@ -236,6 +243,11 @@ class BocwApi(
     /** What became of the form at the board: `submitted`, or `rejected`. What an approval says goes to [card]. */
     suspend fun cardStep(enrollmentId: String, version: Int, status: String) {
         send<JsonObject>("PATCH", "/v1/enrollments/${seg(enrollmentId)}", body(CardStepBody(version, status)))
+    }
+
+    /** A form that was never sent is not going to the board. */
+    suspend fun takeFormBack(enrollmentId: String, reason: String) = withContext(Dispatchers.IO) {
+        execute(request("DELETE", url("/v1/enrollments/${seg(enrollmentId)}") { addQueryParameter("reason", reason) }, null, true, null)) { }
     }
 
     suspend fun consents(workerId: String): List<ConsentView> =

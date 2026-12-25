@@ -529,3 +529,9 @@ One line per decision, grouped by module. Newest decisions are appended to their
 - What the server has shortened is never put into a box to type in: a new bank account is typed whole and twice, a corrected name whole
 - When two people changed the same thing, the first change stands, the second person is asked to look again, and the office page shows what was not taken
 - A worker comes in by a form only, because only the form asks for their yes
+- A lost answer signs nobody out: the refresh token before works again while its successor was never used, and a code from staff works again for ten minutes from the same screen. A copied token is still found out as soon as both sides have asked
+- A worker's own collision waits on no list: they are told and save again. What waits for the office shows the worker, who sent it, what the record says now and what would change, and cannot be put on top of something newer
+- All eight languages of the Android worker app come from the shared texts, English, Telugu and Hindi too, so that no language says something else
+- A form that was filled in and is not going can be taken away with a reason. The board has not refused it, and no page says so
+- The figures count everybody, without names, and the privacy page says so. The permission to use details for a better service covers everything beyond counting; nothing uses it yet
+- Claims of a hidden record are not on the work lists

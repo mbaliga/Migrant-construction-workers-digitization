@@ -66,6 +66,7 @@ internal fun CardStep(workerId: String) {
     var on by remember(workerId) { mutableStateOf("") }
     var term by remember(workerId) { mutableStateOf("") }
     var no by remember(workerId) { mutableStateOf(false) }
+    var back by remember(workerId) { mutableStateOf<String?>(null) }
     var saved by remember(workerId) { mutableStateOf<Int?>(null) }
     var error by remember(workerId) { mutableStateOf<Int?>(null) }
     var busy by remember(workerId) { mutableStateOf(false) }
@@ -76,6 +77,7 @@ internal fun CardStep(workerId: String) {
         on = d.card?.enrolledOn?.takeIf { d.waiting?.status != "submitted" }?.let(BoardDate::write).orEmpty()
         term = (d.waiting?.takeIf { it.status == "submitted" } ?: d.card ?: d.newest)?.membershipTerm.orEmpty()
         no = false
+        back = null
         open = true
     }
     fun go(done: Int?, block: suspend () -> Unit) {
@@ -123,6 +125,12 @@ internal fun CardStep(workerId: String) {
         )
         if (way?.status == "captured") {
             BigButton(stringResource(R.string.f_card_sent), enabled = !busy, onClick = { go(R.string.f_card_waiting) { app.core.api.cardStep(way.id, way.version, "submitted") } })
+            val why = back
+            if (why == null) QuietButton(stringResource(R.string.f_card_back), enabled = !busy, onClick = { back = "" })
+            else {
+                InputField(why, { back = it.take(200) }, stringResource(R.string.f_step_reason))
+                QuietButton(stringResource(R.string.f_card_back_sure), enabled = !busy && why.trim().length >= 3, onClick = { go(R.string.f_card_back_done) { app.core.api.takeFormBack(way.id, why.trim()) } })
+            }
             if (card != null) Text(stringResource(R.string.f_card_wrong_now), style = MaterialTheme.typography.bodyLarge)
         }
         if (way?.status != "captured" || card != null) {

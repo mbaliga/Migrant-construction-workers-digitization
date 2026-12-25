@@ -280,6 +280,14 @@ class EnrollmentController(
         return conflicts.guard("enrollment", id, r.version, mapper.patchOf(r)) { enrollments.patch(id, r) }
     }
 
+    @org.springframework.web.bind.annotation.DeleteMapping("/v1/enrollments/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(
+        summary = "This form is not going to the board",
+        description = "Takes away a form that was filled in and not sent yet, with a `reason` (3-200 characters). 409 `form_sent_already` once it has gone. Audit logged.",
+    )
+    fun takeBack(@PathVariable id: UUID, @RequestParam("reason", required = false) reason: String?) = enrollments.takeBack(id, reason)
+
     @PostMapping("/v1/enrollments/{id}/receipt")
     @Operation(
         summary = "Send the acknowledgement SMS to the worker",

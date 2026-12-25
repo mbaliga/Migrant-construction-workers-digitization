@@ -74,6 +74,8 @@ actor AnkitaAPI {
     private let cache: AnswerCache
     private var language = Language.en
     private var refreshing: Task<Session?, Error>?
+    /// A code from staff works once. When the answer gets lost on the way, the server takes the same code again from this phone, because it knows this word.
+    private var attempt = UUID().uuidString
     private var onSignedOut: (@Sendable () -> Void)?
 
     init(base: URL, transport: Transport, store: SessionStore, cache: AnswerCache) {
@@ -93,7 +95,7 @@ actor AnkitaAPI {
     private struct PhonePin: Codable { var phone: String; var pin: String }
     private struct CardPin: Codable { var registrationNo: String; var pin: String }
     private struct Choice: Codable { var choiceTicket: String; var lastDigits: String?; var pin: String? }
-    private struct StaffCode: Codable { var code: String }
+    private struct StaffCode: Codable { var code: String; var attempt: String }
     private struct Pin: Codable { var pin: String; var refreshToken: String? }
     private struct PinReset: Codable { var phone: String; var code: String; var newPin: String }
     private struct Refresh: Codable { var refreshToken: String }
@@ -126,7 +128,9 @@ actor AnkitaAPI {
 
     /// A one-time code that Ankita's staff gave to a worker without a phone.
     func signIn(staffCode: String) async throws -> Bool {
-        try await finish(call("POST", "auth/worker/code/login", json(StaffCode(code: staffCode)), signedIn: false))
+        let done = try await finish(call("POST", "auth/worker/code/login", json(StaffCode(code: staffCode, attempt: attempt)), signedIn: false))
+        attempt = UUID().uuidString
+        return done
     }
 
     func setPin(_ pin: String) async throws {
@@ -140,6 +144,11 @@ actor AnkitaAPI {
     private func finish(_ tokens: AuthTokens) async throws -> Bool {
         cache.clear()
         store.session = Session(accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, role: tokens.role)
+        // the sign-in says whose it is: a second call could get lost, and a code from staff is spent by then
+        if tokens.role == "worker", let subject = tokens.subject {
+            store.workerId = subject
+            return true
+        }
         do {
             let me: Me = try await call("GET", "auth/me")
             guard me.role == "worker" else {

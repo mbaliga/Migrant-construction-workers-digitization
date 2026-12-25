@@ -10,6 +10,7 @@ data class Session(
     val refreshToken: String?,
     val role: String,
     val accessExpiresAtMs: Long,
+    val subject: String? = null,
 )
 
 interface TokenStore {

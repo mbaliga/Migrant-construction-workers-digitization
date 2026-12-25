@@ -145,8 +145,16 @@ class RecordsApiTest : EnrollmentTestBase() {
         post("/v1/auth/refresh", null, mapOf("refresh_token" to lost.refreshToken)).expect(401)       // the phone they had before
         assertEquals(s.reg(3), mine(login).expect(200).body()["registration_no"].asText())
         use(code).expect(401)
+        // the answer got lost on a weak network: the same screen may ask again, and nobody else
+        val once = post("/v1/workers/$balaiah/sign-in-code", hydToken()).expect(201).body()["code"].asText()
+        fun send(attempt: String) = post("/v1/auth/worker/code/login", null, mapOf("code" to once, "attempt" to attempt))
+        send("screen-one-of-this-phone").expect(200)
+        assertEquals(balaiah.toString(), send("screen-one-of-this-phone").expect(200).body()["subject"].asText())
+        send("screen-of-another-phone").expect(401); use(once).expect(401)
+        owner.update("UPDATE worker_signin_code SET used_at = now() - interval '11 minutes' WHERE worker_id = ? AND used_at IS NOT NULL", balaiah)
+        send("screen-one-of-this-phone").expect(401)
         post("/v1/workers/$balaiah/sign-in-code", wglToken()).expect(404)     // another district
-        assertEquals(2, auditCountFor("worker.sign_in_code", balaiah))
+        assertEquals(3, auditCountFor("worker.sign_in_code", balaiah))
         assertEquals(0, owner.queryForObject("SELECT count(*) FROM worker_signin_code WHERE worker_id = ? AND encode(code_hash, 'escape') LIKE ?", Int::class.java, balaiah, "%$code%"))
     }
 
@@ -278,8 +286,14 @@ class RecordsApiTest : EnrollmentTestBase() {
         val count = { get("/v1/records/summary", superToken()).expect(200).body()["total"].let { it["to_send"].asInt() to it["waiting"].asInt() } }; val was = count()
         val form = post("/v1/workers/$balaiah/enrollments", tech.token, mapOf("membership_term" to "1y")).expect(201).body()["enrollment"]
         val row = onList("filled")!!; assertEquals("approved", row["card_status"].asText()); assertEquals("filled", row["form_on_its_way"].asText()); assertEquals(was.first + 1, count().first)
-        owner.update("UPDATE enrollment SET status = 'submitted' WHERE id = ?", UUID.fromString(form["id"].asText()))
+        // it is not going after all: off the list, and a new one can be made
+        delete("/v1/enrollments/${form["id"].asText()}", tech.token).expect(422)
+        delete("/v1/enrollments/${form["id"].asText()}", tech.token, "reason" to "changed their mind").expect(204)
+        org.junit.jupiter.api.Assertions.assertNull(onList("filled")); assertEquals(was, count())
+        val sent = post("/v1/workers/$balaiah/enrollments", tech.token, mapOf("membership_term" to "1y")).expect(201).body()["enrollment"]["id"].asText()
+        owner.update("UPDATE enrollment SET status = 'submitted' WHERE id = ?", UUID.fromString(sent))
         org.junit.jupiter.api.Assertions.assertNull(onList("filled")); assertEquals(was.first to was.second + 1, count())
+        assertEquals("form_sent_already", delete("/v1/enrollments/$sent", tech.token, "reason" to "too late").expect(409).body()["code"].asText())
     }
 
     @Test

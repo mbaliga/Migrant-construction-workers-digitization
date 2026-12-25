@@ -49,6 +49,10 @@ backup.
 A restore loads the backup beside the database that is there and only then puts it in its place, so a damaged file changes nothing. What was there before
 is kept as `before-restore-….tar` for 7 days, and `ankita restore` with that file goes back to it. This needs free disk space of about twice the data.
 
+To move to another machine: stop the old server (`docker compose` down, or switch the machine off), and copy three files from it to `/opt/ankita` on the new one
+**before** the first `ankita up` there: `beta.env` (the keys), `deleted-records.txt` (what must not come back) and the newest backup. Then run `ankita up`, and
+`ankita restore FILE`. Without `deleted-records.txt` nothing on the new machine knows which records were deleted after the backup, and the restore says so.
+
 Backups stay on the same server, so also turn on the provider's automatic snapshots. A backup is useless without the two `BOCW_` keys from
 `ankita secrets`.
 

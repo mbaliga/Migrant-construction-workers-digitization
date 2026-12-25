@@ -183,10 +183,13 @@
     <string name="f_card_step">The card</string>
     <string name="f_card_filled">The form is filled in. Nobody has written down yet that it went to the board.</string>
     <string name="f_card_sent">It has gone to the board</string>
+    <string name="f_card_back">This form is not going</string>
+    <string name="f_card_back_sure">Yes, take the form away</string>
+    <string name="f_card_back_done">The form is taken away. You can fill in a new one at any time.</string>
     <string name="f_card_date">Date on the card: approved or renewed on, like 25-12-2026</string>
     <string name="f_card_date_wrong">Write a day that has been, like 25-12-2026</string>
     <string name="f_card_yes">The board has approved it</string>
-    <string name="f_card_yes_done">Written down. Their benefits open now, and they can sign in with this number and their PIN.</string>
+    <string name="f_card_yes_done">Written down. They can sign in with this number and their PIN. Under “Benefits and claims” you see what is open now, and what opens later.</string>
     <string name="f_card_no_answer">The board has refused it</string>
     <string name="f_card_no_sure">Yes, refused: write it down</string>
     <string name="f_card_until">Approved. The card is good until %1$s.</string>

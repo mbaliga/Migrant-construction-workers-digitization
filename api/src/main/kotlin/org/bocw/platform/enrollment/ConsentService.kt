@@ -128,7 +128,7 @@ class ConsentService(
     }
 
     /**
-     * Withdrawal. `research` has no further effect. `benefit_tracking` withdrawn by the worker's own consent moves an ACTIVE worker back to
+     * Withdrawal. `research` has no further effect: nothing uses it yet, and the figures count everybody without names, as the privacy page says. `benefit_tracking` withdrawn by the worker's own consent moves an ACTIVE worker back to
      * `draft` (no tracking, no eligibility; a new consent re-activates). `enrollment` cannot be withdrawn: it is the legal basis of the record,
      * the worker asks for erasure instead (409 `withdrawal_not_supported`). Idempotent.
      */

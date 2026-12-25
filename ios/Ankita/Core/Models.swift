@@ -14,6 +14,8 @@ struct AuthTokens: Codable {
     var refreshToken: String?
     var expiresIn: Int?
     var role: String
+    /// Whose sign-in this is.
+    var subject: String?
 }
 
 struct Me: Codable {

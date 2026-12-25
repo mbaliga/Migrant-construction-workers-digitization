@@ -167,4 +167,10 @@ expect 200 "with their schemes" "$URL/v1/me/schemes" -H "authorization: Bearer $
 
 echo "== a second 'up' keeps the data"
 "$A" up | tee "$T/up"; grep -q 'already loaded' "$T/up"
+
+echo "== the same backup on another server, set up after it was made"
+dc exec -T postgres psql -q -U bocw -d bocw -c 'UPDATE flyway_schema_history SET installed_on = now()'
+"$A" restore "$good" | tee "$T/restore"
+if ! grep -q 'comes from another server' "$T/restore" || ! grep -q 'What was here before is in' "$T/restore" || grep -q 'could not be read before' "$T/restore"; then echo "FAIL: nobody hears that deleted records may be back"; exit 1; fi
+wait_up; [ "$(bundles)" = "$b" ] || { echo "FAIL: bundle count changed"; exit 1; }; echo "ok   a backup from another server says so"
 echo; echo "BETA STACK OK"

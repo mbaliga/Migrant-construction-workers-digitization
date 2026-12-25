@@ -72,11 +72,11 @@ class WorkerAuthController(
     @PostMapping("/code/login")
     @Operation(
         summary = "Sign in with a one-time code from Ankita's staff",
-        description = "For a worker without a usable mobile. The code (POST /v1/workers/{id}/sign-in-code) works once, for 24 hours; 401 `invalid_code` otherwise. " +
+        description = "For a worker without a usable mobile. The code (POST /v1/workers/{id}/sign-in-code) works once, for 24 hours; 401 `invalid_code` otherwise. `attempt` lets the same screen ask again when the answer got lost. " +
             "Staff give it after a phone is lost too, so every earlier sign-in of the worker ends. Offer to set a PIN straight away: from then on the worker signs in with registration number and PIN.",
     )
     fun codeLogin(@Valid @RequestBody body: WorkerCodeLoginBody): AuthTokens {
-        val worker = records.redeem(body.code)
+        val worker = records.redeem(body.code, body.attempt)
         tokens.revokeForSubject("worker", worker, "staff_code")
         return login(worker, "staff_code")
     }

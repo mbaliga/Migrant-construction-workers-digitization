@@ -17,7 +17,7 @@ for app in worker field; do
   "$adb" logcat -c
   "$adb" shell am start -W -n "$id/support.ankita.$app.MainActivity" | grep -E 'Status|TotalTime'
   sleep 6; shot "$app"
-  grep -q 'Beta: sample data only' "shots/$app.xml" || { echo "::error::$app does not show the beta notice"; bad=1; }
+  grep -q 'Trial app. Do not type anyone' "shots/$app.xml" || { echo "::error::$app does not show the beta notice"; bad=1; }
   if [ "$app" = worker ]; then
     tap తెలుగు shots/worker.xml; sleep 2; shot worker-te
     "$adb" shell am force-stop "$id"; "$adb" shell pm clear "$id" > /dev/null; "$adb" shell am start -W -n "$id/support.ankita.$app.MainActivity" > /dev/null; sleep 3
@@ -29,7 +29,7 @@ for app in worker field; do
       "$adb" shell am force-stop "$id"; "$adb" shell pm clear "$id" > /dev/null; "$adb" shell am start -W -n "$id/support.ankita.$app.MainActivity" > /dev/null; sleep 3
     done
     tap English shots/worker.xml; sleep 2; shot worker-phone
-    tap 'New SIM? Sign in with your PIN' shots/worker-phone.xml; sleep 1; shot worker-pin
+    tap 'New SIM? Use your PIN' shots/worker-phone.xml; sleep 1; shot worker-pin
   else
     tap 'Sign in with your mobile number' shots/field.xml; sleep 1; shot field-phone
     grep -q 'text="Mobile number"' shots/field-phone.xml || { echo "::error::field does not ask for the mobile number"; bad=1; }

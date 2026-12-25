@@ -1,15 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Written by apps/tools/worker_texts.py from the words of the iPhone app and the website. Change them there, then run it. -->
 <resources>
-    <string name="core_beta_notice">Beta: sample data only. Do not enter anyone\'s real details.</string>
+    <string name="core_beta_notice">Trial app. Do not type anyone\'s real details.</string>
     <string name="core_listen">Listen</string>
     <string name="core_stop">Stop</string>
     <string name="core_back">Back</string>
     <string name="core_retry">Try again</string>
-    <string name="core_take_me_back">Take me back</string>
+    <string name="core_take_me_back">No, go back</string>
+    <string name="core_offline_saved">No signal. This is what your phone saved.</string>
+    <string name="core_err_offline">No signal. Try again later.</string>
+    <string name="core_err_session">Please sign in again.</string>
+    <string name="core_err_forbidden">You cannot do this.</string>
+    <string name="core_err_not_found">This is not here.</string>
+    <string name="core_err_conflict">Someone else changed this. Look at it once more, then save again.</string>
+    <string name="core_err_validation">Something you typed is not right. Look again.</string>
+    <string name="core_err_rate_limited">Too many tries. Wait a little.</string>
+    <string name="core_err_generic">Something went wrong. Try again.</string>
+    <string name="core_name">Ankita</string>
     <string name="core_on_this_phone">On this phone</string>
     <string name="core_cloud">Cloud</string>
     <string name="core_up_to_date">Up to date</string>
-    <string name="core_offline_saved">No signal: showing what is saved on this phone</string>
     <string name="core_offline_queued">No signal: %1$d changes will send later</string>
     <string name="core_queued">%1$d changes waiting to send</string>
     <string name="core_emulation_banner">Viewing as %1$s · read-only · %2$s left</string>
@@ -17,18 +27,9 @@
     <string name="core_biometric_title">Confirm it is you</string>
     <string name="core_biometric_subtitle">Touch the fingerprint sensor to sign</string>
     <string name="core_cancel">Cancel</string>
-    <string name="core_err_offline">No signal. Your data is safe on this phone; try again when you have signal.</string>
-    <string name="core_err_session">Please sign in again.</string>
     <string name="core_err_biometric_cancelled">Fingerprint check was cancelled.</string>
     <string name="core_err_biometric_unavailable">This phone needs a fingerprint or screen lock set up first.</string>
     <string name="core_err_read_only">View-as-tech is read-only.</string>
     <string name="core_err_device_revoked">This phone was removed by the office. Ask for a new invite.</string>
-    <string name="core_err_forbidden">You are not allowed to do this.</string>
-    <string name="core_err_not_found">Not found.</string>
-    <string name="core_err_conflict">Someone else changed this. Look at it once more, then save again.</string>
-    <string name="core_err_validation">Please check the highlighted details.</string>
-    <string name="core_err_rate_limited">Too many tries. Please wait a little.</string>
     <string name="core_err_not_configured">This sign-in is not set up yet.</string>
-    <string name="core_err_generic">Something went wrong. Please try again.</string>
-    <string name="core_name">Ankita</string>
 </resources>

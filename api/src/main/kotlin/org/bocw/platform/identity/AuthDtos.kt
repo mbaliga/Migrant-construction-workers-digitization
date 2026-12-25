@@ -33,7 +33,11 @@ data class WorkerChoiceBody(
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
-data class WorkerCodeLoginBody(@field:NotBlank @field:Size(max = 32) @field:Schema(example = "K7M2Q-9XH4P") val code: String = "")
+data class WorkerCodeLoginBody(
+    @field:NotBlank @field:Size(max = 32) @field:Schema(example = "K7M2Q-9XH4P") val code: String = "",
+    @field:Size(min = 16, max = 64) @field:Schema(description = "Made up by the app, the same for every try from one screen. When the answer to a right code gets lost, the same code with the same `attempt` works once more within ten minutes")
+    val attempt: String? = null,
+)
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class PinSetBody(

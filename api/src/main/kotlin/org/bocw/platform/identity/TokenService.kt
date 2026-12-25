@@ -20,13 +20,14 @@ import org.springframework.stereotype.Service
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 @JsonInclude(JsonInclude.Include.NON_NULL)
-@Schema(description = "Token pair. Send `access_token` as `Authorization: Bearer ...`; exchange `refresh_token` at /v1/auth/refresh (single use, rotated).")
+@Schema(description = "Token pair. Send `access_token` as `Authorization: Bearer ...`; exchange `refresh_token` at /v1/auth/refresh (rotated; the one before works again only while the new one was never used, so that a lost answer signs nobody out).")
 data class AuthTokens(
     val accessToken: String,
     val expiresIn: Long,
     val refreshToken: String,
     val tokenType: String = "Bearer",
     val role: String,
+    @field:Schema(description = "Whose sign-in this is: the id of the worker, or of the member of staff") val subject: java.util.UUID,
 )
 
 /** Access tokens (JWT) + opaque refresh tokens stored hashed, rotated on use, revoked per family/device/subject. */
@@ -71,25 +72,32 @@ class TokenService(
             id, familyId, kindOf(p.role), p.subject, p.deviceId, sha256(token.toByteArray()), ts(now), ts(now.plus(refreshTtl(p.role))),
         )
         if (replacesId != null) jdbc.update("UPDATE refresh_token SET replaced_by = ? WHERE id = ?", id, replacesId)
-        return AuthTokens(access.token, Duration.between(now, access.expiresAt).seconds, token, role = p.role.wire)
+        return AuthTokens(access.token, Duration.between(now, access.expiresAt).seconds, token, role = p.role.wire, subject = p.subject)
     }
 
-    private class Stored(val id: UUID, val family: UUID, val kind: String, val subject: UUID, val device: UUID?, val expiresAt: java.time.Instant, val used: Boolean, val revoked: Boolean)
+    private class Stored(val id: UUID, val family: UUID, val kind: String, val subject: UUID, val device: UUID?, val expiresAt: java.time.Instant, val used: Boolean, val revoked: Boolean, val next: UUID?)
 
-    /** Rotates [refreshToken]. Presenting an already-rotated token is treated as theft: the whole family is revoked. */
+    /**
+     * Rotates [refreshToken]. On a weak network the answer can get lost after the token was used: the phone then sends the same one again. As long as the
+     * token that took its place was never used, it is replaced once more and the unused one stops working. Everything else that comes back a second time
+     * is treated as theft, and the whole family is revoked: a stolen copy is found out as soon as both the thief and the phone have asked.
+     */
     fun refresh(refreshToken: String): AuthTokens {
         val hash = sha256(refreshToken.toByteArray())
         val row = jdbc.query(
-            "SELECT id, family_id, subject_kind, subject_id, device_id, expires_at, used_at IS NOT NULL, revoked_at IS NOT NULL FROM refresh_token WHERE token_hash = ?",
+            "SELECT id, family_id, subject_kind, subject_id, device_id, expires_at, used_at IS NOT NULL, revoked_at IS NOT NULL, replaced_by FROM refresh_token WHERE token_hash = ?",
             { rs, _ ->
                 Stored(
                     rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getString(3), rs.getObject(4, UUID::class.java),
-                    rs.getObject(5, UUID::class.java), rs.getTimestamp(6).toInstant(), rs.getBoolean(7), rs.getBoolean(8),
+                    rs.getObject(5, UUID::class.java), rs.getTimestamp(6).toInstant(), rs.getBoolean(7), rs.getBoolean(8), rs.getObject(9, UUID::class.java),
                 )
             }, hash,
         ).firstOrNull() ?: throw invalid()
         if (row.revoked) throw invalid()
-        if (row.used) {
+        // the update that takes the unused successor out is also the lock: of two askers only one gets on
+        val again = row.used && row.next != null && clock.instant().isBefore(row.expiresAt) &&
+            jdbc.update("UPDATE refresh_token SET used_at = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL", ts(clock.instant()), row.next) == 1
+        if (row.used && !again) {
             revokeFamily(row.family, "reuse_detected")
             log.warn("refresh token reuse detected, family revoked kind={}", row.kind)
             throw invalid()
@@ -101,7 +109,7 @@ class TokenService(
             throw invalid()
         }
         // single-use: only one concurrent caller wins the rotation
-        val won = jdbc.update("UPDATE refresh_token SET used_at = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL", ts(clock.instant()), row.id)
+        val won = if (again) 1 else jdbc.update("UPDATE refresh_token SET used_at = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL", ts(clock.instant()), row.id)
         if (won != 1) {
             revokeFamily(row.family, "reuse_detected")
             throw invalid()

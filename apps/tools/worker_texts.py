@@ -5,8 +5,8 @@ same thing everywhere and a native speaker checks a line once.
     python3 apps/tools/worker_texts.py            write apps/{worker,core-android}/src/main/res/values*/shared_texts.xml
     python3 apps/tools/worker_texts.py --check    fail when they do not match (the Android workflow runs this)
 
-Kannada, Odia, Tamil, Urdu and Bhojpuri come from here completely. English, Telugu and Hindi keep their own strings.xml and get only the lines
-in NEW. Lines that no other page has are in worker_texts.json.
+All eight languages come from here completely, so that no language says something else than the others. Lines that no other page has are in
+worker_texts.json.
 """
 import json, os, re, sys
 from xml.sax.saxutils import escape
@@ -14,7 +14,6 @@ from xml.sax.saxutils import escape
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..')
 load = lambda *p: json.load(open(os.path.join(root, *p), encoding='utf-8'))
 LANGS = {'en': 'values', 'te': 'values-te', 'hi': 'values-hi', 'ur': 'values-ur', 'or': 'values-or', 'ta': 'values-ta', 'kn': 'values-kn', 'bho': 'values-b+bho'}
-FULL = ['ur', 'or', 'ta', 'kn', 'bho']
 own = load('apps/tools/worker_texts.json')
 
 # Android name: where the line comes from. i the iPhone app, w the sign-in pages, s the website; several are put one after the other.
@@ -70,10 +69,6 @@ CORE = {
 }
 
 
-def names(path):
-    return re.findall(r'<string name="(\w+)">', open(os.path.join(root, path), encoding='utf-8').read())
-
-
 def line(lang, name, src, texts):
     if src == 'o':
         return own[lang][name]
@@ -96,13 +91,7 @@ def main():
     made = {}
     for lang, folder in LANGS.items():
         texts = {'i': load(f'ios/Ankita/Text/{lang}.json'), 'w': load(f'web/src/text/{lang}.json'), 's': load(f'site/src/text/{lang}.json')}
-        for app, mine in (('worker', {**NEW, **(WORKER if lang in FULL else {})}), ('core-android', CORE if lang in FULL else {})):
-            if not mine:
-                continue
-            if lang in FULL:
-                want = set(names(f'apps/{app}/src/main/res/values/strings.xml')) | (set(NEW) if app == 'worker' else set())
-                if want != set(mine):
-                    sys.exit(f'{app}: without a line in worker_texts.py: {sorted(want - set(mine))}; not in values/strings.xml: {sorted(set(mine) - want)}')
+        for app, mine in (('worker', {**NEW, **WORKER}), ('core-android', CORE)):
             made[f'apps/{app}/src/main/res/{folder}/shared_texts.xml'] = xml((k, line(lang, k, src, texts)) for k, src in mine.items())
     wrong = []
     for path, text in made.items():
@@ -115,7 +104,7 @@ def main():
             open(p, 'w', encoding='utf-8').write(text)
     if wrong:
         sys.exit('run apps/tools/worker_texts.py; out of date: ' + ', '.join(wrong))
-    print(f'{len(made)} files, {len(NEW) + len(WORKER) + len(CORE)} lines in each of {len(FULL)} languages')
+    print(f'{len(made)} files, {len(NEW) + len(WORKER) + len(CORE)} lines in each of {len(LANGS)} languages')
 
 
 main()

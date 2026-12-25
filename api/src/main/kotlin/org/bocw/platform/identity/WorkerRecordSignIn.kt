@@ -166,14 +166,19 @@ class WorkerRecordSignIn(
         return IssuedCode(raw.chunked(5).joinToString("-"), expires)
     }
 
-    /** Single use. The code names the worker by itself: ten letters and digits from an alphabet of 31, stored as a keyed hash. */
-    fun redeem(typed: String): UUID {
+    /**
+     * Single use. The code names the worker by itself: ten letters and digits from an alphabet of 31, stored as a keyed hash.
+     * [attempt]: a secret of the screen that sends it. On a weak network the answer can get lost after the code was used, and the worker has no other one.
+     */
+    fun redeem(typed: String, attempt: String? = null): UUID {
         val now = ts(clock.instant())
         val code = typed.uppercase().filter { it.isLetterOrDigit() }
+        val screen = attempt?.let { blind.hash("worker_signin_screen", it) }
         return rls.run(RlsContext.system()) {
             jdbc.query(
-                "UPDATE worker_signin_code SET used_at = ? WHERE code_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ? RETURNING worker_id",
-                { rs, _ -> rs.getObject(1, UUID::class.java) }, now, codeHash(code), now,
+                """UPDATE worker_signin_code SET used_at = coalesce(used_at, ?), used_by_hash = ? WHERE code_hash = ? AND revoked_at IS NULL AND expires_at > ?
+                      AND (used_at IS NULL OR (used_by_hash = ? AND used_at > ?)) RETURNING worker_id""",
+                { rs, _ -> rs.getObject(1, UUID::class.java) }, now, screen, codeHash(code), now, screen, ts(clock.instant().minus(SAME_SCREEN)),
             ).firstOrNull()
         } ?: throw UnauthorizedException("Invalid or expired code", "invalid_code")
     }
@@ -188,6 +193,7 @@ class WorkerRecordSignIn(
         /** How many people's PINs one try is compared with; checking a PIN is slow on purpose. */
         private const val MOST_ON_ONE_MOBILE = 10
         val CODE_TTL: Duration = Duration.ofHours(24)
+        val SAME_SCREEN: Duration = Duration.ofMinutes(10)
 
         /** The importer and the sign-in must index a registration number the same way. */
         fun registrationIndex(blind: BlindIndex, key: String): ByteArray = blind.hash("registration", key)

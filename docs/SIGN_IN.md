@@ -14,12 +14,15 @@ JSON in and out, `snake_case`. Null fields are left out. Errors are `application
 ## Tokens (everyone)
 
 ```json
-{ "access_token": "eyJ…", "expires_in": 900, "refresh_token": "…", "token_type": "Bearer", "role": "worker" }
+{ "access_token": "eyJ…", "expires_in": 900, "refresh_token": "…", "token_type": "Bearer", "role": "worker", "subject": "<id of the worker or member of staff>" }
 ```
 
 - Send `Authorization: Bearer <access_token>`. It lives 15 minutes.
-- `POST /v1/auth/refresh {refresh_token}` returns a new pair. **A refresh token works once.** Using one twice ends the whole session
+- `POST /v1/auth/refresh {refresh_token}` returns a new pair. **A refresh token works once.** The one before works again only as long as the
+  new one was never used, because an answer can get lost on a weak network; the unused one stops working then. Any other second use ends the whole session
   (`401 invalid_refresh_token`), so run one refresh at a time and store the new pair before using it.
+- `POST /v1/auth/worker/code/login {code, attempt?}`: a code from staff works once. With the same `attempt` (a random word made by the app) the same
+  code is taken again for ten minutes, for the same reason. Take the worker's id from `subject`; no second call is needed.
 - Refresh tokens last 30 days for a worker, 7 days for a field tech, 12 hours for office staff.
 - `POST /v1/auth/logout {refresh_token}` needs the access token as well. Clear local state even when it fails.
 - A `401` on any other call: refresh once, repeat the call once, then go back to sign-in.

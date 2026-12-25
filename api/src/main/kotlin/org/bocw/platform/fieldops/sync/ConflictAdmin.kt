@@ -38,6 +38,9 @@ data class ConflictItem(
     val id: UUID, val entity: String, val entityId: UUID, val regionId: UUID?, val baseVersion: Int?, val serverVersion: Int?, val status: String,
     val submittedBy: UUID?, val submittedRole: String?, val techId: UUID?, val deviceId: UUID?, val patchFields: List<String>,
     val resolution: String?, val resolvedBy: UUID?, val resolvedAt: Instant?, val createdAt: Instant,
+    val workerId: UUID? = null,
+    @field:Schema(description = "Initials of the worker whose record it is") val workerName: String? = null, val workerDistrict: String? = null,
+    @field:Schema(description = "Employee code of the field tech who sent it") val techCode: String? = null,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -48,6 +51,8 @@ data class ConflictDetail(
     val conflict: ConflictItem, val currentVersion: Int?,
     @field:Schema(description = "The rejected client patch; null unless the caller passes `reason` and holds `view_pii` (it can hold personal data)") val proposedPatch: JsonNode?,
     val masked: Boolean,
+    @field:Schema(description = "What the record says now in the same fields; null under the same conditions as the patch. A bank account shows its last digits only, here and in the patch") val currentValues: JsonNode? = null,
+    @field:Schema(description = "true: the record was changed again after this item was made, and `apply_client` is refused (409 `changed_since`)") val changedSince: Boolean = false,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -66,10 +71,13 @@ class ConflictAdminService(
     private val conflicts: ConflictService,
     private val patcher: EntityPatcher,
     private val audit: AuditService,
+    private val columns: org.bocw.platform.crypto.EncryptedColumns,
     private val clock: Clock,
 ) {
     private val select = """SELECT id, entity, entity_id, region_id, base_version, server_version, status, submitted_by, submitted_role, tech_id, device_id, patch_fields,
-        resolution, resolved_by, resolved_at, created_at, worker_id, client_payload_enc FROM conflict_review"""
+        resolution, resolved_by, resolved_at, created_at, worker_id, client_payload_enc,
+        (SELECT w.full_name_enc FROM worker w WHERE w.id = conflict_review.worker_id AND w.deleted_at IS NULL), (SELECT w.present_district FROM worker w WHERE w.id = conflict_review.worker_id),
+        (SELECT t.employee_code FROM field_tech t WHERE t.id = conflict_review.tech_id) FROM conflict_review"""
 
     private class Row(val item: ConflictItem, val workerId: UUID?, val enc: ByteArray?)
 
@@ -79,9 +87,27 @@ class ConflictAdminService(
             rs.getInt(6).takeUnless { rs.wasNull() }, rs.getString(7), rs.getObject(8, UUID::class.java), rs.getString(9), rs.getObject(10, UUID::class.java),
             rs.getObject(11, UUID::class.java), (rs.getArray(12).array as Array<*>).map { it.toString() }, rs.getString(13), rs.getObject(14, UUID::class.java),
             rs.getTimestamp(15)?.toInstant(), rs.getTimestamp(16).toInstant(),
+            rs.getObject(17, UUID::class.java), nameOf(rs.getObject(17, UUID::class.java), rs.getBytes(19)), rs.getString(20), rs.getString(21),
         ),
         rs.getObject(17, UUID::class.java), rs.getBytes(18),
     )
+
+    private fun nameOf(worker: UUID?, enc: ByteArray?): String? = if (worker == null || enc == null) null else try {
+        columns.forRow("worker", worker, worker).dec("full_name_enc", enc)?.let(org.bocw.platform.enrollment.Masking::name)
+    } catch (e: org.bocw.platform.crypto.CryptoException) { null }
+
+    /** Everywhere else in a record a bank account shows its last digits only. */
+    private fun shorten(n: JsonNode?): JsonNode? {
+        when (n) {
+            is ObjectNode -> {
+                n.get("bank_account")?.takeIf { it.isTextual }?.let { n.put("bank_account", org.bocw.platform.enrollment.Masking.tail(it.asText())) }
+                n.forEach { shorten(it) }
+            }
+            is com.fasterxml.jackson.databind.node.ArrayNode -> n.forEach { shorten(it) }
+            else -> Unit
+        }
+        return n
+    }
 
     fun list(status: String?, entity: String?, limit: Int, offset: Int): ConflictPage {
         val actor = CurrentActor.require(*ADMINS)
@@ -105,8 +131,9 @@ class ConflictAdminService(
             r to patcher.currentVersion(r.item.entity, r.item.entityId, conflicts.decryptPatch(id, r.workerId, r.enc) ?: com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode())
         }
         val patch = if (level == PiiLevel.FULL) conflicts.decryptPatch(id, r.workerId, r.enc) else null
+        val now = patch?.let { p -> patcher.now(r.item.entity, r.item.entityId, p, reason) }
         audit.record("conflict.read", "conflict_review", id, reason?.trim()?.takeIf { it.isNotEmpty() }, mapOf("pii" to level.name.lowercase(), "entity" to r.item.entity))
-        return ConflictDetail(r.item, current, patch, level != PiiLevel.FULL)
+        return ConflictDetail(r.item, current, shorten(patch), level != PiiLevel.FULL, shorten(now), r.item.status == "open" && current != r.item.serverVersion)
     }
 
     fun resolve(id: UUID, req: ResolveRequest): ResolveResponse {
@@ -127,6 +154,8 @@ class ConflictAdminService(
             }
             if (patch != null) {
                 val version = patcher.currentVersion(r.item.entity, r.item.entityId, patch) ?: throw NotFoundException("The record no longer exists", "${r.item.entity}_not_found")
+                // newer than both: putting the old change on top would undo it, and nobody would notice. `merge` says every value on purpose.
+                if (resolution == "apply_client" && version != r.item.serverVersion) throw ApiException(HttpStatus.CONFLICT, "changed_since", "The record was changed again after this")
                 asWriter(actor, r.item.entity) { patcher.apply(r.item.entity, r.item.entityId, version, patch) }
                 appliedVersion = patcher.currentVersion(r.item.entity, r.item.entityId, patch)
             }
@@ -180,7 +209,7 @@ class ConflictAdminController(private val service: ConflictAdminService) {
     @PostMapping("/v1/admin/conflicts/{id}/resolve")
     @Operation(
         summary = "Resolve a conflict",
-        description = "`keep_server`: the server state stays. `apply_client`: the original patch is applied on top of the CURRENT version. `merge`: `merged_patch` is applied instead. " +
+        description = "`keep_server`: the server state stays. `apply_client`: the original patch is applied, unless the record was changed again after the item was made (409 `changed_since`). `merge`: `merged_patch` is applied instead. " +
             "Applying uses the normal write rules (422 on invalid data, 409 if the record changed again meanwhile; the item then stays open). 409 `already_resolved`. Audit logged.",
     )
     fun resolve(@PathVariable id: UUID, @RequestBody req: ResolveRequest): ResolveResponse = service.resolve(id, req)

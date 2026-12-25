@@ -260,7 +260,7 @@ class WorkerAuthFlowTest : IdentityTestBase() {
 
     @Test
     fun `refresh rotates, reuse revokes the whole session, logout revokes`() {
-        val phone = randomPhone(); newWorker(phone)
+        val phone = randomPhone(); val worker = newWorker(phone)
         val t1 = workerLogin(phone)
         val r1 = t1["refresh_token"].asText()
         val stored = owner.queryForObject("SELECT count(*) FROM refresh_token WHERE token_hash = sha256(?::bytea)", Int::class.java, r1.toByteArray())
@@ -268,14 +268,29 @@ class WorkerAuthFlowTest : IdentityTestBase() {
         assertEquals(0, owner.queryForObject("SELECT count(*) FROM refresh_token WHERE encode(token_hash, 'escape') = ?", Int::class.java, r1))
         val t2 = json(mvc.perform(postJson("/v1/auth/refresh", mapOf("refresh_token" to r1))).andExpect(status().isOk).andReturn())
         assertNotEquals(r1, t2["refresh_token"].asText())
-        // replaying the old token = theft: refused AND the newest token dies too
+        assertEquals(worker.toString(), t1["subject"].asText(), "the app needs no second call to know who signed in")
+        // the answer got lost on the way: the phone asks again with the token it has, and the one nobody ever used is out
+        val again = json(mvc.perform(postJson("/v1/auth/refresh", mapOf("refresh_token" to r1))).andExpect(status().isOk).andReturn())
+        val next = json(mvc.perform(postJson("/v1/auth/refresh", mapOf("refresh_token" to again["refresh_token"].asText()))).andExpect(status().isOk).andReturn())
+        // from then on the old one is a copy in somebody else's hands: refused, AND the newest token dies too
         mvc.perform(postJson("/v1/auth/refresh", mapOf("refresh_token" to r1))).andExpect(status().isUnauthorized)
+        mvc.perform(postJson("/v1/auth/refresh", mapOf("refresh_token" to next["refresh_token"].asText()))).andExpect(status().isUnauthorized)
         mvc.perform(postJson("/v1/auth/refresh", mapOf("refresh_token" to t2["refresh_token"].asText()))).andExpect(status().isUnauthorized)
         // logout
         val t3 = workerLogin(phone)
         mvc.perform(postJson("/v1/auth/logout", mapOf("refresh_token" to t3["refresh_token"].asText()), t3["access_token"].asText())).andExpect(status().isNoContent)
         mvc.perform(postJson("/v1/auth/refresh", mapOf("refresh_token" to t3["refresh_token"].asText()))).andExpect(status().isUnauthorized)
         mvc.perform(postJson("/v1/auth/refresh", mapOf("refresh_token" to "garbage"))).andExpect(status().isUnauthorized)
+    }
+
+    @Test
+    fun `a copied refresh token is found out when the phone asks next`() {
+        val phone = randomPhone(); newWorker(phone); val t1 = workerLogin(phone)
+        fun ask(token: String) = mvc.perform(postJson("/v1/auth/refresh", mapOf("refresh_token" to token))).andReturn()
+        val phoneHas = json(ask(t1["refresh_token"].asText()))["refresh_token"].asText()
+        val thief = ask(t1["refresh_token"].asText()); assertEquals(200, thief.response.status)
+        assertEquals(401, ask(phoneHas).response.status)
+        assertEquals(401, ask(json(thief)["refresh_token"].asText()).response.status, "the thief is out as well")
     }
 
     @Test

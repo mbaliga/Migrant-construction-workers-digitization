@@ -258,6 +258,9 @@ T
     known=""
     if note_deleted 2>/dev/null; then known=all
     elif [ -f "$DELETED" ]; then known="$(date -u -r "$DELETED" '+%F %H:%M UTC')"; fi
+    made="$(date -r "$work/db.dump" +%s)"      # when the backup was made: the file itself may have been copied since
+    # A database that is younger than the backup never knew what the other server deleted.
+    if [ "$known" = all ] && [ "$(psql_q "SELECT coalesce(max(extract(epoch FROM f.t))::bigint, 0) FROM (SELECT min(installed_on) AS t FROM flyway_schema_history) f")" -gt "$made" ]; then known=other; fi
     # The backup is loaded beside what is there now, and takes its place only when all of it is there.
     dc stop caddy api ml-worker s3
     as_before() { # why
@@ -301,12 +304,15 @@ rm -rf ./.restore-new ./.restore-old'
     if [ -n "$kept" ]; then say "What was here before is in $kept for $KEEP days. 'ankita restore' with that file goes back to it."
     elif [ "$(psql_q "SELECT count(*) FROM pg_database WHERE datname = 'bocw_before'")" = 1 ]; then say "The database from before did not answer. It is kept as bocw_before until the next restore."; fi
     say "Everybody is signed out, and one-time codes that were not used yet are gone."
-    say "What changed after this backup was made ($(date -u -r "$src" '+%F %H:%M UTC')) is as it was before. Go through this list before anybody works with the server:"
+    say "What changed after this backup was made ($(date -u -d "@$made" '+%F %H:%M UTC')) is as it was before. Go through this list before anybody works with the server:"
     say "  1. Access: on the office page, under People and roles, is anybody there who has left, or whose access was taken away or changed? A PIN that was changed is the old one again."
     say "  2. Workers who changed their mobile number, or took back a permission: write the change down again, before the next SMS goes out."
     say "  3. Records that were hidden after the backup are in sight again: hide them again."
     say "  4. Forms, cards and claims from after the backup are not here: ask the field team what they sent."
-    if [ "$known" != all ]; then
+    if [ "$known" = other ]; then
+      say "WARNING: this backup comes from another server. Records that were deleted for good there after it was made are back, unless the deleted-records.txt of that server was in $STATE before you started."
+      say "If it was not: ask every admin which records they deleted since then, and delete those again before anybody works with this server."
+    elif [ "$known" != all ]; then
       say "WARNING: the database could not be read before it was replaced. Records deleted for good after ${known:-this backup was made} are back, and nothing here knows which."
       say "Ask every admin which records they deleted since then, and delete those again before anybody works with this server."
     fi

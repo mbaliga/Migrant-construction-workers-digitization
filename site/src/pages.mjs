@@ -139,7 +139,7 @@ ${sect(rows([['card', 'pv1'], ['nosale', 'pv2'], ['bin', 'pv3']], 'three'))}
 ${part('web', 'web_h', say('p', 'web_p'))}
 ${part('worker', 'wk_h', points(['wk1', 'wk2', 'wk3', 'wk4', 'wk5', 'wk6', 'wk7', 'wk8', 'wk9', 'wk10']) + say('p', 'wk_mic') + say('p', 'wk_loc') + say('p', 'wk_ip'))}
 ${part('field', 'ft_h', points(['ft1', 'ft2', 'ft3', 'ft4']))}
-${part('list', 'why_h', points(['why1', 'why2', 'why3', 'why4']))}
+${part('list', 'why_h', points(['why1', 'why2', 'why3', 'why_count', 'why4']))}
 ${part('eye', 'see_h', points(['see1', 'see2', 'see3', 'see4', 'see5']))}
 ${part('secret', 'lock_h', say('p', 'lock_p'))}
 ${part('calendar', 'keep_h', points(['keep1', 'keep2', 'keep3']))}

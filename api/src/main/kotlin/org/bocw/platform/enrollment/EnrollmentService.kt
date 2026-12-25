@@ -270,6 +270,24 @@ class EnrollmentService(
     }
 
     /**
+     * The form is not going to the board: the worker changed their mind, or it was a mistake. Only before it was sent. It was never with the board, so
+     * nobody is told that the board refused it; a new form can be made at any time.
+     */
+    fun takeBack(id: UUID, reason: String?) {
+        CurrentActor.requireStaffPerm(org.bocw.platform.common.Perms.WORK_CASES, *PATCHERS)
+        CurrentActor.requireNotEmulated()
+        val why = PiiAccess.requireReason(reason)
+        val worker = tx.runAsCurrent {
+            val cur = named.query("$select WHERE id = :id AND deleted_at IS NULL FOR UPDATE", mapOf("id" to id)) { rs, _ -> view(rs) }.firstOrNull() ?: throw NotFoundException("Enrollment not found", "enrollment_not_found")
+            if (cur.status != "captured") throw ConflictException("The form has gone to the board already", "form_sent_already")
+            named.update("UPDATE enrollment SET deleted_at = now(), deleted_reason = :r, version = version + 1 WHERE id = :id", mapOf("id" to id, "r" to why))
+            events.eligibilityRecompute(cur.workerId, "enrollment.updated")
+            cur.workerId
+        }
+        audit.record("enrollment.take_back", "enrollment", id, why, mapOf("worker_id" to worker.toString()))
+    }
+
+    /**
      * What the card says, written down by staff: number, date and for how long. It answers a form that is with the board, puts a wrong number or
      * date right, or, with [CardRequest.renewed], after a lapse or for somebody who is only on the NGO's list, starts a new membership next to the old one.
      */

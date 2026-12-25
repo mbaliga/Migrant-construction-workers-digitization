@@ -67,7 +67,7 @@ actor SampleServer: Transport {
     private func tokensNow() -> AuthTokens {
         tokens += 1
         goodToken = "sample-\(tokens)"
-        return AuthTokens(accessToken: goodToken, refreshToken: "refresh-\(tokens)", expiresIn: 900, role: "worker")
+        return AuthTokens(accessToken: goodToken, refreshToken: "refresh-\(tokens)", expiresIn: 900, role: "worker", subject: state.worker.id)
     }
 
     /// 6000000000 to 6000000019 are sample people, as on the beta server. The last digit picks who.

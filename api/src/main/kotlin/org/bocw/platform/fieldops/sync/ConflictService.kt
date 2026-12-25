@@ -62,16 +62,38 @@ class ConflictService(
     private val audit: AuditService,
     private val mapper: ObjectMapper,
 ) {
-    /** Runs [op]; on `version_conflict` records the review item and rethrows the 409 with `conflict_id`. */
+    /**
+     * Runs [op]; on `version_conflict` records the review item and rethrows the 409 with `conflict_id`. A worker who changes their own record is on the
+     * screen: they are told, look again and save again, so nothing of theirs waits for the office, where it could later undo what they saved.
+     * When a save works, what the same person sent before for the same fields is settled by it.
+     */
     fun <T> guard(entity: String, entityId: UUID, baseVersion: Int?, patch: JsonNode, opId: UUID? = null, nomineeSet: Boolean = false, op: () -> T): T {
+        val started = java.time.Instant.now()
         try {
-            return op()
+            return op().also { settle(entity, entityId, patch, started) }
         } catch (e: ConflictException) {
             if (e.code != "version_conflict") throw e
             val server = (e.extra["current_version"] as? Int) ?: locate(entity, entityId)?.version
+            if (opId == null && CurrentActor.require().role == Role.WORKER) {
+                throw ConflictException(e.message ?: "Version conflict", "version_conflict", e.extra + (if (server != null) mapOf("current_version" to server) else emptyMap()))
+            }
             val id = record(entity, entityId, baseVersion, server, patch, opId, nomineeSet)
             val extra = e.extra + mapOf("conflict_id" to id.toString()) + (if (server != null) mapOf("current_version" to server) else emptyMap())
             throw ConflictException(e.message ?: "Version conflict", "version_conflict", extra)
+        }
+    }
+
+    private fun fieldsOf(patch: JsonNode) = (patch as? ObjectNode)?.fieldNames()?.asSequence()?.filter { it != "version" }?.sorted()?.toList().orEmpty()
+
+    private fun settle(entity: String, entityId: UUID, patch: JsonNode, before: java.time.Instant) {
+        val actor = CurrentActor.require()
+        tx.run(RlsContext.system()) {
+            named.update(
+                """UPDATE conflict_review SET status = 'resolved', resolution = 'superseded', resolved_by = :by, resolved_at = now(), version = version + 1
+                    WHERE status = 'open' AND entity = :entity AND entity_id = :eid AND submitted_by = :by AND patch_fields <@ CAST(:fields AS text[]) AND created_at < :before""",
+                MapSqlParameterSource().addValue("entity", entity).addValue("eid", entityId).addValue("by", actor.subject).addValue("fields", fieldsOf(patch).toTypedArray())
+                    .addValue("before", java.sql.Timestamp.from(before)),
+            )
         }
     }
 
@@ -90,7 +112,7 @@ class ConflictService(
         // a worker patching their own record cannot insert region rows themselves: the review item is written as the system
         val located = if (nomineeSet) locate("worker", entityId) else locate(entity, entityId)
         val id = UUID.fromString(Uuid7.generate())
-        val fields = (patch as? ObjectNode)?.fieldNames()?.asSequence()?.filter { it != "version" }?.sorted()?.toList().orEmpty()
+        val fields = fieldsOf(patch)
         val enc = located?.let { l ->
             try {
                 columns.forRow("conflict_review", id, l.workerId).enc("client_payload_enc", mapper.writeValueAsString(patch))

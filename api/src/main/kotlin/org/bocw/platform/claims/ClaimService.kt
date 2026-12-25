@@ -180,7 +180,7 @@ class ClaimService(
         if (status != null && status !in ClaimStateMachine.STATUSES) throw PiiAccess.validation("status", "status.invalid")
         val rows = tx.runAsCurrent {
             named.query(
-                "$select WHERE c.deleted_at IS NULL AND (CAST(:st AS text) IS NULL OR c.status = :st) AND (CAST(:w AS uuid) IS NULL OR c.worker_id = :w) ${if (open) "AND c.status IN ('draft', 'filed', 'under_review') ORDER BY c.status_changed_at NULLS FIRST, c.id" else "ORDER BY c.created_at DESC, c.id"} LIMIT :lim OFFSET :off",
+                "$select WHERE c.deleted_at IS NULL AND $IN_SIGHT AND (CAST(:st AS text) IS NULL OR c.status = :st) AND (CAST(:w AS uuid) IS NULL OR c.worker_id = :w) ${if (open) "AND c.status IN ('draft', 'filed', 'under_review') ORDER BY c.status_changed_at NULLS FIRST, c.id" else "ORDER BY c.created_at DESC, c.id"} LIMIT :lim OFFSET :off",
                 MapSqlParameterSource().addValue("st", status).addValue("w", workerId).addValue("lim", limit + 1).addValue("off", offset),
             ) { rs, _ -> view(rs) }.let { if (actor.role == Role.WORKER) it else withPeople(it) }
         }
@@ -205,7 +205,7 @@ class ClaimService(
         val cutoff = today().minusDays(days.toLong())
         val rows = tx.runAsCurrent {
             named.query(
-                "$select WHERE c.deleted_at IS NULL AND c.status IN ('filed', 'under_review') AND coalesce(c.filed_on, (c.status_changed_at AT TIME ZONE 'Asia/Kolkata')::date) <= :cutoff ORDER BY coalesce(c.filed_on, (c.status_changed_at AT TIME ZONE 'Asia/Kolkata')::date), c.id LIMIT :lim OFFSET :off",
+                "$select WHERE c.deleted_at IS NULL AND $IN_SIGHT AND c.status IN ('filed', 'under_review') AND coalesce(c.filed_on, (c.status_changed_at AT TIME ZONE 'Asia/Kolkata')::date) <= :cutoff ORDER BY coalesce(c.filed_on, (c.status_changed_at AT TIME ZONE 'Asia/Kolkata')::date), c.id LIMIT :lim OFFSET :off",
                 mapOf("cutoff" to java.sql.Date.valueOf(cutoff), "lim" to limit + 1, "off" to offset),
             ) { rs, _ -> view(rs) }
         }
@@ -349,6 +349,8 @@ class ClaimService(
     companion object {
         val CLAIMANT_TYPES = setOf("worker", "nominee", "dependant")
         const val MAX_AMOUNT = 100_000_000
+        /** Nobody works on the claim of a record that is hidden, on its way to being deleted. */
+        private const val IN_SIGHT = "EXISTS (SELECT 1 FROM worker w WHERE w.id = c.worker_id AND w.deleted_at IS NULL)"
 
         /** The seeded names say PLACEHOLDER as long as the NGO hasn't checked the amounts; the list of claims shows no amount of ours. */
         fun plainName(name: String): String = name.removeSuffix(" (PLACEHOLDER)")

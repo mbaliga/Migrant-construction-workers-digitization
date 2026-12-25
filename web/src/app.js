@@ -90,9 +90,11 @@
     onSubmit('which', function (f) { return call('POST', '/v1/auth/worker/otp/choose', value(f, 'last') ? { choice_ticket: x.more.choice_ticket, last_digits: value(f, 'last') } : { choice_ticket: x.more.choice_ticket, pin: value(f, 'pin') }).then(after || enter); },
       function (e) { return e.code === 'more_digits_needed' ? T.e_whole : e.code === 'invalid_choice_ticket' ? T.e_code : e.code === 'wrong_digits' || e.code === 'validation_failed' ? T.e_last : null; });
   }
+  // The code works once. When the answer gets lost on a weak network, the server takes it again from this page, because the page knows this word.
+  var attempt = Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(16)), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
   function staffCode() {
     show(head('secret', 'staff_h', say('p', 'staff_p', 'lede')) + form('staff', field('code', 'name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" class="wide" data-first'), 'enter', link('worker', 'back')));
-    onSubmit('staff', function (f) { return call('POST', '/v1/auth/worker/code/login', { code: value(f, 'code') }).then(enter); }, function (x) { return x.status === 401 || x.code === 'validation_failed' ? T.e_staff : null; });
+    onSubmit('staff', function (f) { return call('POST', '/v1/auth/worker/code/login', { code: value(f, 'code'), attempt: attempt }).then(enter); }, function (x) { return x.status === 401 || x.code === 'validation_failed' ? T.e_staff : null; });
   }
   var askCode = function (p, purpose) { return call('POST', '/v1/auth/worker/otp/request', { phone: p, purpose: purpose }); };
   function typeCode(purpose) {
