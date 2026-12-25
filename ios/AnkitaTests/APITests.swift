@@ -36,7 +36,7 @@ final class APITests: XCTestCase {
             let api = client(SampleServer(delay: .zero))
             _ = try await api.signIn(phone: "+91600000000\(n)", code: SampleServer.code)
             let schemes = try await api.schemes().value
-            XCTAssertEqual(schemes.count, 7)
+            XCTAssertEqual(schemes.count, 10) // the same as on the website
             XCTAssertTrue(schemes.allSatisfy { $0.checkedAmount == nil }, "no sample may show an amount")
             let worker = try await api.worker().value
             XCTAssertTrue(worker.fullName.hasSuffix("Sample"))

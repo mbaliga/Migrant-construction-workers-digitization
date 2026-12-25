@@ -242,7 +242,7 @@ actor SampleServer: Transport {
                                status: new ? "submitted" : "approved")],
             consents: [Consent(id: "c1", purpose: "enrollment", givenAt: day(-55)), Consent(id: "c2", purpose: "benefit_tracking", givenAt: day(-55))],
             claims: new ? [] : [
-                Claim(id: "k1", schemeCode: "HOSPITAL", filedOn: day(-21), status: "under_review", boardRefNo: "SAMPLE-104"),
+                Claim(id: "k1", schemeCode: "DISABILITY", filedOn: day(-21), status: "under_review", boardRefNo: "SAMPLE-104"),
                 Claim(id: "k2", schemeCode: woman ? "MATERNITY" : "HOSPITAL", filedOn: day(-210), status: "paid", boardRefNo: "SAMPLE-061"),
             ],
             // Handed over, not handed over, and nobody wrote it down: the three things the NGO's list can say
