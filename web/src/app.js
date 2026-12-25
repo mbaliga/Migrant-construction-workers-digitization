@@ -147,7 +147,8 @@
   function workerHome(me) {
     var id = me.subject;
     return Promise.all([get('/v1/workers/' + id), get('/v1/workers/' + id + '/enrollments'), get('/v1/me/schemes'), get('/v1/claims?limit=50'), get('/v1/me/record'), get('/v1/me/erasure')]).then(function (r) {
-      var who = r[0], rec = r[4], card = cardState(r[1]); if (card[0] === 'none' || (card[0] === 'refused' && rec.card_status === 'approved')) card = listState(rec);   // a refused renewal takes away no card that the list still has
+      var who = r[0], rec = r[4], card = cardState(r[1]); if (card[0] === 'none') card = listState(rec);
+      else if (rec.card_status === 'approved' && ['refused', 'filled', 'checked'].indexOf(card[0]) >= 0) { var sent = card[0]; card = listState(rec); if (sent !== 'refused') card[2] = sent; }   // a renewal, on its way or refused, takes away no card that the list still has
       var k = card[0], e = card[1], until = e && e.valid_until && day(e.valid_until), groups = { now_h: [], with_h: [], family_h: [], later_h: [], open_h: [], got_h: [], not_h: [] };
       r[2].forEach(function (s) {
         var c = s.state_chip, g = c === 'active' || c === 'renewal_due' ? 'now_h' : c === 'claim_in_progress' ? 'with_h' : c === 'unlocks_on' ? 'later_h' : c === 'claimed' ? 'got_h' : ASK_US.indexOf(s.reason_code) >= 0 ? 'open_h' : 'not_h';
@@ -164,7 +165,7 @@
         (r[5].open ? erasePart(r[5]) : '') +
         (open.length ? sect(say('h2', 'claims_h') + '<ul class="rows">' + open.map(function (c) { return '<li>' + schemePic(c.scheme_code) + '<div><h3 data-say>' + schemeName(c.scheme_code) + '</h3>' + say('p', 'c_' + c.status, '', c.filed_on ? day(c.filed_on) : '') + (c.status === 'rejected' && c.status_reason ? '<p class="soft"><span data-say>' + esc(T.c_why) + '</span> <bdi>' + esc(c.status_reason) + '</bdi></p>' : '') + '</div></li>'; }).join('') + '</ul>') : '') +
         (rec.camps.length ? sect(say('h2', 'camps_h') + '<ul class="due">' + rec.camps.map(function (c) { return '<li><span>' + esc([c.site, c.mandal].filter(Boolean).join(', ') || c.district) + ' <small>' + esc(c.district) + '</small></span>' + (c.date ? '<bdi>' + day(c.date) + '</bdi>' : '<small data-say>' + esc(T.camp_date_no) + '</small>') + '</li>'; }).join('') + '</ul>') : '') +
-        '<section class="mist"><div class="wrap">' + say('h2', 'ben_h') + Object.keys(groups).filter(function (g) { return groups[g].length; }).map(function (g) { return '<div class="group ' + g + '">' + say('h3', g, 'group-h') + '<ul class="rows pair">' + groups[g].join('') + '</ul></div>'; }).join('') + say('p', 'amount', 'strong') + '</div></section>' +
+        '<section class="mist"><div class="wrap">' + say('h2', 'ben_h') + Object.keys(groups).filter(function (g) { return groups[g].length; }).map(function (g) { return '<div class="group ' + g + '">' + say('h3', g, 'group-h') + (g === 'now_h' ? say('p', 'now_how') : '') + '<ul class="rows pair">' + groups[g].join('') + '</ul></div>'; }).join('') + say('p', 'amount', 'strong') + '</div></section>' +
         '<section><div class="wrap two even"><form id="newpin" class="signin" novalidate>' + say('h2', 'pin_new_h') + say('p', 'pin_new_p') + pinField('pin_new') + '<p class="wrong" role="alert"></p><button class="btn" type="submit">' + esc(T.pin_save) + '</button></form>' + leave() + '</div></section>' + (r[5].open ? '' : erasePart(r[5])));
       onSubmit('newpin', function (f) { return api('POST', '/v1/auth/worker/pin/set', { pin: value(f, 'pin'), refresh_token: session().r }).then(function () { f.outerHTML = '<div class="signin done">' + PIC.secretclear + say('h2', 'pin_done') + '</div>'; }); }, function (x) { return x.code === 'weak_pin' ? T.pin_weak : x.status === 400 || x.status === 422 ? T.pin_new : null; });
     });

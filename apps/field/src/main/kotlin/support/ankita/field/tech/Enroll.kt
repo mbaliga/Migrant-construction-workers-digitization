@@ -123,6 +123,7 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
     // somebody else's record is in the way of this form: whose, and what the server said about it
     var clash by remember { mutableStateOf<Problem?>(null) }
     var ends by remember { mutableStateOf("") }
+    var earlier by remember { mutableStateOf("") }
     // what was answered so far: one answer can bring up the next question
     var said by remember { mutableStateOf(FormRecordBody()) }
     var reload by remember { mutableIntStateOf(0) }
@@ -135,7 +136,7 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
             try {
                 block()
             } catch (e: ApiException) {
-                clash = e.problem?.takeIf { e.code in setOf("duplicate_phone", "person_differs", "maybe_listed", "other_district") }
+                clash = e.problem?.takeIf { e.code in setOf("duplicate_phone", "person_differs", "maybe_listed", "other_district", "said_before") }
                 if (e.code == "version_conflict") { version = 0; reload++ }       // the office was at it meanwhile: show what is there now
                 error = context.getString(OutWords.reason(e.code) ?: ErrorText.of(e))
             } catch (e: Exception) {
@@ -264,6 +265,11 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
                                 QuietButton(stringResource(R.string.f_form_elsewhere_no), enabled = !busy, onClick = {
                                     make(said.copy(workerId = null, samePerson = null, notListed = true, sharedPhone = true.takeIf { c.by == "mobile" } ?: said.sharedPhone))
                                 })
+                            } else if (c.code == "said_before") {
+                                Text(stringResource(if (c.looked) R.string.f_form_before_none else R.string.f_form_before), style = MaterialTheme.typography.bodyLarge)
+                                InputField(earlier, { earlier = it.take(100) }, stringResource(R.string.f_form_before_box))
+                                QuietButton(stringResource(R.string.f_form_before_go), enabled = !busy && earlier.isNotBlank(), onClick = { make(said.copy(workerId = null, samePerson = null, cardEnds = null, lookFor = earlier.trim())) })
+                                QuietButton(stringResource(R.string.f_form_before_new), enabled = !busy, onClick = { make(said.copy(workerId = null, samePerson = null, notListed = true, cardEnds = null, lookFor = null)) })
                             } else QuietButton(stringResource(R.string.f_form_shared), enabled = !busy, onClick = {
                                 // a record that was picked from the list stays picked; one that turned out to be somebody else does not
                                 make(if (looked) said.copy(workerId = null, samePerson = null, sharedPhone = true) else said.copy(sharedPhone = true))

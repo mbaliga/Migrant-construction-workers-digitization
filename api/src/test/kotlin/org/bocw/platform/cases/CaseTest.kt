@@ -123,6 +123,7 @@ class CaseTest : EnrollmentTestBase() {
     @Test
     fun `what a worker starts on their phone waits on the list of staff until somebody takes it on`() {
         val tech = newTechIn(AdminDemo.HYD); val id = bare(tech); val office = adminToken(Role.DISTRICT_COORDINATOR, AdminDemo.HYD)
+        owner.update("UPDATE worker SET gender = 'female', birth_year = ? WHERE id = ?", todayInIndia().year - 27, id)
         recompute.recompute(id)
         val mine = post("/v1/claims", workerToken(id), mapOf("scheme_code" to "MARRIAGE_ASSISTANCE")).expect(201).body()
         assertTrue(mine.no("worker_name"))

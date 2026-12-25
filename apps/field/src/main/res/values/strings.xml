@@ -59,6 +59,7 @@
     <string name="f_worker_schemes">Schemes (needs signal)</string>
     <string name="f_trade">Trade</string>
     <string name="f_district">District</string>
+    <string name="f_move_on_web">In another district now? Open the record on the office page of the website and move it there.</string>
     <string name="f_moved_district">Do they live in another district now? The district office moves the whole record.</string>
     <string name="f_save_offline">Save (sends when there is signal)</string>
     <string name="f_queued">Saved on this phone; waiting to send</string>
@@ -118,6 +119,12 @@
     <string name="f_to_send_more">The first 100 are shown.</string>
     <string name="f_why_listed">Somebody with this name has a record already. Is it the same person?</string>
     <string name="f_why_elsewhere">There may be a record of this worker in another district. Ask them: did they register with Ankita somewhere else before?</string>
+    <string name="f_why_before">The worker may have a record from before, but nobody here fits. Look once more, or make a new record.</string>
+    <string name="f_form_before">A second record would keep their card and their money apart. Ask for their card, the mobile they had, or how their name was written then.</string>
+    <string name="f_form_before_none">Nobody fits that either. Try something else, or make a new record.</string>
+    <string name="f_form_before_box">Card number, old mobile, or the name in another spelling</string>
+    <string name="f_form_before_go">Look for their record</string>
+    <string name="f_form_before_new">Nobody fits: make a new record</string>
     <string name="f_form_elsewhere_yes">Yes: leave this form for the office</string>
     <string name="f_form_elsewhere_note">The office can see every district. It adds this form to their record, and the record moves to your district.</string>
     <string name="f_form_elsewhere_no">No, it is somebody else: make a new record</string>

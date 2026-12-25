@@ -173,6 +173,26 @@ class FormIntakeTest : CaptureTestBase() {
     }
 
     @Test
+    fun `whoever says that they were here before gets no second record because of another spelling`() {
+        val fx = fixture(); val old = phone10()
+        val worker = UUID.fromString(json(createBundle(fx, BundleSpec(fields = typed(old, ravi))))["bundle"]["worker_id"].asText())
+        assertEquals(owner.queryForObject("SELECT district FROM region WHERE id = ?", String::class.java, fx.region), owner.queryForObject("SELECT present_district FROM worker WHERE id = ?", String::class.java, worker), "the office's tables go by it")
+        val form = BundleSpec(fields = typed(phone10(), "Raavi " + ravi.substringAfter(' '), "worker_says.new_here" to "no"))
+        assertEquals("said_before", json(createBundle(fx, form))["bundle"]["record_problem"].asText())
+        fun ask(vararg said: Pair<String, Any>) = json(mvc.perform(postJson("/v1/bundles/${form.id}/record", said.toMap(), techTok(fx))).andReturn())
+        assertFalse(ask()["looked"].asBoolean())
+        ask("look_for" to "Somebody Else").let { assertEquals("said_before", it["code"].asText()); assertTrue(it["looked"].asBoolean()) }
+        assertEquals("said_before", ask("look_for" to "ALOCSE/2019/1").get("code").asText())
+        for (typed in listOf(ravi, old, "+91 $old")) ask("look_for" to typed).let { assertEquals("maybe_listed", it["code"].asText(), it.toString()); assertEquals(worker.toString(), it["listed"].single()["worker_id"].asText()) }
+        // the name is another one: asked twice, and then it is their record. Nobody fits: a new one
+        assertEquals("person_differs", ask("worker_id" to worker.toString())["code"].asText())
+        assertEquals(worker.toString(), ask("worker_id" to worker.toString(), "same_person" to true)["worker_id"].asText())
+        val other = BundleSpec(fields = typed(phone10(), "Nobody " + UUID.randomUUID().toString().filter { it.isLetter() }, "worker_says.new_here" to "no")); createBundle(fx, other)
+        val made = json(mvc.perform(postJson("/v1/bundles/${other.id}/record", mapOf("not_listed" to true), techTok(fx))).andReturn())
+        assertTrue(made["created"].asBoolean(), made.toString())
+    }
+
+    @Test
     fun `with a common name the card number narrows it down`() {
         val fx = fixture()
         val people = (1..8).map { val f = BundleSpec(fields = typed(null, ravi)); createBundle(fx, f); UUID.fromString(json(record(f.id, techTok(fx), notListed = true))["worker_id"].asText()) }

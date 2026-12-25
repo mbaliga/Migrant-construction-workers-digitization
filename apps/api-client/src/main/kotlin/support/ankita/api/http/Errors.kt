@@ -33,6 +33,8 @@ data class Problem(
     val elsewhere: Boolean = false,
     /** With `other_district`: `mobile` or `name`. */
     val by: String? = null,
+    /** With `said_before`: somebody has looked again already, and found nobody. */
+    val looked: Boolean = false,
 ) {
     val statusCode: Int? get() = (status as? JsonPrimitive)?.intOrNull
 }

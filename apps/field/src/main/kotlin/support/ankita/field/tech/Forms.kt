@@ -30,6 +30,7 @@ object OutWords {
         "duplicate_phone" -> R.string.f_why_phone
         "maybe_listed" -> R.string.f_why_listed
         "other_district" -> R.string.f_why_elsewhere
+        "said_before" -> R.string.f_why_before
         "consent_missing" -> R.string.f_why_consent
         "validation_failed" -> R.string.f_why_value
         "person_differs" -> R.string.f_why_differs

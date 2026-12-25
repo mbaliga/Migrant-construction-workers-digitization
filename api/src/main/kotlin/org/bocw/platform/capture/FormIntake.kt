@@ -73,12 +73,13 @@ class FormIntake(
     /**
      * [existing]: it is this person, who has a record already. When the name or the age on the form is another one, that is only taken with [sure]:
      * somebody has looked at both and says so. [sharesPhone]: it is somebody else on the same mobile. [notListed]: they are none of those with a
-     * record and the same name. [cardEnds]: of those, only show the ones whose card number ends like this.
+     * record and the same name. [cardEnds]: of those, only show the ones whose card number ends like this. [lookFor]: look for the earlier record by this
+     * instead of by the name on the form: another spelling, the mobile they had, or the card number.
      */
     fun finish(
-        id: UUID, existing: UUID? = null, sure: Boolean = false, sharesPhone: Boolean = false, version: Int? = null, notListed: Boolean = false, cardEnds: String? = null,
+        id: UUID, existing: UUID? = null, sure: Boolean = false, sharesPhone: Boolean = false, version: Int? = null, notListed: Boolean = false, cardEnds: String? = null, lookFor: String? = null,
     ): FormRecordResponse = try {
-        make(id, existing, sure, sharesPhone, version, notListed, cardEnds?.filter { it.isDigit() }?.takeLast(4)?.ifEmpty { null })
+        make(id, existing, sure, sharesPhone, version, notListed, cardEnds?.filter { it.isDigit() }?.takeLast(4)?.ifEmpty { null }, lookFor?.trim()?.take(100)?.ifEmpty { null })
     } catch (raw: ApiException) {
         val e = if (raw.code == "duplicate_phone") whoHasIt(raw, existing) else raw
         // the lists show why it waits NOW, not why it waited when it came in
@@ -86,7 +87,7 @@ class FormIntake(
         throw e
     }
 
-    private fun make(id: UUID, existing: UUID?, sure: Boolean, sharesPhone: Boolean, version: Int?, notListed: Boolean, cardEnds: String?): FormRecordResponse {
+    private fun make(id: UUID, existing: UUID?, sure: Boolean, sharesPhone: Boolean, version: Int?, notListed: Boolean, cardEnds: String?, lookFor: String?): FormRecordResponse {
         val actor = CurrentActor.requireStaffPerm(Perms.WORK_CASES, Role.FIELD_TECH, Role.SUPER_ADMIN, Role.STATE_ADMIN, Role.DISTRICT_COORDINATOR)
         CurrentActor.requireNotEmulated()
         var linked = false
@@ -102,7 +103,7 @@ class FormIntake(
                 if (version != null && version != form.version) throw ConflictException("The form changed since version $version", "version_conflict", mapOf("current_version" to form.version))
                 if (!form.ready) throw ConflictException("Something in the form is still being read, or needs somebody's look", "not_ready_for_acceptance")
                 val given = consent(form)
-                val worker = if (existing != null) known(existing, form, given, sure, sharesPhone) else { if (!notListed) onTheList(form, sharesPhone, cardEnds); create(form, sharesPhone) }
+                val worker = if (existing != null) known(existing, form, given, sure, sharesPhone) else { if (!notListed) onTheList(form, sharesPhone, cardEnds, lookFor); create(form, sharesPhone) }
                 // they were in another district before: the record comes to where they are now, or nobody here could go on with it
                 if (existing != null) form.regionId?.let { moved = workers.move(worker, it) }
                 given.forEach { consents.give(worker, it) }
@@ -125,7 +126,11 @@ class FormIntake(
 
     private fun create(form: BundleService.Form, sharesPhone: Boolean): UUID {
         val body = values(form, "worker.").apply { retain(WorkerFields.ALL) }
-        form.regionId?.let { body.put("region_id", it.toString()) }
+        form.regionId?.let { region ->
+            body.put("region_id", region.toString())
+            // the tables and the filter of the office go by the district that is written down
+            if (!body.hasNonNull("present_district")) named.queryForList("SELECT district FROM region WHERE id = :r AND district IS NOT NULL", mapOf("r" to region), String::class.java).firstOrNull()?.let { body.put("present_district", it) }
+        }
         val id = workers.create(body, captured = true, sharesPhone = sharesPhone).worker.id
         people(form, "dependant").forEach { family.createDependant(id, read(it, DependantRequest::class.java)) }
         people(form, "nominee").forEach { family.createNominee(id, read(it, NomineeRequest::class.java)) }
@@ -137,17 +142,18 @@ class FormIntake(
      * earlier form: a renewal comes in as a new form too. A second record for one of them would keep their card and their benefits apart, so somebody
      * has to say that it is not one of those.
      */
-    private fun onTheList(form: BundleService.Form, sharesPhone: Boolean, cardEnds: String?) {
+    private fun onTheList(form: BundleService.Form, sharesPhone: Boolean, cardEnds: String?, lookFor: String?) {
         val name = form.fields["worker.full_name"]?.let(columns.blind::name) ?: return
         val phone = form.fields["worker.phone"]?.let(columns.blind::phone)
         // the same mobile is the stronger sign, and has its own question
         if (phone != null && !sharesPhone && named.queryForObject("SELECT count(*) FROM worker WHERE phone_bidx = :b AND deleted_at IS NULL", mapOf("b" to phone), Int::class.java)!! > 0) return
         val born = form.fields["worker.age_declared"]?.trim()?.toIntOrNull()?.let { Instant.now(clock).atZone(Biz.IST).year - it }
+        val (who, by) = if (lookFor == null) SAME_PERSON to mapOf("n" to name, "y" to born) else earlier(lookFor)
         val same = named.query(
             """SELECT w.id, r.village_enc, r.registration_no_enc, w.phone_enc, w.present_district, r.id, w.birth_year,
                       (SELECT e.registration_no FROM enrollment e WHERE e.worker_id = w.id AND e.deleted_at IS NULL AND e.registration_no IS NOT NULL ORDER BY e.enrolled_on DESC NULLS LAST, e.id DESC LIMIT 1)
                  FROM worker w LEFT JOIN camp_record r ON r.worker_id = w.id AND r.deleted_at IS NULL
-                WHERE $SAME_PERSON ORDER BY abs(w.birth_year - CAST(:y AS int)) NULLS LAST, w.id LIMIT $LOOKED_AT""", org.springframework.jdbc.core.namedparam.MapSqlParameterSource().addValue("n", name).addValue("y", born),
+                WHERE $who ORDER BY abs(w.birth_year - CAST(:y AS int)) NULLS LAST, w.id LIMIT $LOOKED_AT""", mapOf("y" to born) + by,
         ) { rs, _ ->
             val id = rs.getObject(1, UUID::class.java)
             val line = rs.getObject(6, UUID::class.java)?.let { columns.forRow("camp_record", it, id) }
@@ -156,16 +162,30 @@ class FormIntake(
             mapOf("worker_id" to id.toString(), "village" to plain("village_enc", 2), "district" to rs.getString(5), "age" to age, "card_ends" to (rs.getString(8) ?: plain("registration_no_enc", 3))?.takeLast(4), "phone_ends" to plain("phone_enc", 4)?.takeLast(3))
                 .filterValues { it != null }
         }
-        val elsewhere = same.size < LOOKED_AT && everywhere("SELECT count(*) FROM worker w WHERE $SAME_PERSON", mapOf("n" to name, "y" to born)) > same.size
+        val elsewhere = same.size < LOOKED_AT && everywhere("SELECT count(*) FROM worker w WHERE $who", by) > same.size
         val shown = same.filter { cardEnds == null || (it["card_ends"] as String?)?.endsWith(cardEnds) == true }
         if (same.isNotEmpty()) throw ConflictException("Somebody with this name has a record already", "maybe_listed",
             mapOf("listed" to shown.take(LISTED), "more" to (shown.size > LISTED), "elsewhere" to elsewhere))
-        if (!elsewhere) return
         // the mobile is asked about together with the name, or the same question would come twice
         val byMobile = phone != null && !sharesPhone && everywhere("SELECT count(*) FROM worker w WHERE w.phone_bidx = :b AND w.deleted_at IS NULL", mapOf("b" to phone)) > 0
+        if (!elsewhere) {
+            // they say that they were here before, and nobody fits: a second record would keep their card and benefits apart, so somebody looks once more
+            if (!byMobile && (lookFor != null || form.fields[NEW_HERE] == "no")) throw ConflictException("The worker may have a record from before, and nobody fits", "said_before", mapOf("looked" to (lookFor != null)))
+            return
+        }
         // asked with the form in hand, so that it does not wait for an answer when the worker has left
-        if (!byMobile && form.fields[NEW_HERE] == "yes") return
+        if (!byMobile && lookFor == null && form.fields[NEW_HERE] == "yes") return
         throw ConflictException("Somebody with this name has a record in another district", "other_district", mapOf("by" to if (byMobile) "mobile" else "name"))
+    }
+
+    /** What somebody typed to find the earlier record: ten digits are a mobile, anything else with digits a card number, and the rest a name. */
+    private fun earlier(typed: String): Pair<String, Map<String, Any?>> {
+        val digits = typed.filter { it.isDigit() }
+        if (digits.isEmpty()) return "w.name_bidx = :n AND w.deleted_at IS NULL AND w.status <> 'deceased'" to mapOf("n" to columns.blind.name(typed))
+        org.bocw.shared.validation.Phone.normaliseE164(typed)?.let { return "w.phone_bidx = :n AND w.deleted_at IS NULL AND w.status <> 'deceased'" to mapOf("n" to columns.blind.phone(it)) }
+        val key = org.bocw.platform.records.Registration.signInKey(typed)
+        return "w.deleted_at IS NULL AND w.status <> 'deceased' AND w.id IN (SELECT x.worker_id FROM camp_record x WHERE x.registration_bidx = :n AND x.deleted_at IS NULL UNION SELECT x.worker_id FROM enrollment x WHERE x.registration_key = :k AND x.deleted_at IS NULL)" to
+            mapOf("n" to key?.let { org.bocw.platform.identity.WorkerRecordSignIn.registrationIndex(columns.blind, it) }, "k" to key)
     }
 
     /** How many there are in every district. Only the number: nobody is told who, or where. */
@@ -325,7 +345,7 @@ class FormIntake(
 
     companion object {
         /** What a form can wait for. The rest (still being read, somebody's already, no right to do it) says nothing about the form. */
-        private val WAITS_FOR = setOf("duplicate_phone", "maybe_listed", "other_district", "consent_missing", "validation_failed")
+        private val WAITS_FOR = setOf("duplicate_phone", "maybe_listed", "other_district", "said_before", "consent_missing", "validation_failed")
         /** The worker says that they never registered with Ankita before. */
         private const val NEW_HERE = "worker_says.new_here"
         private const val LISTED = 6

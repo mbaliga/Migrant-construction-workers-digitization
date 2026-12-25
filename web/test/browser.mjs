@@ -99,7 +99,7 @@ try {
   const helper = await tab(); await staff(helper, '/ta/field', '6000009199', '730461', true); await helper.see('.numbers'); await helper.fill('#find [name=q]', 'Sample Yadamma'); await helper.click('#find .btn'); await helper.see('#found .step', 'a worker found by name');
   if (await helper.js(`document.querySelectorAll('#found .step').length !== 1 || !!document.querySelector('#requests *')`)) throw new Error('the new person sees more than their role gives'); ok('the new person made a PIN and may hide a record, but not delete one');
 
-  await admin.js(`[...document.querySelectorAll('table.people tbody tr')].find((r) => /Test Person/.test(r.textContent)).querySelector('[data-person]').click()`); await admin.see('[data-lost]'); await admin.click('[data-lost]'); await admin.see('#note .note', 'that the phone is signed out');
+  await admin.js(`[...document.querySelectorAll('table.people tbody tr')].find((r) => /Test Person/.test(r.textContent)).querySelector('[data-person]').click()`); await admin.see('[data-lost]'); await admin.js(`document.querySelector('#note').innerHTML = ''`); await admin.click('[data-lost]'); await admin.see('[data-lost][data-sure]', 'the question before a phone is closed'); await admin.click('[data-lost]'); await admin.see('#note .note', 'that the phone is signed out');
   if (!/Signed out everywhere/.test(await admin.text('#note'))) throw new Error('the lost phone: ' + await admin.text('#note')); ok('admin: a lost phone signed out');
 
   // a form from the field with a mobile that somebody else has (deploy/test.sh sent it): the office corrects it, and it becomes a record

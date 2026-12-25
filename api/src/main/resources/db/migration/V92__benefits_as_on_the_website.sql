@@ -42,3 +42,17 @@ INSERT INTO scheme_rule (id, scheme_id, waiting_days, min_age, max_age, applies_
  'PLACEHOLDER — NEEDS NGO VERIFICATION against current TS BOCW notification: registration approved and not lapsed; the board decides');
 
 UPDATE scheme SET deleted_at = now(), deleted_reason = 'Not on the board''s list as the website has it: ask the NGO', version = version + 1 WHERE code = 'EDU_SCHOLARSHIP';
+
+-- who birth and marriage money is for, in the website's words: a woman worker, a worker's wife (birth), and up to two daughters
+UPDATE scheme SET version = version + 1, description_en = 'For a woman worker, a worker''s wife, or up to 2 daughters of a worker. For up to 2 births. PLACEHOLDER — NEEDS NGO VERIFICATION against current TS BOCW notification' WHERE code = 'MATERNITY';
+UPDATE scheme SET version = version + 1, description_en = 'For a woman worker who is not yet married. Also for up to 2 daughters of a worker. PLACEHOLDER — NEEDS NGO VERIFICATION against current TS BOCW notification' WHERE code = 'MARRIAGE_ASSISTANCE';
+UPDATE scheme_rule SET version = version + 1, min_age = 18, conditions = '{"requires": ["approved", "not_lapsed"], "gender": "female", "unmarried": true, "max_claims_per_worker": 3}',
+       description = 'PLACEHOLDER — NEEDS NGO VERIFICATION against current TS BOCW notification: woman worker who is not married, waiting 365 days; her own marriage and two daughters'
+ WHERE id = '018f4001-0000-7000-8000-000000000007';
+INSERT INTO scheme_rule (id, scheme_id, waiting_days, min_age, max_age, applies_to, conditions, effective_from, effective_to, needs_verification, description) VALUES
+('018f4001-0000-7000-8000-000000000014', '018f4000-0000-7000-8000-000000000006', 365, 18, NULL, 'dependant',
+ '{"requires": ["approved", "not_lapsed"], "relation": ["daughter"], "max_claims_per_worker": 2}', DATE '2020-01-01', NULL, true,
+ 'PLACEHOLDER — NEEDS NGO VERIFICATION against current TS BOCW notification: daughter of the worker, 18 or older, waiting 365 days, up to two'),
+('018f4001-0000-7000-8000-000000000015', '018f4000-0000-7000-8000-000000000005', 365, 18, 45, 'dependant',
+ '{"requires": ["approved", "not_lapsed"], "relation": ["daughter"], "max_claims_per_worker": 2}', DATE '2020-01-01', NULL, true,
+ 'PLACEHOLDER — NEEDS NGO VERIFICATION against current TS BOCW notification: daughter of the worker, waiting 365 days, first two deliveries');

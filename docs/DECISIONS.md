@@ -547,3 +547,6 @@ One line per decision, grouped by module. Newest decisions are appended to their
 - The form asks the worker whether they registered with Ankita before, while they are still there. With a "no", a name that another district has too does not hold the form up; a mobile that another district has still does
 - When the office gives a field tech other districts, their open check-in ends. A lost phone is signed out and loses its key with one button; a new PIN alone does not take the key away, because forms that were not sent yet are signed with it
 - A refused form takes away no card that the NGO's list still has
+- Birth and marriage money follows the sentence on the screen: a woman worker, a wife (birth only), and up to two daughters of 18 or more; marriage is not for somebody with a husband or wife on record. A test goes through those cases
+- Whoever says that they registered before, or is not sure, gets no new record in silence: when nobody with the name, the age or the mobile fits, staff look again by another spelling, an old mobile or the card number, and only then make a new one (`said_before`, `look_for`)
+- A worker who comes in by a form has the name of the district written down, because the office's tables go by it

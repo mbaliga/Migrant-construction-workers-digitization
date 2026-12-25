@@ -18,6 +18,7 @@ import org.bocw.platform.jobs.JobRunner
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -111,6 +112,27 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         assertTrue(sms.messagesTo(w.phone).isEmpty(), sms.messagesTo(w.phone).toString())
     }
 
+    @Test
+    fun `birth and marriage money is for those whom the sentence on the screen names`() {
+        val w = enrolled(approveOn = today().minusDays(400)); drainAll()
+        fun codes() = eligibility(w.id).let { it["MATERNITY"]!!["reason_code"] to it["MARRIAGE_ASSISTANCE"]!!["reason_code"] }
+        fun state(code: String) = eligibility(w.id)[code]!!["state"]
+        fun again() { recompute.recompute(w.id) }
+        // a man, his wife and a daughter of 20
+        assertEquals("active" to "active", state("MATERNITY") to state("MARRIAGE_ASSISTANCE"))
+        // the daughter is a child: his wife may ask for a birth, and nobody for a marriage
+        owner.update("UPDATE dependant SET age_at_capture = 5 WHERE worker_id = ? AND relation = 'daughter'", w.id); owner.update("UPDATE dependant SET gender = 'female' WHERE worker_id = ? AND relation = 'spouse'", w.id); again()
+        assertEquals("active", state("MATERNITY")); assertNotEquals("active", state("MARRIAGE_ASSISTANCE"))
+        // no daughter and no wife: a man alone
+        owner.update("UPDATE dependant SET deleted_at = now() WHERE worker_id = ? AND relation <> 'son'", w.id); owner.update("UPDATE nominee SET relation = 'brother' WHERE worker_id = ?", w.id); again()
+        assertEquals("not_eligible" to "not_eligible", state("MATERNITY") to state("MARRIAGE_ASSISTANCE"))
+        // a woman who is not married; and one who is
+        owner.update("UPDATE worker SET gender = 'female' WHERE id = ?", w.id); again()
+        assertEquals("active" to "active", state("MATERNITY") to state("MARRIAGE_ASSISTANCE"))
+        owner.update("UPDATE nominee SET relation = 'spouse' WHERE worker_id = ?", w.id); again()
+        assertEquals("active", state("MATERNITY")); assertNotEquals("active", state("MARRIAGE_ASSISTANCE"), codes().toString())
+    }
+
     // ================================================================== recompute from queue
 
     @Test
@@ -139,7 +161,7 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         assertEquals("unlocks_on", after["MARRIAGE_ASSISTANCE"]!!["state"]); assertEquals(unlock, (after["MARRIAGE_ASSISTANCE"]!!["unlocks_on"] as java.sql.Date).toLocalDate())
         assertTrue((after["MARRIAGE_ASSISTANCE"]!!["reason"] as String).endsWith("— 1 year after enrollment"), after["MARRIAGE_ASSISTANCE"]!!["reason"].toString())
         assertEquals("not_eligible", after["EDU_SCHOLARSHIP"]!!["state"]); assertEquals("details_missing", after["EDU_SCHOLARSHIP"]!!["reason_code"])   // nobody wrote down yet whether the child is at school
-        assertEquals("not_eligible", after["MATERNITY"]!!["state"]) // male worker, but the wife is 32: she is the spouse
+        assertEquals("unlocks_on", after["MATERNITY"]!!["state"]) // a man, with a daughter of 20
         assertEquals(today().plusYears(5), (death["valid_until"] as java.sql.Date).toLocalDate())
         assertEquals(today().plusYears(5).minusDays(30), (death["renewal_due_on"] as java.sql.Date).toLocalDate())
 
@@ -328,22 +350,22 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
 
         advance(Duration.ofDays(1))
         val res = nightly.run()!!
-        assertTrue(res.recomputed >= 1); assertTrue(res.unlockNotices >= 2, "edu scholarship and marriage assistance unlock tomorrow: $res")
+        assertTrue(res.recomputed >= 1); assertTrue(res.unlockNotices >= 3, "school, marriage and birth (the daughter is 20) unlock tomorrow: $res")
         val after = eligibility(w.id)
         assertEquals("active", after["EDU_SCHOLARSHIP"]!!["state"]); assertEquals("active", after["MARRIAGE_ASSISTANCE"]!!["state"])
         assertEquals(res.date, (after["EDU_SCHOLARSHIP"]!!["unlocks_on"] as java.sql.Date).toLocalDate())
         assertEquals("Active since " + EligibilityEngine.fmt(res.date), after["EDU_SCHOLARSHIP"]!!["reason"])
         assertTrue(sms.messagesTo(w.phone).isEmpty(), "notifications go through the queue")
-        assertEquals(2, owner.queryForObject("SELECT count(*) FROM job WHERE kind = 'notification' AND payload->>'worker_id' = ? AND status = 'queued'", Int::class.java, w.id.toString()))
+        assertEquals(3, owner.queryForObject("SELECT count(*) FROM job WHERE kind = 'notification' AND payload->>'worker_id' = ? AND status = 'queued'", Int::class.java, w.id.toString()))
         drainAll()
         val sent = sms.messagesTo(w.phone)
-        assertEquals(2, sent.size)
+        assertEquals(3, sent.size)
         assertTrue(sent.all { it.message.startsWith("Ankita: ఇప్పుడు") }, "preferred language is Telugu")
         // idempotent: a second run (e.g. a second instance a minute later) sends nothing new
         val again = nightly.run()!!
         assertEquals(0, again.unlockNotices); assertEquals(0, again.renewalNotices)
-        drainAll(); assertEquals(2, sms.messagesTo(w.phone).size)
-        assertEquals(2, owner.queryForObject("SELECT count(*) FROM eligibility_notice WHERE worker_id = ? AND kind = 'scheme_unlocked'", Int::class.java, w.id))
+        drainAll(); assertEquals(3, sms.messagesTo(w.phone).size)
+        assertEquals(3, owner.queryForObject("SELECT count(*) FROM eligibility_notice WHERE worker_id = ? AND kind = 'scheme_unlocked'", Int::class.java, w.id))
     }
 
     @Test

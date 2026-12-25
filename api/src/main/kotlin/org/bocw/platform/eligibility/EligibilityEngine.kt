@@ -240,6 +240,8 @@ class EligibilityEngine {
                 if (cond.gender != null && w.gender != cond.gender) return listOf(notEligible(rule, recheck, "condition_not_met", "This benefit is for ${cond.gender} beneficiaries only",
                     steps + EngineStep("condition_gender", "gender", "condition_not_met", "not_met")))
                 if (cond.gender != null) steps += EngineStep("condition_gender", "gender", "condition_met", "met")
+                if (cond.unmarried == true && (ctx.input.dependants.map { it.relation } + ctx.input.nominees.map { it.relation }).any { it.lowercase() == "spouse" }) return listOf(
+                    notEligible(rule, recheck, "condition_not_met", "This benefit is for a worker who is not married yet", steps + EngineStep("condition_relation", "relation", "condition_not_met", "not_met")))
                 listOf(subjectResult(rule, cond, ctx, w.age, gates, recheck, steps))
             }
             "dependant" -> {

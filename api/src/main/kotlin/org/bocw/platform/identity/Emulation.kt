@@ -213,7 +213,7 @@ class EmulationController(private val emulation: EmulationService) {
         description = "Needs `emulate_tech` (super_admin, state_admin, district_coordinator). The tech must be active and assigned inside the caller's regions " +
             "(404 `tech_not_found` otherwise; 409 `tech_not_active`). `reason` 10-500 characters (422 `reason.too_short`). Returns an access token of at most 10 minutes " +
             "and NO refresh token: `sub` = tech, `role` = field_tech, `act` = {sub, role} of the admin, `emu_sid`, `scope` = read, no `device_id`, " +
-            "`region_ids` = tech regions ∩ admin regions. With it only GET/HEAD on the tech app's read endpoints work; anything else is 403 `emulation_read_only`. " +
+            "`region_ids` = those of the tech that the admin has too. With it only GET/HEAD on the tech app's read endpoints work; anything else is 403 `emulation_read_only`. " +
             "Responses carry `X-Emulation-Session`. Starting a new session ends the admin's previous one. Audit `emulation.start`; every audited read during the " +
             "session names the admin with `as_tech` and `emulation_session`.",
     )

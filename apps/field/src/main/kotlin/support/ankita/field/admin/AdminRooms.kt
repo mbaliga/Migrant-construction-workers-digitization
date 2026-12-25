@@ -348,7 +348,6 @@ private fun CorrectScreen() {
     var picked by remember { mutableStateOf<WorkerListItem?>(null) }
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
-    var district by remember { mutableStateOf("") }
     var reason by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -363,7 +362,6 @@ private fun CorrectScreen() {
                 TextButton(onClick = {
                     picked = w
                     name = ""
-                    district = w.presentDistrict.orEmpty()
                     phone = ""
                 }) { Text(listOfNotNull(w.displayName, w.presentDistrict).joinToString(" · ")) }
             }
@@ -377,11 +375,11 @@ private fun CorrectScreen() {
         InputField(name, { name = it.take(100) }, stringResource(R.string.f_full_name))
         InputField(phone, { phone = it.filter(Char::isDigit).take(10) }, stringResource(R.string.f_phone), keyboard = KeyboardType.Phone,
             error = phoneError?.let { stringResource(support.ankita.core.R.string.core_err_validation) })
-        InputField(district, { district = it.take(60) }, stringResource(R.string.f_district))
+        Text(stringResource(R.string.f_move_on_web), style = MaterialTheme.typography.bodyLarge)
         val short = reason.isNotBlank() && FormRules.reason(reason) != null
         InputField(reason, { reason = it.take(500) }, stringResource(R.string.f_reason), singleLine = false,
             error = if (short) stringResource(R.string.f_reason_short) else null)
-        val changes = name.isNotBlank() || phone.isNotBlank() || (district.isNotBlank() && district.trim() != p.presentDistrict)
+        val changes = name.isNotBlank() || phone.isNotBlank()
         val ready = !busy && changes && phoneError == null && reason.isNotBlank() && !short
         BigButton(stringResource(R.string.f_override), icon = Icons.Filled.Check, enabled = ready, onClick = {
                 busy = true
@@ -392,7 +390,6 @@ private fun CorrectScreen() {
                         app.core.api.adminOverrideWorker(p.id, p.version, WorkerFields(
                             fullName = name.trim().ifEmpty { null },
                             phone = e164,
-                            presentDistrict = district.trim().ifEmpty { null }?.takeIf { it != p.presentDistrict },
                             reason = reason.trim(),
                         ))
                         picked = null
