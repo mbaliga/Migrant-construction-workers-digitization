@@ -18,7 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired
 class CaseTest : EnrollmentTestBase() {
     @Autowired lateinit var recompute: EligibilityRecomputeService
 
-    private fun adminToken(role: Role, vararg regions: UUID) = jwt.issue(AuthenticatedPrincipal(UUID.randomUUID(), role, regions.toList(), org.bocw.platform.common.RolePermissions.forRole(role))).token
+    private fun adminToken(role: Role, vararg regions: UUID) = jwt.issue(AuthenticatedPrincipal(UUID.randomUUID(), role, regions.toList(), org.bocw.platform.identity.RolePermissions.forRole(role))).token
     private fun workerToken(id: UUID) = jwt.issue(AuthenticatedPrincipal(id, Role.WORKER)).token
     private fun case(id: UUID, token: String): JsonNode { recompute.recompute(id); return get("/v1/workers/$id/case", token).expect(200).body() }
     private fun JsonNode.benefit(code: String) = this["benefits"].first { it["scheme_code"].asText() == code }

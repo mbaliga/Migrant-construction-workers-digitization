@@ -211,7 +211,7 @@ class FamilyController(private val family: FamilyService, private val conflicts:
 @RestController
 @Tag(name = "Consent", description = "Consent per purpose; required before a worker can be active.")
 @SecurityRequirement(name = "bearerAuth")
-class ConsentController(private val consents: ConsentService) {
+class ConsentController(private val consents: ConsentService, private val eligibility: org.bocw.platform.eligibility.EligibilityRecomputeService) {
     @GetMapping("/v1/workers/{id}/consents")
     @Operation(summary = "List the worker's consents")
     fun list(@PathVariable id: UUID): List<ConsentView> = consents.list(id)
@@ -226,13 +226,15 @@ class ConsentController(private val consents: ConsentService) {
     )
     fun give(@PathVariable id: UUID, @RequestBody req: ConsentRequest): ResponseEntity<ConsentView> =
         consents.give(id, req).let { (view, created) -> ResponseEntity.status(if (created) HttpStatus.CREATED else HttpStatus.OK).body(view) }
+            .also { if (req.purpose == "benefit_tracking") eligibility.recompute(id) }
 
     @PostMapping("/v1/workers/{id}/consents/{consentId}/withdraw")
     @Operation(
         summary = "Withdraw a consent",
         description = "`research`: no further effect on the worker. `voice_assist` (the last active one): voice features stop and the data they kept is deleted in the same transaction (the worker's clips, spoken questions with their transcripts; stored audio queued for deletion); a question in flight is not transcribed. `benefit_tracking`: an active worker returns to `draft` (re-consent to re-activate). `enrollment` cannot be withdrawn (409 `withdrawal_not_supported`; request erasure). Idempotent.",
     )
-    fun withdraw(@PathVariable id: UUID, @PathVariable consentId: UUID): WithdrawResponse = consents.withdraw(id, consentId)
+    fun withdraw(@PathVariable id: UUID, @PathVariable consentId: UUID): WithdrawResponse =
+        consents.withdraw(id, consentId).also { if (it.consent.purpose == "benefit_tracking") eligibility.recompute(id) }      // the next screen shows that it has stopped
 }
 
 @RestController
@@ -240,6 +242,7 @@ class ConsentController(private val consents: ConsentService) {
 @SecurityRequirement(name = "bearerAuth")
 class EnrollmentController(
     private val enrollments: EnrollmentService, private val receipts: ReceiptService, private val conflicts: ConflictService, private val mapper: ObjectMapper,
+    private val eligibility: org.bocw.platform.eligibility.EligibilityRecomputeService,
 ) {
     @PostMapping("/v1/workers/{id}/enrollments")
     @ResponseStatus(HttpStatus.CREATED)
@@ -259,7 +262,7 @@ class EnrollmentController(
         description = "Answers the form that is with the board, puts a wrong number or date right, or, with `renewed: true`, for a lapsed card or for somebody only on the NGO's list, starts a new membership. " +
             "409 `registration_no_in_use`; 422 `enrolled_on.not_newer` when a renewal is not after the card before, `term.required` when nothing says for how long.",
     )
-    fun card(@PathVariable id: UUID, @RequestBody req: CardRequest): EnrollmentResponse = enrollments.writeCard(id, req)
+    fun card(@PathVariable id: UUID, @RequestBody req: CardRequest): EnrollmentResponse = enrollments.writeCard(id, req).also { eligibility.recompute(id) }      // staff look at the benefits next
 
     @GetMapping("/v1/enrollments/{id}")
     @Operation(summary = "Get an enrollment")

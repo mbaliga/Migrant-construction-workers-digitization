@@ -96,7 +96,7 @@ data class CaseDeathRequest(val diedOn: LocalDate? = null, @field:Schema(descrip
 class CaseService(
     private val named: NamedParameterJdbcTemplate, private val tx: RlsTransactions, private val audit: AuditService, private val clock: Clock,
     private val workers: WorkerService, private val family: FamilyService, private val schemes: SchemesService, private val claims: ClaimService,
-    private val events: DomainEvents, private val tokens: TokenService,
+    private val events: DomainEvents, private val tokens: TokenService, private val eligibility: org.bocw.platform.eligibility.EligibilityRecomputeService,
 ) {
     private class Person(val status: String, val gender: String?, val birthYear: Int?, val birthDateKnown: Boolean, val diedOn: LocalDate?, val stopped: Boolean)
 
@@ -139,19 +139,19 @@ class CaseService(
         d.gender, d.isStudent, d.schoolClass,
     )
 
-    fun setPerson(id: UUID, req: CasePersonRequest) = write {
+    fun setPerson(id: UUID, req: CasePersonRequest) = write(id) {
         if (req.gender == null && req.age == null) throw PiiAccess.validation("gender", "nothing_to_change")
         workers.describe(id, req.gender, req.age)
     }
 
-    fun addRelative(id: UUID, req: CaseRelativeRequest) = write {
+    fun addRelative(id: UUID, req: CaseRelativeRequest) = write(id) {
         family.createDependant(id, DependantRequest(fullName = req.name, relation = req.relation, age = req.age, gender = req.gender, isStudent = req.isStudent, schoolClass = req.schoolClass?.trim()?.ifEmpty { null }))
     }
 
-    fun removeRelative(id: UUID, relative: UUID) = write { family.deleteDependant(id, relative, "taken off by staff") }
+    fun removeRelative(id: UUID, relative: UUID) = write(id) { family.deleteDependant(id, relative, "taken off by staff") }
 
     /** One nominee for everything, like on the board's form. Once the worker has died it is too late to choose another one. */
-    fun setNominee(id: UUID, req: CaseNomineeRequest) = write {
+    fun setNominee(id: UUID, req: CaseNomineeRequest) = write(id) {
         audit.whenItHolds { tx.runAsCurrent {
             if (person(id, lock = true).status == "deceased" && family.listNominees(id, null as String?).nominees.isNotEmpty()) throw ConflictException("The worker chose a nominee before they died", "nominee_chosen")
             family.replaceNominees(id, NomineesReplaceRequest(
@@ -162,7 +162,7 @@ class CaseService(
     }
 
     /** From this day the family can ask for what is theirs. The worker's own sign-ins end, and reminders stop. The date can be put right later. */
-    fun died(id: UUID, req: CaseDeathRequest) = write {
+    fun died(id: UUID, req: CaseDeathRequest) = write(id) {
         val on = req.diedOn ?: throw PiiAccess.validation("died_on", "died_on.required")
         if (on > Biz.todayJava(clock) || on.year < 1990) throw PiiAccess.validation("died_on", "died_on.invalid")
         if (!req.certificateSeen) throw PiiAccess.validation("certificate_seen", "certificate.required")
@@ -176,7 +176,7 @@ class CaseService(
     }
 
     /** Written down for the wrong worker. A claim that the family has already sent has to be taken back or answered first. */
-    fun livesAfterAll(id: UUID) = write {
+    fun livesAfterAll(id: UUID) = write(id) {
         tx.runAsCurrent {
             if (person(id, lock = true).status != "deceased") throw ConflictException("No death is written down", "not_deceased")
             claims.dropDraftsOf(id, "nominee")
@@ -194,10 +194,12 @@ class CaseService(
         audit.record("worker.not_deceased", "worker", id)
     }
 
-    private fun write(block: () -> Any?) {
+    /** The answer on the screen that follows is the new one, not the one from before the queue got to it. */
+    private fun write(id: UUID, block: () -> Any?) {
         val actor = CurrentActor.requireStaffPerm(Perms.WORK_CASES, *STAFF)
         CurrentActor.requireNotEmulated()
         asWriter(actor, block)
+        eligibility.recompute(id)
     }
 
     private fun asWriter(actor: AuthenticatedPrincipal, block: () -> Any?) {
