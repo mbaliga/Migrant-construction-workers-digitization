@@ -607,7 +607,7 @@ def three_checks():
     see('Search name')
     fill(0, 'zzzz')      # empties the list on the phone, so that the search on the server is in sight
     shell('input', 'keyevent', '111')
-    see('Card number or phone number')
+    see('Card number, phone number or full name')
     fill(1, 'ALOSMP/2025/01202')
     shell('input', 'keyevent', '111')
     tap('Find on the server')
@@ -728,15 +728,31 @@ def claim_from_the_phone():
     if [c['status'] for c in waiting] != ['draft']:
         fail('the claim started on the phone is not on the server')
     done('worker: a claim started on the phone waits on the list of the office')
+    for _ in range(3):
+        if any(re.search(W('w_tab_record'), w) for w in words()):
+            break
+        tap('^Back$')       # the page of one claim has no row of tabs
     permission()
 
 
 def work_on_the_claim():
     """The field tech finds it under Today, opens the worker, and writes down that it went to the board."""
     tap('^Claims to work on: ', scroll=True, seconds=60)
-    see('^S\\*+ H\\*+|^Sample Helper', scroll=True)
+    theirs = '^S\\*+ H\\*+|^Sample Helper'
+    see(theirs, scroll=True)
     shot('field-claims')
-    tap('^Open this worker$', scroll=True)
+    for _ in range(6):      # the button under this name, not the one of the claim above it
+        at = [n for n in nodes() if re.search(theirs, n.get('text') or '')]
+        under = [n for n in nodes() if (n.get('text') or n.get('content-desc')) == 'Open this worker' and at and middle(n)[1] > middle(at[0])[1]]
+        if under:
+            break
+        shell('input', 'swipe', '540', '1500', '540', '1200', '300')
+        time.sleep(1)
+    else:
+        fail('no button under the name of the worker')
+    x, y = min((middle(n) for n in under), key=lambda p: p[1])
+    shell('input', 'tap', str(x), str(y))
+    time.sleep(1)
     tap('^Benefits and claims$', scroll=True)
     see('^Started, and not sent to the board yet', scroll=True)
     shot('field-claims-of-worker')

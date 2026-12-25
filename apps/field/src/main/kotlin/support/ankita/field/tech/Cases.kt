@@ -1,14 +1,20 @@
 package support.ankita.field.tech
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.coroutines.launch
@@ -106,8 +112,20 @@ internal fun CaseStep(workerId: String) {
     case?.takeIf { part == "person" }?.let { PersonPart(it, work.busy, change) }
     QuietButton(stringResource(R.string.f_case_death), enabled = !work.busy, onClick = { toggle("death") })
     case?.takeIf { part == "death" }?.let { DeathPart(it, work.busy, change) }
-    saved?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyLarge) }
-    Wrong(work.error)
+    Answer(saved, work.error)
+}
+
+/** What a step did, or why it did not work. The parts above can be longer than the screen, so the page goes to where the answer is. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Answer(saved: Int?, error: Int?) {
+    if (saved == null && error == null) return
+    val here = remember { BringIntoViewRequester() }
+    Column(Modifier.bringIntoViewRequester(here)) {
+        saved?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyLarge) }
+        Wrong(error)
+    }
+    LaunchedEffect(saved, error) { here.bringIntoView() }
 }
 
 @Composable

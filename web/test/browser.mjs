@@ -176,6 +176,9 @@ try {
   ok("office: a death written down, and the nominee's claim from the start to the money");
 
   // hide, and bring back
+  // their phone was lost: the page that was open there does nothing any more, and with the code and the PIN they are in again
+  await helper.js(`document.querySelector('#found .step').open = true`); await helper.fill('#found [name=why]', 'entered twice'); await helper.click('#found .step .btn'); await helper.see('#ask', 'the sign-in, because the phone was lost');
+  await staff(helper, '/ta/field', '6000009199', '730461'); await helper.see('.numbers'); await helper.fill('#find [name=q]', 'Sample Yadamma'); await helper.click('#find .btn'); await helper.see('#found .step', 'the worker once more'); ok('somebody whose phone was lost: the old page is closed, and they are in again');
   await helper.js(`document.querySelector('#found .step').open = true`); await helper.fill('#found [name=why]', 'entered twice'); await helper.click('#found .step .btn'); await helper.see('#found .found:not(:has(.btn))', 'the hidden record');
   await admin.click('[data-view=deleting]'); await admin.see('form.back'); await admin.click('form.back .btn'); await admin.see('#note .note'); ok('a field person hides a record and the admin brings it back');
 
