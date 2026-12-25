@@ -39,7 +39,7 @@ async function tab(width = 390) {
 }
 // Everybody on the staff side: number, the code, the PIN. PIN 'new' makes one, as at a first sign-in.
 async function staff(t, page, number, pin = STAFF_PIN, makes = false) {
-  await t.go(page); await t.see('#ask, #known'); if (await t.js(`!!document.querySelector('#known')`)) await t.click('[data-act=field-new]');   // this browser knows somebody else already
+  await t.go(page); 
   await t.fillWhen('#ask [name=phone]', number); await t.click('#ask .btn'); await t.fillWhen('#code [name=code]', OTP); await t.click('#code .btn');
   await t.fillWhen('#staffpin [name=pin]', pin); if (makes) await t.fill('[name=twice]', pin); await t.click('#staffpin .btn');
 }
@@ -83,7 +83,8 @@ try {
   t = await tab();
   await t.go('/ur/field'); await t.click('[data-act=field-code]'); await t.see('[name=once]'); await t.fill('[name=code]', who); await t.fill('[name=once]', 'WRONG-CODE2'); await t.click('#join .btn'); await t.see('.wrong:not(:empty)'); ok('a wrong one-time code is refused');
   await t.fill('[name=once]', code); await t.click('#join .btn'); await t.see('.numbers'); await t.fits('the field page'); await t.fill('#find [name=q]', 'ALOSMP/2025/01201'); await t.click('#find .btn'); await t.see('#found *', 'an answer to the search'); ok(`field tech, first time in this browser: ${await t.text('.numbers strong')}`);
-  await t.click('[data-act=out]'); await t.click('#known .btn'); await t.see('.numbers'); ok('field tech, again with the key this browser keeps');
+  await t.click('[data-act=out]'); await t.see('#ask'); if (await t.js(`indexedDB.databases().then((l) => l.length + sessionStorage.length + localStorage.length)`)) throw new Error('something is left in this browser after signing out');
+  await t.click('[data-act=field-code]'); await t.fillWhen('[name=code]', who); await t.fill('[name=once]', code); await t.click('#join .btn'); await t.see('.wrong:not(:empty)', 'a refusal of a used code'); ok('field tech: signed out, and the next person at this computer has to say who they are');
 
   // an admin adds a person with a role of its own; the person makes a PIN and sees only what the role gives
   const admin = await tab(1280);
@@ -95,27 +96,33 @@ try {
   await admin.js(`[...document.querySelectorAll('#add .where label')].find((l) => /Hyderabad/.test(l.textContent)).querySelector('input').click()`); await admin.click('#add .btn');
   await admin.js(`new Promise((ok, no) => { let i = 0; const f = () => /Test Person/.test(document.querySelector('table.people')?.innerText || '') ? ok() : i++ > 100 ? no(new Error('the new person is not in the list: ' + document.querySelector('#add .wrong')?.textContent)) : setTimeout(f, 100); f(); })`); await admin.fits('people and roles');
   ok(`admin: made a role and added a person: ${await admin.text('table.people tbody tr')}`);
-  t = await tab(); await staff(t, '/ta/field', '6000009199', '730461', true); await t.see('.numbers'); await t.fill('#find [name=q]', 'Sample Yadamma'); await t.click('#find .btn'); await t.see('#found .step', 'a worker found by name');
-  if (await t.js(`document.querySelectorAll('#found .step').length !== 1 || !!document.querySelector('#requests *')`)) throw new Error('the new person sees more than their role gives'); ok('the new person made a PIN and may hide a record, but not delete one');
+  const helper = await tab(); await staff(helper, '/ta/field', '6000009199', '730461', true); await helper.see('.numbers'); await helper.fill('#find [name=q]', 'Sample Yadamma'); await helper.click('#find .btn'); await helper.see('#found .step', 'a worker found by name');
+  if (await helper.js(`document.querySelectorAll('#found .step').length !== 1 || !!document.querySelector('#requests *')`)) throw new Error('the new person sees more than their role gives'); ok('the new person made a PIN and may hide a record, but not delete one');
 
   // a form from the field with a mobile that somebody else has (deploy/test.sh sent it): the office corrects it, and it becomes a record
-  await admin.click('[data-view=forms]'); await admin.see('[data-form]'); await admin.fits('the forms page'); await admin.click('[data-form]'); await admin.see('form.bundle'); await admin.click('form.bundle .btn'); await admin.see('[data-same]', 'the question whether it is the same person');
+  await admin.click('[data-view=forms]'); await admin.see('[data-form]'); await admin.fits('the forms page');
+  const formOf = async (name) => { await admin.js(`document.querySelector('#note').innerHTML = ''`); for (let i = 0; i < 2; i++) { await admin.js(`document.querySelector('#form').innerHTML = ''; document.querySelectorAll('[data-form]')[${i}].click()`); await admin.see('form.bundle'); if (await admin.js(`document.querySelector('form.bundle [name="worker.full_name"]').value`) === name) return; } throw new Error('no form of ' + name); };
+  await formOf('Sample Painter'); await admin.click('form.bundle .btn'); await admin.see('[data-same]', 'the question whether it is the same person');
   if (!await admin.js(`/In that record: S\\. M\\., age 34/.test(document.querySelector('form.bundle .same').textContent)`)) throw new Error('the office does not see whose record it is'); await admin.click('[data-same]'); await admin.see('[data-sure]', 'the question asked a second time, because the names differ');
   await admin.fill('form.bundle [name="worker.phone"]', '12'); await admin.click('form.bundle .btn'); await admin.js(`new Promise((ok, no) => { let i = 0; const f = () => /Mobile/.test(document.querySelector('form.bundle .wrong').textContent) ? ok() : i++ > 100 ? no(new Error('a wrong mobile is not named: ' + document.querySelector('form.bundle .wrong').textContent)) : setTimeout(f, 100); f(); })`);
-  await admin.fill('form.bundle [name="worker.phone"]', '6000009302'); await admin.click('form.bundle .btn'); await admin.see('#note .note', 'the record made from the form'); if (await admin.js(`!!document.querySelector('[data-form]')`)) throw new Error('the form still waits'); ok('office: put a form right, and it became a record');
-  t = await tab(); await t.go('/ta/worker'); await t.fill('[name=phone]', '6000009302'); await t.click('#ask .btn'); await t.fillWhen('#code [name=code]', OTP); await t.click('#code .btn'); await t.see('.card-state'); ok('that worker signs in with their own mobile');
+  await admin.fill('form.bundle [name="worker.phone"]', '6000009302'); await admin.click('form.bundle .btn'); await admin.see('#note .note', 'the record made from the form'); if (await admin.js(`document.querySelectorAll('[data-form]').length`) !== 1) throw new Error('the form still waits'); ok('office: put a form right, and it became a record');
+  // somebody with this name is on the NGO's list: one press adds the form and the new mobile to the record that is there
+  await formOf('Sample Srinu'); await admin.click('form.bundle .btn'); await admin.see('[data-none]', 'the question whether they are on the list'); await admin.fits('the people on the list'); await admin.click('form.bundle [data-same]'); await admin.see('#note .note', 'the record with the form in it');
+  if (await admin.js(`!!document.querySelector('[data-form]')`)) throw new Error('the form still waits');
+  t = await tab(); await t.go('/te/worker'); await t.fill('[name=phone]', '6000009304'); await t.click('#ask .btn'); await t.fillWhen('#code [name=code]', OTP); await t.click('#code .btn'); await t.see('.card-state'); ok('a worker from the list signs in with the mobile from the form');
+  const own = await tab(); await own.go('/ta/worker'); await own.fill('[name=phone]', '6000009302'); await own.click('#ask .btn'); await own.fillWhen('#code [name=code]', OTP); await own.click('#code .btn'); await own.see('.card-state'); ok('that worker signs in with their own mobile');
   // the board's answer, step by step on the open record; the worker sees each step
-  if (!(await t.js(`document.querySelector('.card-state').classList.contains('filled')`))) throw new Error('a form that is only filled in does not say so');
+  if (!(await own.js(`document.querySelector('.card-state').classList.contains('filled')`))) throw new Error('a form that is only filled in does not say so');
   const card = async (go) => { await admin.js(`document.querySelector('#one details.card').open = true`); await go(); await admin.see('#one .given .note', 'what was written down'); };
   await admin.click('[data-view=figures]'); await admin.see('#search'); await admin.fill('#search [name=q]', '6000009302'); await admin.click('#search .btn'); await admin.click('#hits [data-open]'); await admin.see('#why'); await admin.fill('#why [name=reason]', 'the card came'); await admin.click('#why .btn'); await admin.see('#one details.card');
   await card(() => admin.click('[data-step=submitted]')); await admin.see('[data-step=approved]');
   await card(async () => { await admin.fill('.cardno [name=number]', 'ALOSMP/2026/00333'); await admin.js(`document.querySelector('.cardno [name=on]').value = new Date(Date.now() - 5 * 864e5).toISOString().slice(0, 10)`); await admin.click('[data-step=approved]'); });
   ok('office: a form sent to the board, and its card written down');
-  for (let i = 0; ; i++) { await t.js('location.reload()'); await t.see('.card-state'); if (await t.js(`document.querySelector('.card-state').classList.contains('ok') && document.querySelectorAll('.group.now_h li, .group.later_h li').length > 0 && !/r_pending/.test(document.body.className)`)) break; if (i > 10) throw new Error('the worker does not see the card: ' + await t.text('.card-state')); await new Promise((r) => setTimeout(r, 2000)); }
-  ok(`that worker's card is good now: ${await t.text('.card-state')}`);
+  for (let i = 0; ; i++) { await own.js('location.reload()'); await own.see('.card-state'); if (await own.js(`document.querySelector('.card-state').classList.contains('ok') && document.querySelectorAll('.group.now_h li, .group.later_h li').length > 0 && !/r_pending/.test(document.body.className)`)) break; if (i > 10) throw new Error('the worker does not see the card: ' + await own.text('.card-state')); await new Promise((r) => setTimeout(r, 2000)); }
+  ok(`that worker's card is good now: ${await own.text('.card-state')}`);
   // a wrong date is put right: the card ends soon. Then it is renewed. The worker sees both
   const dated = (step, days) => card(async () => { await admin.js(`document.querySelector('.cardno [name=on]').value = new Date(Date.now() - ${days} * 864e5).toISOString().slice(0, 10); document.querySelector('.cardno [name=term]').value = '1y'`); await admin.click(`[data-step=${step}]`); });
-  const shows = async (state) => { await t.js('location.reload()'); await t.see('.card-state'); if (!await t.js(`document.querySelector('.card-state').classList.contains('${state}')`)) throw new Error(`the worker does not see the card as ${state}: ` + await t.text('.card-state')); };
+  const shows = async (state) => { await own.js('location.reload()'); await own.see('.card-state'); if (!await own.js(`document.querySelector('.card-state').classList.contains('${state}')`)) throw new Error(`the worker does not see the card as ${state}: ` + await own.text('.card-state')); };
   await dated('right', 355); await shows('soon'); await dated('renewed', 1); await shows('ok'); await admin.fits('the open record'); ok('office: a date put right, and a card renewed');
   // the case: what the short form left open, then a death, and the family's claim from the start to the money
   const part = async (cls, go) => { await admin.js(`document.querySelectorAll('#one details .note').forEach((n) => n.remove()); document.querySelector('#one details.${cls}').open = true`); await go(); await admin.see(`#one details.${cls} .note`, `what was written down under ${cls}`); };
@@ -124,12 +131,18 @@ try {
   await part('person', async () => { await admin.fill('.kin [name=name]', 'Sample Child'); await set('.kin [name=relation]', 'son'); await admin.fill('.kin [name=age]', '9'); await set('.kin [name=school]', 'yes'); await admin.fill('.kin [name=class]', '4'); await admin.click('.kin .btn'); });
   if (!/Sample Child, son, 9, goes to school, class 4/.test(await admin.text('.gone'))) throw new Error('the child is not in the family: ' + await admin.text('details.person'));
   await part('person', async () => { await admin.fill('.nominee [name=name]', 'Sample Husband'); await set('.nominee [name=relation]', 'spouse'); await admin.fill('.nominee [name=age]', '36'); await admin.click('.nominee .btn'); });
+  // a new phone: the old one is signed out, and a number that somebody else has is asked about
+  await admin.fill('.mobile [name=phone]', '6000009301'); await admin.click('.mobile .btn'); await admin.see('.mobile [data-shares]:not([hidden])', 'the question whether they share a phone');
+  await part('person', async () => { await admin.fill('.mobile [name=phone]', '6000009303'); await admin.click('.mobile .btn'); });
+  await own.js(`(() => { const s = JSON.parse(sessionStorage.ankita); s.until = 0; sessionStorage.ankita = JSON.stringify(s); location.reload(); })()`); await own.see('#ask', 'the sign-in, because the old phone is signed out');
+  await own.fill('[name=phone]', '6000009303'); await own.click('#ask .btn'); await own.fillWhen('#code [name=code]', OTP); await own.click('#code .btn'); await own.see('.card-state.ok'); ok('office: a new mobile. The old sign-in has ended, and the worker is in with the new one');
   await admin.fits('the open case'); ok('office: the person, the family and the nominee written down');
   await admin.js(`document.querySelector('#one details.death').open = true`); await set('.died [name=on]', new Date().toISOString().slice(0, 10)); await admin.click('.died .btn'); await admin.see('.died .wrong:not(:empty)', 'a refusal without the certificate');
   await part('death', async () => { await admin.click('.died [name=seen]'); await admin.click('.died .btn'); });
   if (await admin.js(`!!document.querySelector('form.nominee')`)) throw new Error('the nominee can still be changed after the death');
   await part('claims-of', () => admin.click('.start[data-code=DEATH_NATURAL] .btn')); for (const to of ['filed', 'under_review']) await part('claims-of', () => admin.click(`#one .claim [data-to=${to}]`));
   await admin.click('#one .claim [data-to=paid]'); await admin.see('#one .claim .wrong:not(:empty)', 'a refusal without the amount'); await admin.fill('#one .claim [name=amount]', '11,111'); await admin.fill('#one .claim [name=ref]', 'B/2026/7'); await part('claims-of', () => admin.click('#one .claim [data-to=paid]'));
+  await admin.click('#one .claim [data-to=under_review]'); await admin.fill('#one .claim [name=reason]', 'the wrong claim'); await part('claims-of', () => admin.click('#one .claim [data-to=under_review]')); await admin.fill('#one .claim [name=amount]', '11,111'); await admin.fill('#one .claim [name=ref]', 'B/2026/7'); await part('claims-of', () => admin.click('#one .claim [data-to=paid]'));
   if (!/The board has paid it.*B\/2026\/7.*11,111/.test(await admin.text('#one .claim'))) throw new Error('the paid claim does not say so: ' + await admin.text('#one .claim'));
   await part('claims-of', () => admin.click('.start[data-code=FUNERAL_EXPENSES] .btn')); await admin.click('[data-view=claims]'); await admin.see('.claims .claim'); await admin.fits('the claims page');
   await admin.js(`(() => { const s = document.querySelector('[name=stage]'); s.value = 'draft'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
@@ -137,7 +150,7 @@ try {
   ok("office: a death written down, and the nominee's claim from the start to the money");
 
   // hide, and bring back
-  await t.js(`document.querySelector('#found .step').open = true`); await t.fill('#found [name=why]', 'entered twice'); await t.click('#found .step .btn'); await t.see('#found .found:not(:has(.btn))', 'the hidden record');
+  await helper.js(`document.querySelector('#found .step').open = true`); await helper.fill('#found [name=why]', 'entered twice'); await helper.click('#found .step .btn'); await helper.see('#found .found:not(:has(.btn))', 'the hidden record');
   await admin.click('[data-view=deleting]'); await admin.see('form.back'); await admin.click('form.back .btn'); await admin.see('#note .note'); ok('a field person hides a record and the admin brings it back');
 
   // three people delete one for good: field tech, worker, admin

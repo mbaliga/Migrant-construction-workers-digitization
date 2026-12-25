@@ -33,6 +33,7 @@
     <string name="w_e_code">यह कोड गलत है या पुराना हो गया है।</string>
     <string name="w_e_pin">फोन नंबर या PIN गलत है। आप कोड से भी आ सकते हैं।</string>
     <string name="w_code_again">कोड फिर से भेजें</string>
+    <string name="w_claim_why">वजह:</string>
     <string name="w_consent_ask">हमारे कार्यकर्ता आपका फॉर्म भरते समय आपसे यह पूछेंगे।</string>
     <string name="w_b_marriage">शादी</string>
     <string name="w_b_pension">पेंशन</string>
@@ -47,9 +48,10 @@
     <string name="w_r_age_exceeded">आपकी उम्र तय सीमा से ज्यादा है।</string>
     <string name="w_r_age_unknown">हमारे पास आपकी उम्र नहीं है। हमें फोन करें।</string>
     <string name="w_r_details_missing">इसके लिए आपकी पूरी जानकारी हमारे पास नहीं है। हमें फोन करें।</string>
+    <string name="w_r_card_date_missing">आपके कार्ड की तारीख यहां लिखी नहीं है। हमारे कार्यकर्ता को अपना कार्ड दिखाएं।</string>
     <string name="w_r_paused">आपने इसे रोक दिया है। फिर से देखने के लिए “मेरी अनुमतियाँ” खोलें और हां कहें।</string>
     <string name="w_r_no_nominee">पहले अपना नॉमिनी चुनें।</string>
-    <string name="w_r_no_dependant">कार्ड पर लिखे परिवार में से किसी पर यह लागू नहीं होता।</string>
+    <string name="w_r_no_dependant">आपके परिवार की सूची में किसी पर यह लागू नहीं होता। कोई छूट गया है? हमारे कार्यकर्ता को बताएं।</string>
     <string name="w_r_condition_not_met">इसकी शर्तें अभी आप पर लागू नहीं होतीं।</string>
     <string name="w_r_no_rule">यह अभी शुरू नहीं हुआ है।</string>
     <string name="w_r_claimed">आप यह पहले ही ले चुके हैं।</string>

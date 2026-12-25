@@ -62,8 +62,22 @@ prune() { # the newest $KEEP archives, and none older than $KEEP days: the priva
   [ -n "$all" ] || return 0
   newest="$(sed -n 1p <<< "$all")"
   printf '%s\n' "$all" | tail -n "+$((KEEP + 1))" | xargs -r rm --
-  find "$BACKUPS" -maxdepth 1 -type f -name 'ankita-*.tar' ! -path "$newest" -mtime "+$((KEEP - 1))" -delete
+  find "$BACKUPS" -maxdepth 1 -type f \( -name 'ankita-*.tar' -o -name 'before-restore-*.tar' \) ! -path "$newest" -mtime "+$((KEEP - 1))" -delete
+  find "$BACKUPS" -maxdepth 1 -type d -name '.part.*' -mtime +0 -exec rm -r -- {} +     # left by a backup that was cut off
 }
+
+archive() { # FILE: the database and the stored files, in one archive. Written beside it first, so that a file with that name is always whole.
+  local file="$1" part; part="$(mktemp -d "$BACKUPS/.part.XXXXXX")" || return 1
+  if dc exec -T postgres pg_dump -U bocw -d bocw -Fc > "$part/db.dump" && [ -s "$part/db.dump" ] &&
+    docker run --rm -v ankita_s3data:/data:ro --entrypoint tar postgis/postgis:16-3.4 --xattrs --xattrs-include='user.*' -C /data -cf - . > "$part/s3.tar" &&
+    tar -C "$part" -cf "$part/all.tar" db.dump s3.tar && mv "$part/all.tar" "$file"; then
+    rm -r -- "${part:?}"
+  else
+    rm -r -- "${part:?}"; return 1
+  fi
+}
+in_data() { docker run --rm -i -v ankita_s3data:/data -w /data --entrypoint sh postgis/postgis:16-3.4 -ec "$1"; }   # a few lines of shell where the stored files are
+sql_admin() { dc exec -T postgres psql -qtA -v ON_ERROR_STOP=1 -U bocw -d postgres; }
 
 digits() { # N random digits, uniform
   local out=""
@@ -226,15 +240,10 @@ T
     # the old archives go on time also when a new one cannot be made, even on a full disk, and every later command says that it could not
     prune
     date -u +%FT%H:%MZ > "$FAILED" || say "the disk is full" >&2
-    work="$(mktemp -d "$BACKUPS/.part.XXXXXX")"
-    trap 'rm -r -- "${work:?}"; prune' EXIT
+    trap prune EXIT
     note_deleted
-    dc exec -T postgres pg_dump -U bocw -d bocw -Fc > "$work/db.dump"
-    [ -s "$work/db.dump" ] || die "the database dump is empty"
-    docker run --rm -v ankita_s3data:/data:ro --entrypoint tar postgis/postgis:16-3.4 --xattrs --xattrs-include='user.*' -C /data -cf - . > "$work/s3.tar"
-    tar -C "$work" -cf "$work/all.tar" db.dump s3.tar
     file="$BACKUPS/ankita-$(date -u +%Y%m%dT%H%M%SZ).tar"
-    mv "$work/all.tar" "$file"
+    archive "$file" || die "the backup could not be made"
     rm -- "$FAILED"
     say "Backup written: $file"
     ;;
@@ -243,18 +252,44 @@ T
     [ -f "$src" ] || die "no such file: $src"
     work="$(mktemp -d)"
     trap 'rm -r -- "${work:?}"' EXIT
-    tar -C "$work" -xf "$src" db.dump s3.tar || die "not an ankita backup: $src"
+    if ! tar -C "$work" -xf "$src" db.dump s3.tar || ! tar -tf "$work/s3.tar" > /dev/null; then die "not a whole ankita backup: $src. Nothing was changed."; fi
+    dc up -d --wait postgres
     # Records that were deleted for good after this backup come back with it. The list of them is brought up to date before the database is replaced.
     known=""
     if note_deleted 2>/dev/null; then known=all
     elif [ -f "$DELETED" ]; then known="$(date -u -r "$DELETED" '+%F %H:%M UTC')"; fi
+    # The backup is loaded beside what is there now, and takes its place only when all of it is there.
     dc stop caddy api ml-worker s3
-    dc up -d --wait postgres
-    dc exec -T postgres dropdb -U bocw --force bocw
-    dc exec -T postgres createdb -U bocw bocw
-    dc exec -T postgres pg_restore -U bocw -d bocw --exit-on-error < "$work/db.dump"
-    docker run --rm -i -v ankita_s3data:/data --entrypoint sh postgis/postgis:16-3.4 \
-      -c "find /data -mindepth 1 -delete && tar --xattrs --xattrs-include='user.*' -C /data -xf -" < "$work/s3.tar"
+    as_before() { # why
+      printf 'DROP DATABASE IF EXISTS bocw_restore WITH (FORCE);\n' | sql_admin || true
+      in_data 'rm -rf ./.restore-new' || true
+      dc up -d
+      die "$1 Nothing was changed, and the server runs as before."
+    }
+    mkdir -p "$BACKUPS"
+    kept=""
+    if psql_q 'SELECT 1 FROM worker LIMIT 1' > /dev/null 2>&1; then
+      kept="$BACKUPS/before-restore-$(date -u +%Y%m%dT%H%M%SZ).tar"
+      archive "$kept" || as_before "What is on the server now could not be saved first. Is the disk full?"
+    fi
+    printf 'DROP DATABASE IF EXISTS bocw_restore WITH (FORCE);\nCREATE DATABASE bocw_restore;\n' | sql_admin || as_before "There is no room to load the backup."
+    dc exec -T postgres pg_restore -U bocw -d bocw_restore --exit-on-error < "$work/db.dump" || as_before "The database in this backup cannot be read."
+    in_data "rm -rf ./.restore-new; mkdir .restore-new; tar --xattrs --xattrs-include='user.*' -C .restore-new -xf -" < "$work/s3.tar" || as_before "The stored files in this backup cannot be read."
+    sql_admin <<'SQL' || as_before "The backup could not take the place of the database."
+DROP DATABASE IF EXISTS bocw_before WITH (FORCE);
+SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname IN ('bocw', 'bocw_restore') \g /dev/null
+BEGIN;
+SELECT 'ALTER DATABASE bocw RENAME TO bocw_before' WHERE EXISTS (SELECT 1 FROM pg_database WHERE datname = 'bocw') \gexec
+ALTER DATABASE bocw_restore RENAME TO bocw;
+COMMIT;
+SQL
+    in_data 'mkdir .restore-old
+find . -mindepth 1 -maxdepth 1 ! -name .restore-new ! -name .restore-old -exec mv -t .restore-old {} +
+find .restore-new -mindepth 1 -maxdepth 1 -exec mv -t . {} +
+chown --reference=.restore-new . && chmod --reference=.restore-new .
+rm -rf ./.restore-new ./.restore-old'
+    # without a copy of what was there, the old database stays: it did not answer, but somebody may still get something out of it
+    [ -z "$kept" ] || printf 'DROP DATABASE IF EXISTS bocw_before WITH (FORCE);\n' | sql_admin
     # Nobody from outside gets in (no caddy yet) until those records are out of sight again. The server then deletes them once more by itself.
     dc up -d api ml-worker s3
     wait_api
@@ -263,6 +298,8 @@ T
     end_sessions
     dc up -d
     say "Restored $src"
+    if [ -n "$kept" ]; then say "What was here before is in $kept for $KEEP days. 'ankita restore' with that file goes back to it."
+    elif [ "$(psql_q "SELECT count(*) FROM pg_database WHERE datname = 'bocw_before'")" = 1 ]; then say "The database from before did not answer. It is kept as bocw_before until the next restore."; fi
     say "Everybody is signed out, and one-time codes that were not used yet are gone."
     say "What changed after this backup was made ($(date -u -r "$src" '+%F %H:%M UTC')) is as it was before. Go through this list before anybody works with the server:"
     say "  1. Access: on the office page, under People and roles, is anybody there who has left, or whose access was taken away or changed? A PIN that was changed is the old one again."

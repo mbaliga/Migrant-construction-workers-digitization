@@ -143,6 +143,8 @@ data class DependantView(
     val fullName: String,
     val relation: String,
     val ageAtCapture: Int? = null,
+    /** Today's age, from the day they were written down. */
+    val age: Int? = null,
     val capturedOn: String? = null,
     val dob: String? = null,
     val gender: String? = null,

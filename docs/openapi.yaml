@@ -213,6 +213,39 @@ paths:
           $ref: "#/components/responses/Error"
       security:
       - bearerAuth: []
+  /v1/workers/{id}/case/phone:
+    put:
+      tags:
+      - Cases
+      summary: "The worker's new mobile number, or none any more"
+      description: "Ends every sign-in of the worker, so a lost phone is out. 409\
+        \ `duplicate_phone` when somebody else has this number: send `shared: true`\
+        \ when both use it. Without `phone` the worker signs in with a code from staff."
+      operationId: phone
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CasePhoneRequest"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/Error"
+      security:
+      - bearerAuth: []
   /v1/workers/{id}/case/person:
     put:
       tags:
@@ -1934,9 +1967,11 @@ paths:
         \ else on the same mobile. Needs `work_cases`; a field tech finishes their\
         \ own forms, the office those of its districts. Idempotent. 409 `duplicate_phone`\
         \ with `existing_worker_id`, `existing_initials` and `existing_age` where\
-        \ the caller may see that person, `person_differs` with the same and `differs`,\
-        \ `consent_withdrawn`, `consent_missing`, `not_ready_for_acceptance`, `worker_already_attached`;\
-        \ 422 `validation_failed` naming the fields."
+        \ the caller may see that person, `maybe_listed` with `listed` (people on\
+        \ the NGO's list with the same name: `worker_id`, `village`, `district`, `card_ends`,\
+        \ `phone_ends`; answer with that `worker_id`, or with `not_listed`), `person_differs`\
+        \ with the same and `differs`, `consent_withdrawn`, `consent_missing`, `not_ready_for_acceptance`,\
+        \ `worker_already_attached`; 422 `validation_failed` naming the fields."
       operationId: record
       parameters:
       - name: id
@@ -1970,6 +2005,8 @@ paths:
       tags:
       - "Auth: worker"
       summary: Set or change the 4-digit PIN (authenticated worker)
+      description: "With `refresh_token`, the one of this phone, every other phone\
+        \ of the worker is signed out."
       operationId: setPin
       requestBody:
         content:
@@ -2119,9 +2156,10 @@ paths:
       - "Auth: worker"
       summary: Sign in with a one-time code from Ankita's staff
       description: "For a worker without a usable mobile. The code (POST /v1/workers/{id}/sign-in-code)\
-        \ works once, for 24 hours; 401 `invalid_code` otherwise. Offer to set a PIN\
-        \ straight away: from then on the worker signs in with registration number\
-        \ and PIN."
+        \ works once, for 24 hours; 401 `invalid_code` otherwise. Staff give it after\
+        \ a phone is lost too, so every earlier sign-in of the worker ends. Offer\
+        \ to set a PIN straight away: from then on the worker signs in with registration\
+        \ number and PIN."
       operationId: codeLogin
       requestBody:
         content:
@@ -5812,6 +5850,20 @@ components:
       - nominees
       - version
       - warnings
+    CasePhoneRequest:
+      type: object
+      properties:
+        phone:
+          type:
+          - string
+          - "null"
+          description: Leave it out when the worker has no mobile any more
+        shared:
+          type: boolean
+          description: "Somebody else uses this mobile too. Both then sign in with\
+            \ the last digits of their card, or their PIN, after the code by SMS"
+      required:
+      - shared
     CasePersonRequest:
       type: object
       properties:
@@ -6285,6 +6337,13 @@ components:
           format: int32
         masked:
           type: boolean
+        age:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: "Years today: from the date of birth, or the age at capture\
+            \ rolled forward"
       required:
       - captured_on
       - full_name
@@ -7859,6 +7918,10 @@ components:
           description: "Without `worker_id`: somebody else uses this mobile too. Both\
             \ sign in with a code by SMS and then the last digits of their card, or\
             \ their PIN"
+        not_listed:
+          type: boolean
+          description: "Without `worker_id`, after 409 `maybe_listed`: they are none\
+            \ of the people on the NGO's list with the same name (`listed`)"
         version:
           type:
           - integer
@@ -7867,6 +7930,7 @@ components:
           description: "The version of the form that was looked at: 409 `version_conflict`\
             \ when it has changed since"
       required:
+      - not_listed
       - same_person
       - shared_phone
     FormRecordResponse:
@@ -7914,6 +7978,12 @@ components:
           example: "4821"
           maxLength: 4
           minLength: 4
+        refresh_token:
+          type: string
+          description: "The refresh token of this phone: every other phone is signed\
+            \ out then"
+          maxLength: 200
+          minLength: 0
       required:
       - pin
     PinResetBody:
@@ -9818,6 +9888,12 @@ components:
           enum:
           - worker
           - nominee
+        claim_nominees:
+          type: array
+          description: "With `claim_for` nominee: those who have no claim for it yet"
+          items:
+            type: string
+            format: uuid
       required:
       - name
       - reason

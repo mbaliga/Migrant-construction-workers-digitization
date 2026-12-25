@@ -92,7 +92,7 @@ actor AnkitaAPI {
     private struct CardPin: Codable { var registrationNo: String; var pin: String }
     private struct Choice: Codable { var choiceTicket: String; var lastDigits: String?; var pin: String? }
     private struct StaffCode: Codable { var code: String }
-    private struct Pin: Codable { var pin: String }
+    private struct Pin: Codable { var pin: String; var refreshToken: String? }
     private struct PinReset: Codable { var phone: String; var code: String; var newPin: String }
     private struct Refresh: Codable { var refreshToken: String }
 
@@ -128,7 +128,7 @@ actor AnkitaAPI {
     }
 
     func setPin(_ pin: String) async throws {
-        let _: Nothing = try await call("POST", "auth/worker/pin/set", json(Pin(pin: pin)))
+        let _: Nothing = try await call("POST", "auth/worker/pin/set", json(Pin(pin: pin, refreshToken: store.session?.refreshToken)))
     }
 
     func resetPin(phone: String, code: String, pin: String) async throws {
@@ -189,7 +189,7 @@ actor AnkitaAPI {
     func renewal() async throws -> Fetched<Renewal.Papers> {
         let card = try await card()
         let all: Fetched<[Enrollment]> = try await saved("enrollments", "workers/\(me())/enrollments")
-        return Fetched(value: Renewal.Papers(card: card.value, isWaiting: all.value.contains { ["captured", "submitted"].contains($0.status) }), isSaved: card.isSaved || all.isSaved)
+        return Fetched(value: Renewal.Papers(card: card.value, waiting: ["submitted", "captured"].first { status in all.value.contains { $0.status == status } }), isSaved: card.isSaved || all.isSaved)
     }
 
     func change(_ fields: WorkerChange, version: Int) async throws {

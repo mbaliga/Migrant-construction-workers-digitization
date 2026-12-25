@@ -96,7 +96,7 @@ class BocwApi(
     suspend fun codeLogin(code: String): AuthTokens =
         login(send("POST", "/v1/auth/worker/code/login", body(WorkerCodeLoginBody(code)), auth = false))
 
-    suspend fun setPin(pin: String) = sendUnit("POST", "/v1/auth/worker/pin/set", body(PinSetBody(pin)))
+    suspend fun setPin(pin: String) = sendUnit("POST", "/v1/auth/worker/pin/set", body(PinSetBody(pin, tokens.current()?.refreshToken)))
 
     suspend fun resetPin(phoneE164: String, code: String, newPin: String) =
         sendUnit("POST", "/v1/auth/worker/pin/reset", body(PinResetBody(phoneE164, code, newPin)), auth = false)
@@ -271,6 +271,7 @@ class BocwApi(
 
     suspend fun case(workerId: String): WorkerCase = send("GET", "/v1/workers/${seg(workerId)}/case")
     suspend fun casePerson(workerId: String, person: CasePersonBody) = sendUnit("PUT", "/v1/workers/${seg(workerId)}/case/person", body(person))
+    suspend fun casePhone(workerId: String, phone: CasePhoneBody) = sendUnit("PUT", "/v1/workers/${seg(workerId)}/case/phone", body(phone))
     suspend fun addRelative(workerId: String, relative: CaseRelativeBody) = sendUnit("POST", "/v1/workers/${seg(workerId)}/case/family", body(relative))
     suspend fun removeRelative(workerId: String, relativeId: String) = sendUnit("DELETE", "/v1/workers/${seg(workerId)}/case/family/${seg(relativeId)}", null)
     suspend fun caseNominee(workerId: String, nominee: CaseNomineeBody) = sendUnit("PUT", "/v1/workers/${seg(workerId)}/case/nominee", body(nominee))
@@ -311,9 +312,8 @@ class BocwApi(
 
     suspend fun correctBundle(id: String, body: FieldsPatch) = sendUnit("PATCH", "/v1/bundles/${seg(id)}/fields", body(body))
 
-    /** Makes the form a worker's record, or adds it to the record of [workerId]. */
-    suspend fun bundleRecord(id: String, workerId: String? = null, samePerson: Boolean = false, sharedPhone: Boolean = false, version: Int? = null): FormRecord =
-        send("POST", "/v1/bundles/${seg(id)}/record", body(FormRecordBody(workerId, true.takeIf { samePerson }, true.takeIf { sharedPhone }, version)))
+    /** Makes the form a worker's record, or adds it to the record that [said] names. */
+    suspend fun bundleRecord(id: String, said: FormRecordBody = FormRecordBody()): FormRecord = send("POST", "/v1/bundles/${seg(id)}/record", body(said))
 
     suspend fun sync(since: String?, limit: Int = 200): SyncPage = send("GET", url("/v1/sync") {
         since?.let { addQueryParameter("since", it) }

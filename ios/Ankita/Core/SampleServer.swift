@@ -168,7 +168,7 @@ actor SampleServer: Transport {
             return ok(new, 201)
         case ("GET", "claims"): return ok(ClaimPage(items: state.claims))
         case ("POST", "claims"):
-            guard let c: ClaimInput = body(r), let s = schemesNow().first(where: { $0.schemeCode == c.schemeCode }), s.stateChip == "active" else { return no(422, "scheme_not_active") }
+            guard let c: ClaimInput = body(r), let s = schemesNow().first(where: { $0.schemeCode == c.schemeCode }), SchemeState.canAsk(s) || SchemeLook.isForFamily(s.schemeCode) else { return no(422, "scheme_not_active") }
             guard !SchemeLook.isForFamily(c.schemeCode) else { return no(422, "death_benefit_requires_nominee_of_deceased") }
             let new = Claim(id: UUID().uuidString, schemeCode: c.schemeCode, status: "draft")
             state.claims.insert(new, at: 0)
@@ -211,7 +211,7 @@ actor SampleServer: Transport {
         let due = n % 4 == 1, new = n % 4 == 3
         func scheme(_ code: String, _ type: String, _ chip: String, _ reason: String, opens: String? = nil) -> SchemeChip {
             SchemeChip(schemeCode: code, name: code.capitalized.replacingOccurrences(of: "_", with: " "), benefitType: type, amountInr: 11111, amountIsPlaceholder: true,
-                       needsVerification: true, stateChip: chip, unlocksOn: opens, reason: nil, reasonCode: reason,
+                       needsVerification: true, stateChip: chip, state: chip == "renewal_due" ? "active" : chip, unlocksOn: opens, reason: nil, reasonCode: reason,
                        renewalDueOn: due && chip == "renewal_due" ? day(-10) : nil, validUntil: new ? nil : day(due ? 20 : 310))
         }
         let wait = new ? "pending_approval" : "unlock_wait"

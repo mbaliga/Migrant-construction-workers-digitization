@@ -51,7 +51,7 @@ The API never says whether a number is registered.
 PIN, for when no SMS comes:
 
 - `POST /v1/auth/worker/pin/login {phone, pin}`. Everything wrong is `401 invalid_credentials`, also for a shared number and while the PIN is locked (5 misses, then 1, 2, 4 … 60 minutes).
-- `POST /v1/auth/worker/pin/set {pin}` when signed in. Four digits; `400 weak_pin` for 1111, 1234 and the like (all of them: `contracts/app/weak_pins.json`).
+- `POST /v1/auth/worker/pin/set {pin, refresh_token}` when signed in. With the refresh token of this phone every other phone is signed out. Four digits; `400 weak_pin` for 1111, 1234 and the like (all of them: `contracts/app/weak_pins.json`).
 - `POST /v1/auth/worker/pin/login {registration_no, pin}`: with the number on the labour card instead of the phone. For workers who share a phone or have none.
   Capitals, spaces and leading zeros do not matter. The number counts from the NGO's list and from an enrolment alike. If two people have the same
   number in their records, one of them is wrong and neither can use it until the office has put it right.
@@ -91,13 +91,16 @@ number belongs to staff but to no worker.
 
 A lost PIN: an admin picks *Let them make a new PIN*. The first admin of a server is made on the server: `sudo ankita admin "Full name" MOBILE`.
 
-## Field techs: this phone, or this browser, is the key
+## Field techs: this phone is the key
 
-After the first sign-in with number, code and PIN the phone or browser signs in with its own P-256 key, and the private half never leaves it.
+After the first sign-in with number, code and PIN the phone signs in with its own P-256 key, and the private half never leaves it.
+
+A browser may be shared, so it stores no key: every sign-in there needs number, code and PIN, or a new one-time code from the office. The page makes a key
+for that one sign-in and forgets it, and signing out ends that key on the server too.
 
 **Without a number on the list**, with the employee code and the one-time code that office staff gives (valid 24 hours, one use, spaces and dashes ignored):
 
-1. Make an ECDSA P-256 key pair that cannot be exported: Android Keystore, iPhone Secure Enclave, or WebCrypto with `extractable: false` kept in IndexedDB.
+1. Make an ECDSA P-256 key pair that cannot be exported: Android Keystore, iPhone Secure Enclave, or WebCrypto with `extractable: false`, which the page never stores.
 2. `POST /v1/devices/enroll {employee_code, enrollment_code, public_key, model, android_version}`.
    `public_key` is base64 of the X.509 SubjectPublicKeyInfo (91 bytes). `model` is what office staff will see, such as `iPhone 13` or `Chrome on Windows (web)`.
    `android_version` is optional and up to 20 characters; other systems send theirs in it, such as `iOS 18.2`.

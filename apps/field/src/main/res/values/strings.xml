@@ -89,6 +89,10 @@
     <string name="f_form_finish">Save and make the record</string>
     <string name="f_form_same">It is the same person: add this form to their record</string>
     <string name="f_form_same_sure">I have looked twice: it is the same person</string>
+    <string name="f_form_listed">On the NGO\'s list: %1$s</string>
+    <string name="f_form_card_ends">card number ending in %1$s</string>
+    <string name="f_form_phone_ends">mobile ending in %1$s</string>
+    <string name="f_form_not_listed">It is none of them: make a new record</string>
     <string name="f_form_shared">It is somebody else who uses the same mobile</string>
     <string name="f_form_whose">In that record: %1$s, age %2$s</string>
     <string name="f_form_again">Correct it and sign again</string>
@@ -102,6 +106,7 @@
     <string name="f_refused_title">The server did not take these</string>
     <string name="f_refused_seen">I have read this</string>
     <string name="f_refused_now">Not taken: %1$s</string>
+    <string name="f_why_listed">Somebody with this name is on the NGO\'s list already. Is it the same person?</string>
     <string name="f_why_phone">Somebody with this mobile has a record already</string>
     <string name="f_why_consent">The worker\'s yes is missing</string>
     <string name="f_why_value">Something in it is wrong or missing</string>
@@ -314,6 +319,12 @@
     <string name="f_case_man">A man</string>
     <string name="f_case_other_sex">Other</string>
     <string name="f_case_age">Age in years</string>
+    <string name="f_case_later">For the family, if the worker dies</string>
+    <string name="f_case_mobile">They have a new mobile, or none</string>
+    <string name="f_case_mobile_note">Their sign-ins on the old phone end. Look at their card or an ID first: whoever has the new mobile can open this record.</string>
+    <string name="f_case_mobile_shared">Somebody else uses this mobile too: write it down</string>
+    <string name="f_case_mobile_done">Written down. They sign in with the new mobile from now on.</string>
+    <string name="f_case_mobile_code">Written down. Give them a sign-in code now, so that they can make a PIN.</string>
     <string name="f_case_save">Save</string>
     <string name="f_case_saved">Saved.</string>
     <string name="f_case_family">Family</string>

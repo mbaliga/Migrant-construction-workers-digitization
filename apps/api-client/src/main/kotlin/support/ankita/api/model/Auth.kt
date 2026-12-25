@@ -14,7 +14,8 @@ data class AuthTokens(
 @Serializable data class OtpRequestBody(val phone: String, val purpose: String? = null)
 @Serializable data class OtpAccepted(val status: String, val expiresInSeconds: Long)
 @Serializable data class OtpVerifyBody(val phone: String, val code: String)
-@Serializable data class PinSetBody(val pin: String)
+/** With [refreshToken], this phone's own, every other phone is signed out. */
+@Serializable data class PinSetBody(val pin: String, val refreshToken: String? = null)
 /** [phone], or [registrationNo] for a worker who shares a phone or has none. */
 @Serializable data class PinLoginBody(val phone: String? = null, val registrationNo: String? = null, val pin: String)
 @Serializable data class WorkerChoiceBody(val choiceTicket: String, val lastDigits: String = "", val pin: String? = null)

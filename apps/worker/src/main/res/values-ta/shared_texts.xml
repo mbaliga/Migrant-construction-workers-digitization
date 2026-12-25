@@ -33,6 +33,7 @@
     <string name="w_e_code">இந்த கோட் தப்பு அல்லது பழையது.</string>
     <string name="w_e_pin">போன் நம்பர் அல்லது PIN தப்பு. நீங்கள் கோட் வைத்தும் வரலாம்.</string>
     <string name="w_code_again">கோடை மறுபடியும் அனுப்புங்கள்</string>
+    <string name="w_claim_why">காரணம்:</string>
     <string name="w_consent_ask">எங்கள் ஊழியர் உங்கள் ஃபார்ம் நிரப்பும்போது இதை உங்களிடம் கேட்பார்.</string>
     <string name="w_b_marriage">கல்யாணம்</string>
     <string name="w_b_pension">பென்ஷன்</string>
@@ -47,9 +48,10 @@
     <string name="w_r_age_exceeded">உங்கள் வயது வரம்பைத் தாண்டிவிட்டது.</string>
     <string name="w_r_age_unknown">உங்கள் வயது எங்களிடம் இல்லை. எங்களுக்கு போன் செய்யுங்கள்.</string>
     <string name="w_r_details_missing">இதற்கு உங்கள் முழு விவரமும் எங்களிடம் இல்லை. எங்களுக்கு போன் செய்யுங்கள்.</string>
+    <string name="w_r_card_date_missing">உங்கள் கார்டின் தேதி இங்கே எழுதப்படவில்லை. எங்கள் ஊழியரிடம் உங்கள் கார்டை காட்டுங்கள்.</string>
     <string name="w_r_paused">நீங்கள் இதை நிறுத்திவிட்டீர்கள். மீண்டும் பார்க்க “என் அனுமதிகள்” திறந்து சரி என்று சொல்லுங்கள்.</string>
     <string name="w_r_no_nominee">முதலில் உங்கள் நாமினியைத் தேர்ந்தெடுங்கள்.</string>
-    <string name="w_r_no_dependant">கார்டில் உள்ள குடும்பத்தில் யாருக்கும் இது பொருந்தாது.</string>
+    <string name="w_r_no_dependant">உங்கள் குடும்பப் பட்டியலில் யாருக்கும் இது பொருந்தாது. யாராவது விடுபட்டிருக்கிறார்களா? எங்கள் ஊழியரிடம் சொல்லுங்கள்.</string>
     <string name="w_r_condition_not_met">இதன் நிபந்தனைகள் இப்போது உங்களுக்குப் பொருந்தாது.</string>
     <string name="w_r_no_rule">இது இன்னும் தொடங்கவில்லை.</string>
     <string name="w_r_claimed">இதை நீங்கள் ஏற்கனவே வாங்கிவிட்டீர்கள்.</string>

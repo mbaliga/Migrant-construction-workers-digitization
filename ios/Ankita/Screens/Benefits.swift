@@ -113,7 +113,7 @@ struct SchemeScreen: View {
                     ForEach(found.nomineeDisplay ?? [], id: \.self) { n in
                         Row(picture: "nominee", title: app.words("paid_to", n.name, Rules.shareText(n.sharePercent)))
                     }
-                    if state == .active { BigButton(title: app.words("claim_start"), symbol: "square.and.pencil") { app.open(.startClaim(code)) }.accessibilityIdentifier("start-claim") }
+                    if SchemeState.canAsk(found) { BigButton(title: app.words("claim_start"), symbol: "square.and.pencil") { app.open(.startClaim(code)) }.accessibilityIdentifier("start-claim") }
                     if state == .family { BigButton(title: app.words("nominee"), symbol: "person.fill") { app.open(.nominee) }.accessibilityIdentifier("nominee") }
                     if state == .renewalDue { BigButton(title: app.words("renew_how_btn"), symbol: "calendar") { app.open(.renewal) } }
                     if state == .claimInProgress { BigButton(title: app.words("tab_claims"), symbol: "list.bullet") { app.go(.claims) } }
@@ -164,7 +164,7 @@ struct RenewalScreen: View {
 
     private func status(_ w: Words) -> String {
         guard let found = load.value else { return "" }
-        let said = Renewal.line(card: found.value.card, isWaiting: found.value.isWaiting, record: record, today: Day.today())
+        let said = Renewal.line(card: found.value.card, waiting: found.value.waiting, record: record, today: Day.today())
         return said.day.map { w(said.line, w.day($0)) } ?? w(said.line)
     }
 }

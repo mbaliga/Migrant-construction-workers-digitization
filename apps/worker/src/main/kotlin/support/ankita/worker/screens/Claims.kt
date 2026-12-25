@@ -27,7 +27,6 @@ import support.ankita.api.model.ClaimCreateRequest
 import support.ankita.api.model.ClaimPage
 import support.ankita.api.model.ClaimView
 import support.ankita.api.model.SchemeChip
-import support.ankita.api.schemes.ChipKind
 import support.ankita.api.schemes.SchemeChips
 import support.ankita.core.ui.BigButton
 import support.ankita.core.ui.Dates
@@ -106,6 +105,7 @@ fun ClaimDetailScreen(id: String, onBack: () -> Unit) {
         listOfNotNull(
             word,
             it.filedOn?.let { d -> stringResource(R.string.w_claim_filed_on, Dates.day(d)) },
+            it.statusReason?.takeIf { _ -> it.status == "rejected" }?.let { r -> stringResource(R.string.w_claim_why) + " " + r },
             it.boardRefNo?.let { r -> stringResource(R.string.w_claim_ref, r) },
         )
     }.orEmpty()
@@ -127,7 +127,7 @@ fun ClaimStartScreen(code: String?, onBack: () -> Unit, onStarted: (String) -> U
     val app = LocalWorkerApp.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val load = rememberLoad(app) { SchemeChips.forHome(app.core.api.mySchemes().value).filter { it.kind == ChipKind.ACTIVE }.map { it.chip } }
+    val load = rememberLoad(app) { SchemeChips.forHome(app.core.api.mySchemes().value).map { it.chip }.filter(SchemeChips::canAsk) }
     var picked by remember { mutableStateOf<SchemeChip?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     val active = (load.state as? Load.Ready<List<SchemeChip>>)?.value.orEmpty()

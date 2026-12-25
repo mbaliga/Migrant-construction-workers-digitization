@@ -113,6 +113,7 @@ private fun reason(c: SchemeChip): String = when (c.reasonCode) {
     "age_exceeded" -> R.string.w_r_age_exceeded
     "age_unknown" -> R.string.w_r_age_unknown
     "details_missing" -> R.string.w_r_details_missing
+    "card_date_missing" -> R.string.w_r_card_date_missing
     "paused" -> R.string.w_r_paused
     "no_nominee" -> R.string.w_r_no_nominee
     "no_dependant" -> R.string.w_r_no_dependant
@@ -182,7 +183,7 @@ fun SchemeDetailScreen(code: String, onBack: () -> Unit, onStartClaim: () -> Uni
     }
     val nomineeLines = chip?.nomineeDisplay?.map { stringResource(R.string.w_nominee_for, it.name, it.sharePercent.toBigDecimal().stripTrailingZeros().toPlainString()) }.orEmpty()
     // "you can ask for this" is not true of the family's money
-    val why = chip?.takeIf { home?.kind != ChipKind.FAMILY }?.let { reason(it) }?.takeIf { it.isNotBlank() }
+    val why = chip?.takeIf { !(it.state == "active" && SchemeChips.isForFamily(it.schemeCode)) }?.let { reason(it) }?.takeIf { it.isNotBlank() }
     val listen = listOfNotNull(label?.word, why, amount).plus(nomineeLines).joinToString(". ")
     WScreen(benefitName(code, chip?.name), listen, onBack = onBack, schemeCode = code) {
         when (val s = load.state) {
@@ -195,7 +196,7 @@ fun SchemeDetailScreen(code: String, onBack: () -> Unit, onStartClaim: () -> Uni
                 CheckingNotice()
                 amount?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
                 nomineeLines.forEach { Text(it, style = MaterialTheme.typography.bodyLarge) }
-                if (home.kind == ChipKind.ACTIVE) BigButton(stringResource(R.string.w_start_claim), onStartClaim)
+                if (SchemeChips.canAsk(chip)) BigButton(stringResource(R.string.w_start_claim), onStartClaim)
                 if (home.kind == ChipKind.FAMILY) BigButton(stringResource(R.string.w_nominee_title), onNominee, icon = Icons.Filled.Person)
                 if (home.kind == ChipKind.RENEWAL_DUE) BigButton(stringResource(R.string.w_see_renewal), onRenewal)
             } else {

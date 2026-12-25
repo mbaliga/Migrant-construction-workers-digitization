@@ -51,7 +51,7 @@ struct ClaimScreen: View {
     }
 
     private func lines(_ w: Words) -> [String] {
-        [w(ClaimState.line(claim.status)), claim.filedOn.map { w("c_on", w.day($0)) }, claim.boardRefNo.map { w("c_ref", $0) }].compactMap { $0 }
+        [w(ClaimState.line(claim.status)), claim.status == "rejected" ? claim.statusReason.map { w("c_why") + " " + $0 } : nil, claim.filedOn.map { w("c_on", w.day($0)) }, claim.boardRefNo.map { w("c_ref", $0) }].compactMap { $0 }
     }
 }
 
@@ -91,7 +91,7 @@ struct StartClaimScreen: View {
         }
         .task(id: tries) {
             do {
-                let open = try await app.api.schemes().value.filter { SchemeState($0) == .active }
+                let open = try await app.api.schemes().value.filter(SchemeState.canAsk)
                 load = .ready(open)
                 if let code { picked = open.first { $0.schemeCode == code } }
             } catch is CancellationError {} catch { load = .failed(error) }

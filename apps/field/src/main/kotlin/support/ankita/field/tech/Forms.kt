@@ -28,6 +28,7 @@ object OutWords {
     fun reason(code: String?): Int? = when (code) {
         null -> null
         "duplicate_phone" -> R.string.f_why_phone
+        "maybe_listed" -> R.string.f_why_listed
         "consent_missing" -> R.string.f_why_consent
         "validation_failed" -> R.string.f_why_value
         "person_differs" -> R.string.f_why_differs

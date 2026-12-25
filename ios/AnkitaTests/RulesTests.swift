@@ -68,6 +68,12 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(SchemeState.forHome([s("DEATH_NATURAL", "active"), s("PENSION", "active")]).map(\.schemeCode), ["PENSION", "DEATH_NATURAL"])
     }
 
+    func testAClaimCanBeStartedInTheMonthACardMustBeRenewed() {
+        func can(_ code: String, _ chip: String, _ state: String? = "active") -> Bool { SchemeState.canAsk(SchemeChip(schemeCode: code, name: code, stateChip: chip, state: state)) }
+        XCTAssertTrue(can("PENSION", "active") && can("EDU_SCHOLARSHIP", "renewal_due"))
+        XCTAssertFalse(can("DEATH_NATURAL", "renewal_due") || can("PENSION", "claim_in_progress") || can("PENSION", "claimed") || can("PENSION", "not_eligible", "not_eligible") || can("PENSION", "active", nil))
+    }
+
     func testAmountOnlyWhenTheNGOHasCheckedIt() {
         var c = SchemeChip(schemeCode: "PENSION", name: "", amountInr: 5000, amountIsPlaceholder: true, needsVerification: true, stateChip: "active")
         XCTAssertNil(c.checkedAmount)
@@ -93,8 +99,8 @@ final class RulesTests: XCTestCase {
     }
 
     func testNobodyHearsThatACardNeedNotBeRenewedWhenItsDateIsNotKnown() {
-        func says(_ status: String?, _ card: Enrollment? = nil, _ isWaiting: Bool = false) -> String {
-            Renewal.line(card: card, isWaiting: isWaiting, record: status.map { WorkerRecord(name: "A", cardStatus: $0, cardReceived: "unknown", camps: []) }, today: "2026-12-25").line
+        func says(_ status: String?, _ card: Enrollment? = nil, _ waiting: String? = nil) -> String {
+            Renewal.line(card: card, waiting: waiting, record: status.map { WorkerRecord(name: "A", cardStatus: $0, cardReceived: "unknown", camps: []) }, today: "2026-12-25").line
         }
         func card(_ status: String, _ until: String?, _ due: String? = nil) -> Enrollment { Enrollment(id: "1", validUntil: until, renewalDueOn: due, status: status) }
         XCTAssertEqual(says("approved"), "renew_unknown")
@@ -104,9 +110,10 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(says("approved", card("approved", "2027-12-24", "2027-11-24")), "renew_none")
         XCTAssertEqual(says("approved", card("approved", "2027-01-04", "2026-12-04")), "renew_by")
         XCTAssertEqual(says("lapsed", card("lapsed", "2026-12-01")), "renew_over")
-        XCTAssertEqual(says("waiting", card("lapsed", "2026-12-01"), true), "checked", "the new form is with the board already")
-        XCTAssertEqual(says("filled", card("approved", "2026-12-01"), true), "filled")
-        XCTAssertEqual(says(nil, card("lapsed", "2026-12-01"), true), "checked")
+        XCTAssertEqual(says("waiting", card("lapsed", "2026-12-01"), "submitted"), "checked", "the new form is with the board already")
+        XCTAssertEqual(says("filled", card("approved", "2026-12-01"), "captured"), "filled")
+        XCTAssertEqual(says("approved", card("approved", "2027-01-04", "2026-12-04"), "submitted"), "checked", "nobody is told to renew a second time")
+        XCTAssertEqual(says(nil, card("lapsed", "2026-12-01"), "submitted"), "checked")
     }
 
     func testSpokenQuestions() {

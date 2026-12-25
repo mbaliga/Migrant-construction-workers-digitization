@@ -14,15 +14,19 @@ import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.coroutines.launch
 import support.ankita.api.http.ApiException
 import support.ankita.api.model.CaseDeathBody
+import support.ankita.api.model.CaseNominee
 import support.ankita.api.model.CaseNomineeBody
 import support.ankita.api.model.CasePersonBody
+import support.ankita.api.model.CasePhoneBody
 import support.ankita.api.model.CaseRelativeBody
 import support.ankita.api.model.ClaimCreateRequest
 import support.ankita.api.model.ClaimStepBody
 import support.ankita.api.model.ClaimView
 import support.ankita.api.model.WorkerCase
 import support.ankita.api.routing.Capabilities
+import support.ankita.api.schemes.SchemeChips
 import support.ankita.api.validation.BoardDate
+import support.ankita.api.validation.FormRules
 import support.ankita.core.ui.BigButton
 import support.ankita.core.ui.ErrorText
 import support.ankita.core.ui.InputField
@@ -44,6 +48,7 @@ private val KIN = linkedMapOf(
 private fun caseError(e: Exception): Int = when ((e as? ApiException)?.code) {
     "claim_exists" -> R.string.f_claim_exists
     "scheme_not_active" -> R.string.f_claim_not_open
+    "duplicate_phone" -> R.string.f_why_phone
     "nominee_chosen" -> R.string.f_case_nominee_stays
     "claim_filed" -> R.string.f_case_claim_filed
     "claim_not_draft", "invalid_transition", "version_conflict" -> R.string.f_claim_changed
@@ -118,14 +123,17 @@ private fun ClaimsPart(c: WorkerCase, busy: Boolean, change: (Int, suspend () ->
     if (can.isNotEmpty()) Text(stringResource(R.string.f_case_can), style = MaterialTheme.typography.titleMedium)
     can.forEach { b ->
         Text(b.name, style = MaterialTheme.typography.bodyLarge)
-        val who = if (b.claimFor == "nominee") c.nominees else emptyList()
+        val who = if (b.claimFor == "nominee") c.nominees.filter { b.claimNominees?.contains(it.id) != false } else emptyList()
         if (who.isEmpty()) {
             QuietButton(stringResource(R.string.f_claim_start), enabled = !busy, onClick = { change(R.string.f_claim_started) { app.core.api.createClaim(ClaimCreateRequest(c.workerId, b.schemeCode, "worker")) } })
         } else who.forEach { n ->
-            QuietButton(stringResource(R.string.f_claim_start_for, n.name), enabled = !busy, onClick = { change(R.string.f_claim_started) { app.core.api.createClaim(ClaimCreateRequest(c.workerId, b.schemeCode, "nominee", n.id)) } })
+            QuietButton(stringResource(R.string.f_claim_start_for, if (c.nominees.size > 1) n.name + ", " + share(n) else n.name), enabled = !busy, onClick = { change(R.string.f_claim_started) { app.core.api.createClaim(ClaimCreateRequest(c.workerId, b.schemeCode, "nominee", n.id)) } })
         }
     }
-    val rest = c.benefits.filter { it.claimFor == null && it.stateChip != "claim_in_progress" }
+    val later = c.benefits.filter { !c.dead && it.claimFor == null && SchemeChips.isForFamily(it.schemeCode) && it.stateChip in setOf("active", "renewal_due") }
+    if (later.isNotEmpty()) Text(stringResource(R.string.f_case_later), style = MaterialTheme.typography.titleMedium)
+    later.forEach { Text(it.name, style = MaterialTheme.typography.bodyLarge) }
+    val rest = c.benefits.filter { it.claimFor == null && it.stateChip != "claim_in_progress" && it !in later }
     if (rest.isNotEmpty()) Text(stringResource(R.string.f_case_not_open), style = MaterialTheme.typography.titleMedium)
     rest.forEach { Text(it.name + ": " + it.reason, style = MaterialTheme.typography.bodyLarge) }
 }
@@ -176,6 +184,7 @@ private fun PersonPart(c: WorkerCase, busy: Boolean, change: (Int, suspend () ->
         change(R.string.f_case_saved) { app.core.api.casePerson(c.workerId, CasePersonBody(gender.takeIf { it != c.gender }, years)) }
     })
     HorizontalDivider()
+    if (!c.dead) MobileForm(c, busy, change)
     Text(stringResource(R.string.f_case_family), style = MaterialTheme.typography.titleMedium)
     if (c.family.isEmpty()) Text(stringResource(R.string.f_case_nobody), style = MaterialTheme.typography.bodyLarge)
     var off by remember(c) { mutableStateOf<String?>(null) }
@@ -189,11 +198,39 @@ private fun PersonPart(c: WorkerCase, busy: Boolean, change: (Int, suspend () ->
     HorizontalDivider()
     Text(stringResource(R.string.f_case_nominee), style = MaterialTheme.typography.titleMedium)
     if (c.nominees.isEmpty()) Text(stringResource(R.string.f_case_no_nominee), style = MaterialTheme.typography.bodyLarge)
-    c.nominees.forEach { n -> Text(line(n.name, n.relation, n.age, n.guardianName?.let { stringResource(R.string.f_case_guardian_line, it) }), style = MaterialTheme.typography.bodyLarge) }
+    c.nominees.forEach { n -> Text(line(n.name, n.relation, n.age, listOfNotNull(share(n).takeIf { c.nominees.size > 1 }, n.guardianName?.let { stringResource(R.string.f_case_guardian_line, it) }).joinToString(" · ").ifEmpty { null }), style = MaterialTheme.typography.bodyLarge) }
     var choosing by remember(c) { mutableStateOf(false) }
     if (!c.dead || c.nominees.isEmpty()) {
         if (!choosing) QuietButton(stringResource(if (c.nominees.isEmpty()) R.string.f_case_nominee_add else R.string.f_case_nominee_other), enabled = !busy, onClick = { choosing = true }) else NomineeForm(c, busy, change)
     }
+}
+
+private fun share(n: CaseNominee): String = n.sharePercent.toBigDecimal().stripTrailingZeros().toPlainString() + "%"
+
+/** The worker has a new mobile, or none any more: the old one opens nothing from then on. */
+@Composable
+private fun MobileForm(c: WorkerCase, busy: Boolean, change: (Int, suspend () -> Unit) -> Unit) {
+    val app = LocalFieldApp.current
+    var open by remember(c) { mutableStateOf(false) }
+    var phone by remember(c) { mutableStateOf("") }
+    var none by remember(c) { mutableStateOf(false) }
+    var taken by remember(c) { mutableStateOf(false) }
+    if (!open) return QuietButton(stringResource(R.string.f_case_mobile), enabled = !busy, onClick = { open = true })
+    Text(stringResource(R.string.f_case_mobile_note), style = MaterialTheme.typography.bodyLarge)
+    if (!none) InputField(phone, { phone = it.filter(Char::isDigit).take(10); taken = false }, stringResource(R.string.f_phone), keyboard = KeyboardType.Phone, complete = phone.length == 10 && FormRules.phone(phone) == null)
+    Tick(none, stringResource(R.string.f_no_phone)) { none = it; taken = false }
+    val ready = !busy && (none || (phone.length == 10 && FormRules.phone(phone) == null))
+    fun go(shared: Boolean) = change(if (none || shared) R.string.f_case_mobile_code else R.string.f_case_mobile_done) {
+        try {
+            app.core.api.casePhone(c.workerId, CasePhoneBody(if (none) null else FormRules.phoneE164(phone), true.takeIf { shared }))
+        } catch (e: ApiException) {
+            taken = e.code == "duplicate_phone"
+            throw e
+        }
+    }
+    BigButton(stringResource(R.string.f_case_save), enabled = ready, onClick = { go(false) })
+    if (taken) QuietButton(stringResource(R.string.f_case_mobile_shared), enabled = ready, onClick = { go(true) })
+    HorizontalDivider()
 }
 
 @Composable

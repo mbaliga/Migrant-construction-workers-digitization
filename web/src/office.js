@@ -330,8 +330,8 @@ window.AnkitaOffice = function (app) {
       (c.status === 'draft' ? go('filed', 'It has gone to the board') + go('drop', 'Take it away', 'quiet', true) :
         c.status === 'filed' ? go('under_review', 'The board is checking it') + go('rejected', 'The board said no', 'quiet', true) + go('draft', 'It has not gone after all', 'quiet') :
           c.status === 'under_review' ? box1('amount', 'Paid, in rupees', '', 'number') + box1('ref', 'The board’s number for the claim', c.board_ref_no) + go('paid', 'The board has paid it') + go('rejected', 'The board said no', 'quiet', true) :
-            c.status === 'rejected' ? go('under_review', 'The board looks at it again', 'quiet', true) : '') +
-      (c.status === 'paid' ? '' : '<label class="wide" hidden>Why? Write no names.<input name="reason" maxlength="200" autocomplete="off"></label>') + '<p class="wrong wide" role="alert"></p></form>';
+            c.status === 'rejected' ? go('under_review', 'The board looks at it again', 'quiet', true) : go('under_review', 'It is not paid after all', 'quiet', true)) +
+      '<label class="wide" hidden>Why? Write no names.<input name="reason" maxlength="200" autocomplete="off"></label>' + '<p class="wrong wide" role="alert"></p></form>';
   };
   function claimSteps(f, b) {
     b = b || f.querySelector('[data-to]'); var to = b.getAttribute('data-to'), why = f.elements.reason, wrong = function (text) { f.querySelector('.wrong').textContent = text; }, path = '/v1/claims/' + f.getAttribute('data-id');
@@ -357,13 +357,16 @@ window.AnkitaOffice = function (app) {
   var casePart = function (c) {
     if (!c) return '';
     var dead = c.status === 'deceased', open = c.claims.filter(function (x) { return x.status !== 'paid' && x.status !== 'rejected'; }).length, can = c.benefits.filter(function (b) { return b.claim_for; }), gaps = !c.gender || c.age === undefined || c.age === null || !c.nominees.length;
-    var rest = c.benefits.filter(function (b) { return !b.claim_for && b.state_chip !== 'claim_in_progress'; }), at = ' data-id="' + esc(c.worker_id) + '"', who = function (p) { return esc(p.name) + ', ' + (REL[p.relation] || esc(p.relation)).toLowerCase() + (p.age === null ? '' : ', ' + p.age) + (p.is_student ? ', goes to school' + (p.school_class ? ', class ' + esc(p.school_class) : '') : ''); };
+    var family = function (b) { return !dead && /^(DEATH|FUNERAL)_/.test(b.scheme_code) && (b.state_chip === 'active' || b.state_chip === 'renewal_due'); }, later = c.benefits.filter(family);
+    var rest = c.benefits.filter(function (b) { return !b.claim_for && b.state_chip !== 'claim_in_progress' && !family(b); }), at = ' data-id="' + esc(c.worker_id) + '"', who = function (p) { return esc(p.name) + ', ' + (REL[p.relation] || esc(p.relation)).toLowerCase() + (p.age === null ? '' : ', ' + p.age) + (p.is_student ? ', goes to school' + (p.school_class ? ', class ' + esc(p.school_class) : '') : ''); };
     return '<details class="step claims-of"><summary>Benefits and claims' + (open ? ': ' + open + ' open' : '') + '</summary>' + (c.stopped ? '<p class="note">The worker has stopped this: no benefits are worked out and no SMS is sent, until they say yes again.</p>' : '') +
         c.claims.map(function (x) { return claimForm(x); }).join('') +
-        (can.length ? '<p class="strong">Can be asked for now</p>' + can.map(function (b) { return '<form class="search start" novalidate' + at + ' data-code="' + esc(b.scheme_code) + '" data-for="' + b.claim_for + '"><p class="wide">' + esc(b.name) + (b.claim_for === 'nominee' ? ', for the nominee' : '') + '</p>' + (b.claim_for === 'nominee' ? '<label' + (c.nominees.length < 2 ? ' hidden' : '') + '>Who asks for it<select name="who">' + c.nominees.map(function (n) { return option(n.id, n.name); }).join('') + '</select></label>' : '') + '<button class="btn small" type="submit">Start a claim</button><p class="wrong wide" role="alert"></p></form>'; }).join('') : '') +
+        (can.length ? '<p class="strong">Can be asked for now</p>' + can.map(function (b) { return '<form class="search start" novalidate' + at + ' data-code="' + esc(b.scheme_code) + '" data-for="' + b.claim_for + '"><p class="wide">' + esc(b.name) + (b.claim_for === 'nominee' ? ', for the nominee' : '') + '</p>' + (b.claim_for === 'nominee' ? '<label' + (c.nominees.length < 2 ? ' hidden' : '') + '>Who asks for it<select name="who">' + c.nominees.filter(function (n) { return !b.claim_nominees || b.claim_nominees.indexOf(n.id) >= 0; }).map(function (n) { return option(n.id, n.name + (c.nominees.length > 1 ? ', ' + (+n.share_percent) + ' percent' : '')); }).join('') + '</select></label>' : '') + '<button class="btn small" type="submit">Start a claim</button><p class="wrong wide" role="alert"></p></form>'; }).join('') : '') +
+        (later.length ? '<p class="strong">For the family, if the worker dies</p><ul class="plain">' + later.map(function (b) { return '<li>' + esc(b.name) + '</li>'; }).join('') + '</ul>' : '') +
         (rest.length ? '<p class="strong">Not open now</p><ul class="plain">' + rest.map(function (b) { return '<li>' + esc(b.name) + ': ' + esc(b.reason) + '</li>'; }).join('') + '</ul>' : '') + '</details>' +
       '<details class="step person"><summary>The person, the family and the nominee' + (gaps ? ': something is missing' : '') + '</summary><p>Which benefits fit depends on this.</p>' +
         '<form class="search who" novalidate' + at + '>' + choice('gender', 'The worker is', SEX, c.gender) + (c.birth_date_known ? '' : box1('age', 'Age', c.age, 'number')) + '<button class="btn small" type="submit">Save</button><p class="wrong wide" role="alert"></p></form>' +
+        (dead ? '' : '<p class="strong">A new mobile, or none</p><form class="search mobile" novalidate' + at + '><p class="wide">Their sign-ins on the old phone end. Look at their card or an ID first: whoever has the new mobile can open this record.</p>' + box1('phone', 'New mobile number, or empty if they have none now', '', 'tel') + '<button class="btn small" type="submit">Write it down</button><button class="btn quiet small" type="submit" data-shares hidden>Somebody else uses this mobile too: write it down</button><p class="wrong wide" role="alert"></p></form>') +
         '<p class="strong">Family</p>' + (c.family.length ? '<ul class="plain">' + c.family.map(function (p) { return '<li><form class="gone" novalidate' + at + ' data-kin="' + esc(p.id) + '">' + who(p) + ' <button class="btn quiet small" type="submit">Take off</button><p class="wrong" role="alert"></p></form></li>'; }).join('') + '</ul>' : '<p>Nobody is written down.</p>') +
         '<form class="search kin" novalidate' + at + '>' + box1('name', 'Add somebody: full name') + choice('relation', 'Who they are to the worker', REL) + box1('age', 'Age', '', 'number') + choice('gender', 'They are', SEX) + choice('school', 'School', { yes: 'Goes to school', no: 'Does not go to school' }) + box1('class', 'Class', '', 'number') + '<button class="btn small" type="submit">Add</button><p class="wrong wide" role="alert"></p></form>' +
         '<p class="strong">Nominee</p>' + (c.nominees.length ? '<ul class="plain">' + c.nominees.map(function (n) { return '<li>' + who(n) + (c.nominees.length > 1 ? ', ' + (+n.share_percent) + ' percent' : '') + (n.guardian_name ? '. An adult for them: ' + esc(n.guardian_name) : '') + '</li>'; }).join('') + '</ul>' : '<p>Nobody is written down. Without a nominee the family cannot ask for the money when the worker dies.</p>') +
@@ -379,6 +382,13 @@ window.AnkitaOffice = function (app) {
     var e = f.elements, base = '/v1/workers/' + f.getAttribute('data-id') + '/case', text = function (n) { var v = e[n] ? e[n].value.trim() : ''; return v || undefined; }, years = function () { var v = text('age'); return v === undefined ? undefined : /^\d{1,3}$/.test(v) ? +v : -1; };
     var wrong = function (t) { f.querySelector('.wrong').textContent = t; }, put = function (path, body, note, how) { return send(f, function () { return app.api(how || 'PUT', base + path, body).then(function () { return again(f, note); }); }); };
     if (f.matches('.who')) return !text('gender') && years() === undefined ? wrong('Choose or write something first.') : put('/person', { gender: text('gender'), age: years() }, 'Saved.');
+    if (f.matches('.mobile')) {
+      var n = (text('phone') || '').replace(/[\s-]/g, '').replace(/^(\+?91|0)(?=\d{10}$)/, ''), none = f.querySelector('button:not([data-shares])'), too = f.querySelector('[data-shares]'), shares = !!b && b.hasAttribute('data-shares');
+      if (n && !/^[6-9]\d{9}$/.test(n)) return wrong('A mobile number has ten digits.');
+      if (!n && !none.hasAttribute('data-sure')) { none.setAttribute('data-sure', ''); none.textContent = 'Yes, they have no mobile now'; return; }
+      return send(f, function () { return app.api('PUT', base + '/phone', { phone: n || undefined, shared: shares }).then(function () { return again(f, n ? 'The new mobile is written down. They sign in with it from now on.' + (shares ? ' More than one person uses it, so give them a sign-in code if they have no PIN and no card number.' : '') : 'No mobile is written down now. Give them a sign-in code.'); })
+        .catch(function (x) { if (x.code !== 'duplicate_phone') throw x; too.hidden = false; wrong('Somebody else has this mobile already. Is the number right? If they share a phone, say so.'); }); });
+    }
     if (f.matches('.gone')) { if (!b || !b.hasAttribute('data-sure')) { b = b || f.querySelector('button'); b.setAttribute('data-sure', ''); b.textContent = 'Yes, take them off'; return; } return put('/family/' + f.getAttribute('data-kin'), undefined, 'Taken off the family list.', 'DELETE'); }
     if (f.matches('.kin, .nominee') && !text('name')) return wrong('Write the full name.'); if (f.matches('.kin, .nominee') && !text('relation')) return wrong('Choose who they are to the worker.');
     if (f.matches('.kin')) return put('/family', { name: text('name'), relation: text('relation'), age: years(), gender: text('gender'), is_student: text('school') && text('school') === 'yes', school_class: text('school') === 'yes' ? text('class') : undefined }, 'Added to the family.', 'POST');
@@ -392,7 +402,7 @@ window.AnkitaOffice = function (app) {
   function records(root) {
     root.addEventListener('click', function (e) { var o = e.target.closest('[data-open]'), m = e.target.closest('[data-more]'), s = e.target.closest('[data-signin]'); if (o) openRecord(o.getAttribute('data-open')).catch(hitch); if (m) searchFor(main.querySelector('#search'), m.getAttribute('data-more')).catch(hitch); if (s) signInCode(s).catch(hitch); });
     root.addEventListener('submit', function (e) {
-      e.preventDefault(); var f = e.target, b = e.submitter; if (f.matches('.act')) act(f); if (f.matches('.cardno')) cardSteps(f, b); if (f.matches('.claim')) claimSteps(f, b); if (f.matches('.who, .gone, .kin, .nominee, .start, .died')) caseSteps(f, b); if (f.id === 'search') searchFor(f).catch(hitch);
+      e.preventDefault(); var f = e.target, b = e.submitter; if (f.matches('.act')) act(f); if (f.matches('.cardno')) cardSteps(f, b); if (f.matches('.claim')) claimSteps(f, b); if (f.matches('.who, .mobile, .gone, .kin, .nominee, .start, .died')) caseSteps(f, b); if (f.id === 'search') searchFor(f).catch(hitch);
       if (f.id === 'why') { var why = f.elements.reason.value.trim(); (why.length < 3 ? Promise.reject({ status: 422 }) : openRecord(f.getAttribute('data-id'), why)).catch(hitch); }
     });
   }
@@ -414,7 +424,7 @@ window.AnkitaOffice = function (app) {
   }
 
   /* ---------- forms from the field that are nobody's record yet ---------- */
-  var FORM_WHY = { duplicate_phone: 'Somebody with this mobile number has a record already. Is it the same person?', consent_missing: 'The worker’s yes is not in the form. Only the worker can give it: the field tech has to ask them again, in the Field app.', validation_failed: 'Something in the form is wrong or missing.',
+  var FORM_WHY = { duplicate_phone: 'Somebody with this mobile number has a record already. Is it the same person?', maybe_listed: 'Somebody with this name is on the NGO’s list already. Is it the same person?', consent_missing: 'The worker’s yes is not in the form. Only the worker can give it: the field tech has to ask them again, in the Field app.', validation_failed: 'Something in the form is wrong or missing.',
     not_ready_for_acceptance: 'A photo of the form is still being read, or a field needs somebody’s look.', worker_deceased: 'This record belongs to somebody who has died.', version_conflict: 'Somebody else changed this form. Open it again.', worker_already_attached: 'This form belongs to a record already.',
     person_differs: 'The name or the age on the form is not the one in that record. Look at both before you go on.', consent_withdrawn: 'The worker took their yes back after this form was filled in. The field tech has to ask them again, with a new form.' };
   var FORM_FIELDS = [['worker.full_name', 'Name'], ['worker.phone', 'Mobile number, or empty if they have none'], ['worker.age_declared', 'Age, 18 to 59'], ['enrollment.membership_term', 'Card for']], TERM = { '1y': '1 year', '5y': '5 years' };
@@ -429,13 +439,20 @@ window.AnkitaOffice = function (app) {
         var b = e.target.closest('button'), id; if (!b) return;
         if ((id = b.getAttribute('data-form'))) open(id).catch(function (x) { if (x.code !== 'ended') box.innerHTML = '<p class="wrong" role="alert">' + esc(app.trouble(x)) + '</p>'; });
         if (b.hasAttribute('data-shut')) box.innerHTML = '';
-        if (b.hasAttribute('data-shared') || (id = b.getAttribute('data-same'))) { var f = b.form; send(f, function () { return keep(f).then(function () { return app.api('POST', '/v1/bundles/' + f.getAttribute('data-id') + '/record', id ? { worker_id: id, same_person: b.hasAttribute('data-sure'), version: +f.getAttribute('data-version') } : { shared_phone: true, version: +f.getAttribute('data-version') }); }).then(done).catch(function (x) { stuck(f, x); }); }); }
+        if (b.form && b.closest('.same')) {
+          var f = b.form, said = f.said; id = b.getAttribute('data-same');
+          if (id) { said.worker_id = id; said.same_person = b.hasAttribute('data-sure'); } else if (b.hasAttribute('data-none')) { said.not_listed = true; said.worker_id = undefined; } else said.shared_phone = true;
+          make(f);
+        }
       });
       var why = function (x) { var f = x.more && x.more.errors && x.more.errors[0], n = f && FORM_FIELDS.filter(function (k) { return k[0].split('.')[1] === f.field; })[0]; return x.code === 'validation_failed' && n ? 'Look at this once more: ' + n[1] + '.' : FORM_WHY[x.code] || app.trouble(x); };
+      // One answer can bring up the next question, so what was said before goes along.
+      function make(f) { return send(f, function () { return keep(f).then(function () { f.said.version = +f.getAttribute('data-version'); return app.api('POST', '/v1/bundles/' + f.getAttribute('data-id') + '/record', f.said); }).then(done).catch(function (x) { stuck(f, x); }); }); }
       // What is in the way, and the ways on: it is that person (asked twice when the name or the age is another one), or somebody else on the same mobile.
       function stuck(f, x) {
         if (x.code === 'ended') return; f.querySelector('.wrong').textContent = why(x);
         var m = x.more || {}, twice = x.code === 'person_differs', whose = m.existing_initials ? '<p class="wide">In that record: <b>' + esc(m.existing_initials) + '</b>' + (m.existing_age ? ', age ' + m.existing_age : '') + '</p>' : '';
+        if (x.code === 'maybe_listed') { f.querySelector('.same').innerHTML = (m.listed || []).map(function (w) { return '<p class="wide">On the list: ' + esc([w.village, w.district].filter(Boolean).join(', ') || 'no place is written down') + (w.card_ends ? ', card number ending in <b>' + esc(w.card_ends) + '</b>' : ', no card number') + (w.phone_ends ? ', mobile ending in <b>' + esc(w.phone_ends) + '</b>' : ', no mobile') + '</p><button class="btn quiet" type="button" data-same="' + esc(w.worker_id) + '">It is this person: add the form to their record</button>'; }).join('') + '<button class="btn quiet" type="button" data-none>It is none of them: make a new record</button>'; return; }
         f.querySelector('.same').innerHTML = x.code !== 'duplicate_phone' && !twice ? '' : whose +
           (m.existing_worker_id ? '<button class="btn quiet" type="button" data-same="' + esc(m.existing_worker_id) + '"' + (twice ? ' data-sure' : '') + '>' + (twice ? 'I have looked twice: it is the same person' : 'It is the same person: add the form to their record') + '</button>' : '') +
           '<button class="btn quiet" type="button" data-shared>It is somebody else who uses the same mobile</button>';
@@ -453,12 +470,11 @@ window.AnkitaOffice = function (app) {
           box.innerHTML = '<div class="record"><h3>Form of ' + nice(b.captured_at.slice(0, 10), true) + '</h3><p class="soft">Opening it is logged with your name.</p><form class="search bundle" novalidate data-id="' + esc(id) + '" data-version="' + b.version + '">' + FORM_FIELDS.map(function (f) {
             var x = (v[f[0]] || '').replace(/^\+91/, ''); return '<label class="wide">' + f[1] + (f[0] === 'enrollment.membership_term' ? '<select name="' + f[0] + '">' + option('', 'Not chosen') + Object.keys(TERM).map(function (k) { return option(k, TERM[k], k === x); }).join('') + '</select>' : '<input name="' + f[0] + '" maxlength="100" autocomplete="off" value="' + esc(x) + '">') + '</label>'; }).join('') +
             '<p class="wrong wide" role="alert">' + (yes ? '' : FORM_WHY.consent_missing) + '</p>' + (yes ? '<button class="btn" type="submit">Save and make the record</button><span class="same"></span>' : '') + '<button class="btn quiet" type="button" data-shut>Close</button></form></div>';
-          box.was = v; box.focus();
+          box.was = v; box.querySelector('form').said = {}; box.focus();
         });
       }
       root.addEventListener('submit', function (e) {
-        e.preventDefault(); var f = e.target, id = f.getAttribute('data-id');
-        send(f, function () { return keep(f).then(function () { return app.api('POST', '/v1/bundles/' + id + '/record', { version: +f.getAttribute('data-version') }); }).then(done).catch(function (x) { stuck(f, x); }); });
+        e.preventDefault(); e.target.said = {}; make(e.target);
       });
     });
   }

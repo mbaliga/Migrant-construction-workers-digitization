@@ -115,7 +115,7 @@ struct FamilyScreen: View {
                 ForEach(family.value) { p in
                     Card {
                         Text(p.fullName).style(.sub)
-                        Text([app.words(Relation.line(p.relation)), p.ageAtCapture.map(String.init), p.isStudent == true ? app.words("student") : nil].compactMap { $0 }.joined(separator: " · ")).style(.body)
+                        Text([app.words(Relation.line(p.relation)), (p.age ?? p.ageAtCapture).map(String.init), p.isStudent == true ? app.words("student") : nil].compactMap { $0 }.joined(separator: " · ")).style(.body)
                     }
                     .foregroundStyle(Color.ink)
                     .accessibilityElement(children: .combine)

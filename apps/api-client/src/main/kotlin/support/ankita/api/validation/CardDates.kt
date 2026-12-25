@@ -14,13 +14,14 @@ class CardDates(forms: List<EnrollmentView>, private val today: LocalDate = Loca
     val over: Boolean = card != null && (card.status == "lapsed" || card.validUntil!! < today.toString())
     val newest: EnrollmentView? = forms.maxByOrNull { it.id }      // ids are made in the order of time
 
-    /** [STATE]: there is no date to speak of, and the record says why: no card yet, a form on its way, or refused. */
-    enum class Renewal { UNKNOWN, STATE, LATER, SOON, OVER }
+    /** [WAITING]: a form is on its way, so nobody is told to renew a second time. [STATE]: there is no date to speak of, and the record says why: no card yet, or refused. */
+    enum class Renewal { UNKNOWN, STATE, LATER, SOON, WAITING, OVER }
 
     /** [listed]: the state in the worker's record, which also knows the NGO's list. Null when it could not be read. */
     fun renewal(listed: String?): Renewal = when {
-        card != null && !over -> if ((card.renewalDueOn ?: card.validUntil!!) <= today.toString()) Renewal.SOON else Renewal.LATER
-        card != null && waiting == null -> Renewal.OVER
+        card != null && !over && (card.renewalDueOn ?: card.validUntil!!) > today.toString() -> Renewal.LATER
+        waiting != null -> Renewal.WAITING
+        card != null -> if (over) Renewal.OVER else Renewal.SOON
         listed == null || listed == "approved" -> Renewal.UNKNOWN
         else -> Renewal.STATE
     }

@@ -48,6 +48,7 @@ import support.ankita.api.http.OfflineException
 import support.ankita.api.http.Problem
 import support.ankita.api.model.FieldPatch
 import support.ankita.api.model.FieldsPatch
+import support.ankita.api.model.FormRecordBody
 import support.ankita.api.signing.BundleSigning
 import support.ankita.api.signing.Canonical
 import support.ankita.api.sync.OutItem
@@ -118,6 +119,8 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
     var sent by rememberSaveable(stateSaver = Sent.Saver) { mutableStateOf<Sent?>(null) }
     // somebody else's record is in the way of this form: whose, and what the server said about it
     var clash by remember { mutableStateOf<Problem?>(null) }
+    // what was answered so far: one answer can bring up the next question
+    var said by remember { mutableStateOf(FormRecordBody()) }
     var reload by remember { mutableIntStateOf(0) }
 
     fun form() = WorkerForm(name, phone, noPhone, age, term, language.ifBlank { old[WorkerForm.LANGUAGE].orEmpty() })
@@ -128,7 +131,7 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
             try {
                 block()
             } catch (e: ApiException) {
-                clash = e.problem?.takeIf { e.code == "duplicate_phone" || e.code == "person_differs" }
+                clash = e.problem?.takeIf { e.code in setOf("duplicate_phone", "person_differs", "maybe_listed") }
                 if (e.code == "version_conflict") { version = 0; reload++ }       // the office was at it meanwhile: show what is there now
                 error = context.getString(OutWords.reason(e.code) ?: ErrorText.of(e))
             } catch (e: Exception) {
@@ -146,6 +149,14 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
         val changes = form().fields() + listOfNotNull((WorkerForm.PHONE to "").takeIf { noPhone }) + yes
         app.core.api.correctBundle(id, FieldsPatch(version, changes.map { FieldPatch(it.first, it.second) }))
         version = app.core.api.bundle(id).version
+    }
+
+    fun make(answer: FormRecordBody) = work {
+        val id = onServer!!.id
+        said = answer
+        keep(id)
+        val r = app.core.api.bundleRecord(id, answer.copy(version = version))
+        sent = Sent.Done(r.workerId, code = r.signIn == "staff_code" || answer.sharedPhone == true, others = r.sharesWith.takeIf { answer.sharedPhone == true }, nothingNew = r.newForm == false)
     }
 
     // the app was closed while this form was on its way: it is not signed a second time
@@ -197,32 +208,25 @@ fun EnrollScreen(formId: String, onDone: () -> Unit, again: FormSource? = null) 
                     if (onServer == null) {
                         BigButton(stringResource(R.string.f_next), { step = SIGN }, enabled = form().complete)
                     } else {
-                        BigButton(stringResource(R.string.f_form_finish), icon = Icons.Filled.Check, enabled = !busy && version > 0 && form().complete, onClick = {
-                            work {
-                                keep(onServer.id)
-                                val r = app.core.api.bundleRecord(onServer.id)
-                                sent = Sent.Done(r.workerId, r.signIn == "staff_code", nothingNew = r.newForm == false)
-                            }
-                        })
+                        BigButton(stringResource(R.string.f_form_finish), icon = Icons.Filled.Check, enabled = !busy && version > 0 && form().complete, onClick = { make(FormRecordBody()) })
                         clash?.let { c ->
                             val looked = c.code == "person_differs"
                             c.existingInitials?.let { Text(stringResource(R.string.f_form_whose, it, c.existingAge?.toString() ?: "–"), style = MaterialTheme.typography.titleMedium) }
                             c.existingWorkerId?.let { worker ->
-                                QuietButton(stringResource(if (looked) R.string.f_form_same_sure else R.string.f_form_same), enabled = !busy, onClick = {
-                                    work {
-                                        keep(onServer.id)
-                                        val r = app.core.api.bundleRecord(onServer.id, worker, samePerson = looked, version = version)
-                                        sent = Sent.Done(r.workerId, r.signIn == "staff_code", nothingNew = r.newForm == false)
-                                    }
-                                })
+                                QuietButton(stringResource(if (looked) R.string.f_form_same_sure else R.string.f_form_same), enabled = !busy, onClick = { make(said.copy(workerId = worker, samePerson = true.takeIf { looked })) })
                             }
-                            QuietButton(stringResource(R.string.f_form_shared), enabled = !busy, onClick = {
-                                work {
-                                    keep(onServer.id)
-                                    val r = app.core.api.bundleRecord(onServer.id, sharedPhone = true, version = version)
-                                    sent = Sent.Done(r.workerId, code = true, others = r.sharesWith)
-                                }
-                            })
+                            c.listed.forEach { p ->
+                                Text(
+                                    listOfNotNull(
+                                        stringResource(R.string.f_form_listed, listOfNotNull(p.village, p.district).joinToString(", ").ifEmpty { "–" }),
+                                        p.cardEnds?.let { stringResource(R.string.f_form_card_ends, it) }, p.phoneEnds?.let { stringResource(R.string.f_form_phone_ends, it) },
+                                    ).joinToString(" · "),
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                QuietButton(stringResource(R.string.f_form_same), enabled = !busy, onClick = { make(said.copy(workerId = p.workerId, samePerson = null)) })
+                            }
+                            if (c.code == "maybe_listed") QuietButton(stringResource(R.string.f_form_not_listed), enabled = !busy, onClick = { make(said.copy(workerId = null, samePerson = null, notListed = true)) })
+                            else QuietButton(stringResource(R.string.f_form_shared), enabled = !busy, onClick = { make(said.copy(sharedPhone = true)) })
                         }
                     }
                 } else {

@@ -515,3 +515,12 @@ One line per decision, grouped by module. Newest decisions are appended to their
 - The board registers workers who have completed 18 years and not completed 60 (BOCW Act 1996, section 12), so the ages are 18 to 59 everywhere. Staff can still write a higher age for somebody who has a record already
 - Only a refusal ends a session on the phone (401 or 403). A fault of the server is treated like a lost connection
 - A restore ends every session and every unused one-time code, and lists what somebody has to check by hand
+- A form whose name is on the NGO's list already is not made into a second record by itself: staff see village, district and the last digits of card and mobile, and say whether it is one of them. An age up to a few years off still counts as the same person
+- A new mobile, or none any more, is written down by staff after a look at a card or an ID. It ends the worker's sign-ins, and so does a new PIN on every other phone, and a one-time code from staff
+- A browser stores no sign-in key, also for field techs, because computers are shared
+- A card that must be renewed soon is still good, so claims can be started in that month. Nobody is told to renew once a new form is on its way, on any page or by SMS
+- A listed card without a date gives `card_date_missing`, which the pages show as "we do not know yet"
+- Each nominee claims their own share. The board's rule for several nominees is not known to us, so staff write down what the board pays
+- One "stop" ends every open yes for that purpose, however often it was given. A paid claim can be opened again with a reason, when it was written down by mistake
+- What the board wrote when it said no is shown to the worker as staff typed it, in the language they typed
+- A restore never replaces the data before the whole backup has been read, and keeps what was there for 7 days

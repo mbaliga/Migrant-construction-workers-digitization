@@ -108,6 +108,10 @@ form "Sample Painter" 6000009301
 expect 201 "a second form with the same mobile" -X POST "$URL/v1/bundles" "${json[@]}" -H "authorization: Bearer $TECH" -d @"$T/form.json"
 [ "$(jq -r .bundle.record_problem "$T/body")" = duplicate_phone ] || { echo "FAIL: the second form does not say what is wrong"; cat "$T/body"; exit 1; }
 
+form "Sample Srinu" 6000009304
+expect 201 "a form of somebody whose name is on the NGO's list" -X POST "$URL/v1/bundles" "${json[@]}" -H "authorization: Bearer $TECH" -d @"$T/form.json"
+[ "$(jq -r .bundle.record_problem "$T/body")" = maybe_listed ] || { echo "FAIL: a second record beside the one on the list"; cat "$T/body"; exit 1; }
+
 echo "== in a real browser"
 BASE="$APP" OTP="$(get BETA_TESTER_OTP)" PIN="$(get SEED_DEMO_PIN)" STAFF_PIN="$(get BETA_STAFF_PIN)" node web/test/browser.mjs
 
@@ -128,9 +132,22 @@ docker run --rm -v ankita_s3data:/data --entrypoint sh postgis/postgis:16-3.4 -c
 sql() { dc exec -T postgres psql -U bocw -d bocw -tAc "$1"; }
 gone="$(sql "SELECT id FROM worker WHERE deleted_at IS NULL AND id IN (SELECT owner_id FROM data_key WHERE owner_type = 'worker' AND destroyed_at IS NULL) ORDER BY created_at DESC, id LIMIT 1")"
 echo "$gone" >> "$ANKITA_STATE/deleted-records.txt"
-dc stop postgres; if "$A" backup > /dev/null 2>&1; then echo "FAIL: a backup without a database"; exit 1; fi
+good="$(find "$ANKITA_STATE/backups" -name 'ankita-*.tar' | sort | tail -1)"
+# a damaged backup changes nothing: once the database in it is cut short, once the stored files
+mkdir "$T/part"; tar -C "$T/part" -xf "$good"; objects > "$T/now"
+refused() { # WHAT
+  tar -C "$T/part" -cf "$T/damaged.tar" db.dump s3.tar
+  if "$A" restore "$T/damaged.tar" > "$T/refused" 2>&1; then echo "FAIL: a backup with $1 cut short is taken"; exit 1; fi
+  grep -q 'Nothing was changed' "$T/refused" || { echo "FAIL: nobody hears that nothing was changed"; cat "$T/refused"; exit 1; }
+  [ -n "$(sql "SELECT to_regclass('public.restore_probe')")" ] || { echo "FAIL: the database was replaced by a damaged one"; exit 1; }
+  objects | cmp - "$T/now"; wait_up; echo "ok   a backup with $1 cut short changes nothing"
+}
+cp "$T/part/db.dump" "$T/db.whole"; truncate -s "$(($(stat -c %s "$T/db.whole") * 2 / 3))" "$T/part/db.dump"; refused "the database"
+cp "$T/db.whole" "$T/part/db.dump"; cp "$T/part/s3.tar" "$T/s3.whole"; truncate -s "$(($(stat -c %s "$T/s3.whole") / 2 + 100))" "$T/part/s3.tar"; refused "the stored files"
+dc exec -T postgres psql -q -U bocw -d postgres -c 'ALTER DATABASE bocw WITH ALLOW_CONNECTIONS false' -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'bocw'" > /dev/null
+if "$A" backup > /dev/null 2>&1; then echo "FAIL: a backup without a database"; exit 1; fi
 "$A" status > "$T/status" 2>&1; grep -q 'last backup' "$T/status" || { echo "FAIL: nobody hears of the failed backup"; exit 1; }
-"$A" restore "$(find "$ANKITA_STATE/backups" -name 'ankita-*.tar' | sort | tail -1)" | tee "$T/restore"
+"$A" restore "$good" | tee "$T/restore"
 if ! grep -q 'could not be read before' "$T/restore" || ! grep -q '^1 records had been deleted for good' "$T/restore"; then echo "FAIL: the restore does not say what came back"; exit 1; fi
 [ "$(sql "SELECT count(*) FROM worker WHERE id = '$gone' AND deleted_at IS NULL")" = 0 ] || { echo "FAIL: a deleted record is back in sight"; exit 1; }
 for _ in $(seq 1 50); do left="$(sql "SELECT count(*) FROM data_key WHERE owner_id = '$gone' AND destroyed_at IS NULL")"; [ "$left" = 0 ] && break; sleep 3; done
@@ -140,6 +157,7 @@ wait_up
 objects > "$T/after"; cmp "$T/before" "$T/after"
 [ "$(bundles)" = "$b" ] || { echo "FAIL: bundle count changed"; exit 1; }
 [ -z "$(dc exec -T postgres psql -U bocw -d bocw -tAc "SELECT to_regclass('public.restore_probe')")" ] || { echo "FAIL: the database was not replaced"; exit 1; }
+grep -q 'kept as bocw_before' "$T/restore" || { echo "FAIL: the old database is not kept, although no copy of it could be made"; exit 1; }
 grep -q 'People and roles' "$T/restore" || { echo "FAIL: the restore does not say what to check"; exit 1; }
 expect 401 "a sign-in from before the restore has ended" -X POST "$URL/v1/auth/refresh" "${json[@]}" -d "{\"refresh_token\":\"$WORKER_REFRESH\"}"
 expect 202 "the worker asks for a new code" -X POST "$URL/v1/auth/worker/otp/request" "${json[@]}" -d '{"phone":"6000000001"}'

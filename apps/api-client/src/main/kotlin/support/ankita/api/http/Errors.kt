@@ -25,9 +25,13 @@ data class Problem(
     /** Enough of that person to recognise them by. */
     val existingInitials: String? = null,
     val existingAge: Int? = null,
+    /** With `maybe_listed`: the people on the NGO's list with this name, as far as the caller may see them. */
+    val listed: List<ListedPerson> = emptyList(),
 ) {
     val statusCode: Int? get() = (status as? JsonPrimitive)?.intOrNull
 }
+
+@Serializable data class ListedPerson(val workerId: String, val village: String? = null, val district: String? = null, val cardEnds: String? = null, val phoneEnds: String? = null)
 
 @Serializable data class ProblemFieldError(val field: String? = null, val code: String? = null)
 

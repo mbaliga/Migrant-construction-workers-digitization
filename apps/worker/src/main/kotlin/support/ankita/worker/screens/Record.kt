@@ -231,6 +231,7 @@ fun RenewalScreen(onBack: () -> Unit, onHelp: () -> Unit) {
             CardDates.Renewal.STATE -> stringResource(cardWords(record!!))
             CardDates.Renewal.LATER -> stringResource(R.string.w_renewal_none) + "\n" + stringResource(R.string.w_valid_until, until)
             CardDates.Renewal.SOON -> stringResource(R.string.w_renewal_due_on, until)
+            CardDates.Renewal.WAITING -> stringResource(if (dates.waiting?.status == "submitted") R.string.w_card_waiting else R.string.w_card_filled) + if (dates.over || until.isEmpty()) "" else "\n" + stringResource(R.string.w_valid_until, until)
             CardDates.Renewal.OVER -> stringResource(R.string.w_renewal_over)
         }
     }.orEmpty()
@@ -269,7 +270,7 @@ fun FamilyScreen(onBack: () -> Unit) {
                             androidx.compose.material3.Icon(Icons.Filled.AccountCircle, contentDescription = null)
                             Column(Modifier.padding(start = 12.dp)) {
                                 Text(p.fullName, style = MaterialTheme.typography.titleMedium)
-                                Text(listOfNotNull(r, p.ageAtCapture?.toString(), if (p.isStudent) stringResource(R.string.w_student) else null).joinToString(" · "))
+                                Text(listOfNotNull(r, (p.age ?: p.ageAtCapture)?.toString(), if (p.isStudent) stringResource(R.string.w_student) else null).joinToString(" · "))
                             }
                         }
                     }

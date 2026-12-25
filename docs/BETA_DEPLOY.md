@@ -46,6 +46,9 @@ was replaced, the command says since when the list may be incomplete: ask every 
 also signs everybody out and lists what somebody has to check by hand: access, mobile numbers, permissions and hidden records are as they were on the day of the
 backup.
 
+A restore loads the backup beside the database that is there and only then puts it in its place, so a damaged file changes nothing. What was there before
+is kept as `before-restore-….tar` for 7 days, and `ankita restore` with that file goes back to it. This needs free disk space of about twice the data.
+
 Backups stay on the same server, so also turn on the provider's automatic snapshots. A backup is useless without the two `BOCW_` keys from
 `ankita secrets`.
 

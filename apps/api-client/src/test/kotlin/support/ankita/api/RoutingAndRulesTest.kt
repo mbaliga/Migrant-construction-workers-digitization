@@ -86,6 +86,13 @@ class RoutingAndRulesTest {
     }
 
     @Test
+    fun `a claim can be started in the month a card must be renewed`() {
+        fun c(code: String, chip: String, state: String = "active") = SchemeChip(schemeCode = code, name = code, stateChip = chip, state = state)
+        assertTrue(SchemeChips.canAsk(c("PENSION", "active"))); assertTrue(SchemeChips.canAsk(c("EDU_SCHOLARSHIP", "renewal_due")))
+        for (no in listOf(c("DEATH_NATURAL", "renewal_due"), c("PENSION", "claim_in_progress"), c("PENSION", "claimed"), c("PENSION", "not_eligible", "not_eligible"))) assertEquals(false, SchemeChips.canAsk(no), no.toString())
+    }
+
+    @Test
     fun `a spoken question is understood in every language of the app`() {
         val claim = listOf("claim", "क्लेम", "క్లెయిమ్", "درخواست", "ଦରଖାସ୍ତ", "ಅರ್ಜಿ", "மனு")
         assertTrue(claim.all { VoiceIntents.match(it) == VoiceIntent.CLAIM_STATUS })
@@ -141,11 +148,12 @@ class RoutingAndRulesTest {
         val today = LocalDate.of(2026, 12, 25)
         fun form(id: String, status: String, until: String? = null, due: String? = null) = support.ankita.api.model.EnrollmentView(id, "w", "b", "f", membershipTerm = "1y", status = status, validUntil = until, renewalDueOn = due, version = 1)
         fun says(listed: String?, vararg f: support.ankita.api.model.EnrollmentView) = support.ankita.api.validation.CardDates(f.toList(), today).renewal(listed).name
-        assertEquals("UNKNOWN", says("approved")); assertEquals("UNKNOWN", says(null)); assertEquals("STATE", says("not_applied")); assertEquals("STATE", says("waiting", form("1", "submitted")))
+        assertEquals("UNKNOWN", says("approved")); assertEquals("UNKNOWN", says(null)); assertEquals("STATE", says("not_applied")); assertEquals("WAITING", says("waiting", form("1", "submitted")))
         assertEquals("LATER", says("approved", form("1", "approved", "2027-12-24", "2027-11-24")))
-        assertEquals("SOON", says("approved", form("1", "approved", "2027-01-04", "2026-12-04"), form("2", "captured")))
+        assertEquals("SOON", says("approved", form("1", "approved", "2027-01-04", "2026-12-04")))
+        assertEquals("WAITING", says("approved", form("1", "approved", "2027-01-04", "2026-12-04"), form("2", "captured")), "nobody is told to renew a second time")
         assertEquals("OVER", says("lapsed", form("1", "lapsed", "2026-12-01"))); assertEquals("OVER", says("approved", form("1", "approved", "2026-12-24")), "the server has not looked yet today")
-        assertEquals("STATE", says("filled", form("1", "lapsed", "2026-12-01"), form("2", "captured")))
+        assertEquals("WAITING", says("filled", form("1", "lapsed", "2026-12-01"), form("2", "captured")))
         assertEquals("LATER", says("approved", form("1", "lapsed", "2028-12-01"), form("2", "approved", "2027-12-24", "2027-11-24")), "the card that is approved counts, not the longest date")
     }
 

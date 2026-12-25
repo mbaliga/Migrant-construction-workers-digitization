@@ -13,7 +13,7 @@ object SchemeChips {
     fun isForFamily(schemeCode: String): Boolean = schemeCode.startsWith("DEATH_") || schemeCode.startsWith("FUNERAL_")
 
     /** Not a no: something is not written down, or the worker has stopped it. The website and the iPhone app sort by the same codes. */
-    private val ASK_US = setOf("details_missing", "age_unknown", "paused")
+    private val ASK_US = setOf("details_missing", "age_unknown", "card_date_missing", "paused")
 
     fun kindOf(c: SchemeChip): ChipKind = when (c.stateChip) {
         "renewal_due" -> ChipKind.RENEWAL_DUE
@@ -25,6 +25,9 @@ object SchemeChips {
         "not_eligible" -> if (c.reasonCode in ASK_US) ChipKind.UNKNOWN else ChipKind.NOT_ELIGIBLE
         else -> ChipKind.UNKNOWN
     }
+
+    /** The worker can ask for it right now. A card that must be renewed soon is still a good card, so nobody waits with a claim until it is renewed. */
+    fun canAsk(c: SchemeChip): Boolean = c.state == "active" && (c.stateChip == "active" || c.stateChip == "renewal_due") && !isForFamily(c.schemeCode)
 
     /** Date shown with the chip: unlock date, renewal date, or none. */
     fun dateOf(c: SchemeChip): LocalDate? = when (kindOf(c)) {
