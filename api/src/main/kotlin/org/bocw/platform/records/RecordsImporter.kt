@@ -146,12 +146,15 @@ class RecordsImporter(
         val name = TextNormalizer.nameForBlindIndex(w.name)
         val registration = w.registrationNo?.let(Registration::signInKey)?.let { WorkerRecordSignIn.registrationIndex(blind, it) }
         val keys = keysOf(w)
-        if (keys.sure.any(::suppressed) || (registration != null && suppressed(registration)) || RemovedPerson.withMobile(blind, blind.name(w.name), blind.phone(w.phone))?.let(::suppressed) == true) return left()
+        val mobile = blind.phone(w.phone)
+        val erased = keys.sure.any(::suppressed) || (registration != null && suppressed(registration)) || RemovedPerson.withMobile(blind, blind.name(w.name), mobile)?.let(::suppressed) == true
+        // somebody who came back by their own wish, or whose second record was the one that was erased, has a living record: the line belongs to that one
+        if (erased && !lives(keys, name, registration, mobile)) return left()
 
         var clash = false
         var known: Known? = null
         if (registration != null) {
-            known = find("r.registration_bidx = ?", registration).firstOrNull { it.workerId !in used }
+            known = find("r.registration_bidx = ?", registration).filter { it.workerId !in used }.minByOrNull { it.removed }
             if (known != null && !known.removed && !agrees(known, name)) {
                 // the number is already on somebody else here: it proves nothing about either of them any more, unless staff read it off the card
                 if (known.byStaff) joined += Finding(w.refs.first(), "registration.kept_by_staff")
@@ -170,8 +173,12 @@ class RecordsImporter(
         val flags = if (clash && "registration_clash" !in checks) (checks + "registration_clash").sorted() else checks
         val index = registration.takeUnless { clash }
         val mark = blind.hash("camp_mark", describe(w, flags))
-        if (known == null) known = keys.sure.firstNotNullOfOrNull { k -> byKey(k).firstOrNull { it.workerId !in used } }
-        if (known == null && w.phone != null) known = alreadyOnPlatform(blind.phone(w.phone)!!, name, w, index) { it !in used && it !in claimed }
+        if (known == null) known = keys.sure.flatMap(::byKey).filter { it.workerId !in used }.minByOrNull { it.removed }
+        // a hidden record can be the second one of somebody who has another: then the line belongs to the one that is in use
+        if (mobile != null && (known == null || known.removed)) {
+            val inUse = alreadyOnPlatform(mobile, name, w, index) { it !in used && it !in claimed }
+            if (inUse != null) known = inUse
+        }
         if (known == null) {
             val alike = keys.camps.flatMap(::byKey).distinctBy { it.workerId }.filter { it.workerId !in used }
             val free = alike.filter { it.workerId !in claimed && fits(it, w, index) }
@@ -182,6 +189,8 @@ class RecordsImporter(
             if (known == null && (keys.telling.any(::suppressed) || (keys.sure.isEmpty() && keys.camps.any(::suppressed)))) return left("maybe_removed_earlier")
             // only the name and the district are the same, which says little: added, and the report says so, because an erased person must not come back unseen
             if (known == null && RemovedPerson.inDistrict(blind, blind.name(w.name), w.district)?.let(::suppressed) == true) joined += Finding(w.refs.first(), "added_but_name_was_removed")
+            // the same mobile under another name: a family shares phones, or it is the same person written differently
+            else if (known == null && RemovedPerson.mobile(blind, mobile)?.let(::suppressed) == true) joined += Finding(w.refs.first(), "added_but_mobile_was_removed")
         }
         if (known?.removed == true) return left()
 
@@ -273,6 +282,15 @@ class RecordsImporter(
         return MergeRows.samePerson(TextNormalizer.nameForBlindIndex(theirs), name)
     }
 
+    /** Is there a record that is not hidden or erased, and that this line names for sure? */
+    private fun lives(keys: Keys, name: String, registration: ByteArray?, mobile: ByteArray?): Boolean =
+        keys.sure.any { k -> byKey(k).any { !it.removed } } ||
+            (registration != null && find("r.registration_bidx = ?", registration).any { !it.removed && agrees(it, name) }) ||
+            (mobile != null && jdbc.query(
+                "SELECT id, full_name_enc FROM worker WHERE phone_bidx = ? AND deleted_at IS NULL",
+                { rs, _ -> Known(rs.getObject(1, UUID::class.java), null, null, removed = false, imported = false, name = rs.getBytes(2)) }, mobile,
+            ).any { agrees(it, name) })
+
     private fun suppressed(mark: ByteArray) = jdbc.queryForObject("SELECT count(*) FROM camp_suppressed WHERE mark = ?", Int::class.java, mark)!! > 0
 
     /**
@@ -315,22 +333,34 @@ class RecordsImporter(
     }
 }
 
-/** Two more marks of somebody who was erased, made of lookups that are keyed hashes already: also for those who never were on the NGO's list. */
+/** More marks of somebody who was erased, made of lookups that are keyed hashes already: also for those who never were on the NGO's list. */
 private object RemovedPerson {
     private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
     fun withMobile(blind: BlindIndex, name: ByteArray?, phone: ByteArray?) = if (name == null || phone == null) null else blind.hash("removed_person", hex(name) + "|m|" + hex(phone))
+    fun mobile(blind: BlindIndex, phone: ByteArray?) = if (phone == null) null else blind.hash("removed_person", "m|" + hex(phone))
     fun inDistrict(blind: BlindIndex, name: ByteArray?, district: String?) = if (name == null || district.isNullOrBlank()) null else blind.hash("removed_person", hex(name) + "|d|" + district.trim().lowercase())
 }
 
 /** Erasure: the worker's key is destroyed already; what is left are the lookups, the camps, and the marks that stop the next import. */
 @Component
-class CampRecordErasure(private val jdbc: JdbcTemplate, private val blind: BlindIndex) : WorkerErasureHook {
+class CampRecordErasure(private val jdbc: JdbcTemplate, private val columns: EncryptedColumns) : WorkerErasureHook {
+    private val log = org.slf4j.LoggerFactory.getLogger(javaClass)
+
+    /** Name and mobile are read once more, because the lookups of a hidden record are empty. A record whose keys are gone already has its marks from then. */
     override fun beforeErase(workerId: UUID) {
+        val rc = columns.forRow("worker", workerId, workerId); val blind = columns.blind
+        val camps = jdbc.queryForList("SELECT DISTINCT district FROM camp_visit WHERE worker_id = ? AND district IS NOT NULL", String::class.java, workerId)
         val marks = jdbc.query(
-            "SELECT w.name_bidx, w.phone_bidx, w.present_district, g.district FROM worker w LEFT JOIN region g ON g.id = w.region_id WHERE w.id = ?",
+            "SELECT w.full_name_enc, w.phone_enc, w.present_district, g.district FROM worker w LEFT JOIN region g ON g.id = w.region_id WHERE w.id = ?",
             { rs, _ ->
-                val name = rs.getBytes(1); val phone = rs.getBytes(2)
-                listOfNotNull(RemovedPerson.withMobile(blind, name, phone), RemovedPerson.inDistrict(blind, name, rs.getString(3)), RemovedPerson.inDistrict(blind, name, rs.getString(4)))
+                try {
+                    val name = blind.name(rc.dec("full_name_enc", rs.getBytes(1))); val phone = blind.phone(rc.dec("phone_enc", rs.getBytes(2)))
+                    val districts = listOf(rs.getString(3), rs.getString(4)) + camps
+                    listOfNotNull(RemovedPerson.withMobile(blind, name, phone), RemovedPerson.mobile(blind, phone)) + districts.mapNotNull { RemovedPerson.inDistrict(blind, name, it) }
+                } catch (e: Exception) {
+                    log.info("erased before, no new marks worker={} type={}", workerId, e.javaClass.simpleName)
+                    emptyList()
+                }
             }, workerId,
         ).flatten() + jdbc.queryForList("SELECT DISTINCT registration_key FROM enrollment WHERE worker_id = ? AND registration_key IS NOT NULL", String::class.java, workerId).map { WorkerRecordSignIn.registrationIndex(blind, it) }
         for (m in marks) jdbc.update("INSERT INTO camp_suppressed (mark) VALUES (?) ON CONFLICT DO NOTHING", m)

@@ -346,16 +346,25 @@ def main():
     print(f'{WIDTH * 160 // DENSITY} x {HEIGHT * 160 // DENSITY} dp, text at {FONT}, own bar {own_bar()} px, Android {shell("getprop ro.build.version.release").strip()}')
     adb('logcat', '-c')
     print(adb('install', '-r', f'{APKS}/{"field" if PART == "field" else "worker"}-debug.apk').decode().strip())
-    if PART == 'field':
-        field()
-    else:
-        worker(PART, {'en': 'English', 'te': 'తెలుగు', 'hi': 'हिन्दी', 'ur': 'اردو', 'or': 'ଓଡ଼ିଆ', 'bho': 'भोजपुरी', 'kn': 'ಕನ್ನಡ', 'ta': 'தமிழ்'}[PART])
+    try:
+        walk()
+    except SystemExit:      # what the phone was doing: did the app end itself, or did the phone put something else in front of it?
+        print('     in front:', shell('dumpsys window | grep mCurrentFocus').strip(), '\n     crashes:', shell('logcat', '-d', '-b', 'crash')[-3000:].strip() or 'none', flush=True)
+        print(shell('logcat', '-d', '-t', '400', 'ActivityManager:I', 'ActivityTaskManager:I', 'WindowManager:I', 'AndroidRuntime:E', '*:S')[-5000:], flush=True)
+        raise
     crash = adb('logcat', '-d', '-b', 'crash').decode(errors='replace')
     if 'support.ankita' in crash:
         raise SystemExit(crash[:3000] + '\nFAIL: an app crashed')
     if bad:
         raise SystemExit('FAIL:\n  ' + '\n  '.join(bad))
     print('KEYBOARD OK')
+
+
+def walk():
+    if PART == 'field':
+        field()
+    else:
+        worker(PART, {'en': 'English', 'te': 'తెలుగు', 'hi': 'हिन्दी', 'ur': 'اردو', 'or': 'ଓଡ଼ିଆ', 'bho': 'भोजपुरी', 'kn': 'ಕನ್ನಡ', 'ta': 'தமிழ்'}[PART])
 
 
 main()

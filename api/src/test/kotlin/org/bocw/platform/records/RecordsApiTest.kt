@@ -431,10 +431,17 @@ class RecordsApiTest : EnrollmentTestBase() {
         for ((phone, village) in listOf(7 to null, 8 to "V. ${s.n}")) load(s, line(phone, village)).let { assertEquals(1, it.added); assertTrue(it.findings.any { f -> f.code == "added_but_name_was_removed" }) }
         // enrolled in the app, then erased, then on a copy of the list: with the same mobile left out, with another one named
         val app = workerId(createWorker(tech, workerBody("Sayanna ${s.letters}", s.phone(1))))
+        owner.update("UPDATE worker SET phone_bidx = NULL WHERE id = ?", app)      // as it is for a hidden record, and after a restore
         twoChecks(app); post("/v1/admin/workers/$app/erase", superToken(), mapOf("reason" to "asked to be removed")).expect(200)
         fun sayanna(phone: Int) = s.tab("HYD", mapOf(8 to "Sayanna ${s.letters}", 9 to s.phone(phone), 12 to "Pending"))
         load(s, sayanna(1)).let { assertEquals(0, it.added); assertTrue(it.findings.any { f -> f.code == "removed_earlier" }) }
         load(s, sayanna(2)).let { assertEquals(1, it.added); assertTrue(it.findings.any { f -> f.code == "added_but_name_was_removed" }) }
+        // they enrol again by their own wish: what the list says goes to the record they have now
+        val back = workerId(createWorker(tech, workerBody("Sayanna ${s.letters}", s.phone(1))))
+        load(s, sayanna(1)).let { assertEquals(0, it.added); assertEquals(1, it.changed); assertTrue(it.findings.none { f -> "removed" in f.code }) }
+        assertEquals(1, owner.queryForObject("SELECT count(*) FROM camp_record WHERE worker_id = ?", Int::class.java, back))
+        // the mobile of somebody who was erased, under another name
+        load(s, s.tab("HYD", mapOf(8 to "Narsaiah ${s.letters}", 9 to s.phone(1), 12 to "Pending"))).let { assertEquals(1, it.added); assertTrue(it.findings.any { f -> f.code == "added_but_mobile_was_removed" }) }
     }
 
     @Test

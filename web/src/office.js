@@ -153,6 +153,7 @@ window.AnkitaOffice = function (app) {
     if (q) p.set(/^(\+?91|0)?[6-9]\d{9}$/.test(digits) ? 'phone' : /\d/.test(q) ? 'registration_no' : 'name', q);
     ['card_status', 'card_received'].forEach(function (k) { if (f.elements[k].value) p.set(k, f.elements[k].value); }); if (f.elements.needs_check.checked) p.set('needs_check', 'true'); if (after) p.set('after', after);
     return app.api('GET', '/v1/records?' + p).then(function (l) {
+      asked = shown = null; late = '';      // the open record goes with the old list
       if (!l.items.length) { hits.innerHTML = '<p class="empty">No worker in your districts fits this.</p>'; return; }
       hits.innerHTML = '<p class="soft">Names are shortened here. Every record you open is logged.</p><div class="scroll"><table class="hits"><thead><tr><th scope="col">Name</th><th scope="col">Record</th><th scope="col">District</th><th scope="col">Card</th><th scope="col">Received</th><th scope="col">Last camp</th><th scope="col">To check</th></tr></thead><tbody>' +
         l.items.map(function (r) { return '<tr><td>' + esc(r.display_name) + '</td><td><button class="btn quiet small" type="button" data-open="' + esc(r.worker_id) + '">Open</button></td><td>' + esc(r.district || '') + '</td><td>' + CARD[r.card_status] + (r.form_on_its_way && ['filled', 'waiting'].indexOf(r.card_status) < 0 ? '. A new form is ' + (r.form_on_its_way === 'filled' ? 'filled in, not sent yet' : 'with the board') : '') + '</td><td>' + GOT[r.card_received] + '</td><td>' + (r.last_camp ? nice(r.last_camp, true) : '-') + '</td><td>' + (r.needs_check.map(function (c) { return CHECK[c] || esc(c); }).join('. ') || '-') + '</td></tr>'; }).join('') +
@@ -161,12 +162,13 @@ window.AnkitaOffice = function (app) {
   }
   var asked = null, shown = null;      // the record asked for last, and the one on the page
   // After a save the page shows the record anew, but not over another one that somebody has gone on to meanwhile.
-  function stillHere(id) { if (!asked || asked.id !== id) throw { code: 'ended' }; }
+  var late = '';
+  function stillHere(id) { if (!asked || asked.id !== id) { late = id; throw { code: 'ended' }; } }
   function openRecord(id, reason) {
-    var box = main.querySelector('#one'), mine = asked = { id: id };      // two at once: the one asked for last is shown, whichever answer comes first
+    var box = main.querySelector('#one'), mine = asked = { id: id, why: reason };      // two at once: the one asked for last is shown, whichever answer comes first
     return Promise.all([app.api('GET', '/v1/workers/' + id + '/record' + (reason ? '?reason=' + encodeURIComponent(reason) : '')), reason ? app.api('GET', '/v1/workers/' + id + '/enrollments') : [], reason && may('manage_claims') ? app.api('GET', '/v1/workers/' + id + '/case?reason=' + encodeURIComponent(reason)) : null, reason && may('manage_claims') && app.me.ui_mode === 'admin' && (app.me.all_regions || app.me.regions.length > 1) ? app.api('GET', '/v1/me/regions') : []]).then(function (both) {
       if (mine !== asked) throw { code: 'ended' };
-      shown = mine;
+      shown = mine; late = '';
       var r = both[0], list = both[1].slice().sort(function (a, b) { return a.id < b.id ? 1 : -1; });      // the newest form first: ids are made in the order of time
       var row = function (k, v) { return v ? '<dt>' + k + '</dt><dd>' + v + '</dd>' : ''; }, yes = function (v) { return v === undefined || v === null ? '' : v ? 'Yes' : 'No'; };
       box.innerHTML = '<div class="record" data-why="' + esc(reason || '') + '"><h3>' + esc(r.name) + '</h3><dl>' + row('Card', CARD[r.card_status] + (r.is_renewal && r.card_status !== 'renewal' ? ', a renewal' : '')) + row('Card received', GOT[r.card_received]) + row('Card number', esc(r.registration_no || '')) + row('Good until', r.valid_until ? nice(r.valid_until, true) : '') +
@@ -174,7 +176,10 @@ window.AnkitaOffice = function (app) {
         row('Camps', r.camps.map(function (c) { return (c.date ? nice(c.date, true) : 'No date') + ', ' + esc([c.site, c.mandal, c.district].filter(Boolean).join(', ')) + (c.field_worker ? ' (' + esc(c.field_worker) + ')' : ''); }).join('<br>')) + row('To check', (r.needs_check || []).map(function (c) { return CHECK[c] || esc(c); }).join('<br>')) + '</dl>' +
         (r.masked ? !may('view_pii') ? '' : '<form id="why" class="search" novalidate data-id="' + esc(id) + '"><label class="wide">Why do you need the full details? This is logged with your name.<input name="reason" maxlength="200" autocomplete="off"></label><button class="btn" type="submit">Show full details</button></form>'
           : !may('manage_claims') ? '' : '' + (r.pin_paused ? '<p class="note">Too many wrong tries: the worker’s PIN does not work for now. With a code from you they can make a new one.</p>' : '') + '<p>For a worker without a phone of their own, or who forgot their PIN, once you know who they are:</p><button class="btn quiet" type="button" data-signin="' + esc(id) + '">Give a sign-in code</button>') + '<div class="given" aria-live="polite"></div>' + (r.masked || !may('manage_claims') ? '' : cardStep(id, r, list) + casePart(both[2]) + movePart(id, both[3])) + recordSteps(id) + '</div>'; box.focus();
-    }).catch(function (x) { if (mine !== asked) throw { code: 'ended' }; asked = shown; throw x; });
+    }).catch(function (x) { 
+      if (mine !== asked) throw { code: 'ended' }; asked = shown;
+      // the other record does not open, and what was saved meanwhile on this one is not on the page yet
+      if (shown && late === shown.id) return openRecord(shown.id, shown.why).then(function () { throw x; }); throw x; });
   }
   function signInCode(b) {
     var out = b.parentNode.querySelector('.given'); b.disabled = true;
@@ -435,7 +440,7 @@ window.AnkitaOffice = function (app) {
       if (reason.length < 3) return Promise.reject({ status: 422 });
       return (hide ? app.api('DELETE', '/v1/workers/' + id + '?reason=' + encodeURIComponent(reason)) : app.api('POST', '/v1/workers/' + id + '/erasure', { reason: reason })).then(function () {
         stillHere(id);
-        if (hide) main.querySelector('#one').innerHTML = '<p class="note" role="status">The record is hidden. You find it under “Hidden and deleted records”.</p>'; else f.closest('details').outerHTML = '<p class="note" role="status">Asked. The worker says yes on their own page, and a field tech in the Field app.</p>';
+        if (hide) main.querySelector('#one').innerHTML = '<p class="note" role="status">The record is hidden. You find it under “Hidden and deleted records”.</p>'; else (f.isConnected ? f : main.querySelector('#one [data-what=ask]') || f).closest('details').outerHTML = '<p class="note" role="status">Asked. The worker says yes on their own page, and a field tech in the Field app.</p>';
       });
     });
   }
@@ -546,7 +551,7 @@ window.AnkitaOffice = function (app) {
   var wanted = 'figures';
   var frame = function (view, title, text) {
     if (view !== wanted) throw { code: 'ended' };
-    asked = shown = null;
+    asked = shown = null; late = '';
     return '<div class="office" lang="en" dir="ltr"><section class="office-head"><div class="wrap"><div><h1>' + title + '</h1>' + text + '</div>' + app.leave + '</div>' +
       (VIEWS.length > 1 ? '<nav class="views wrap" aria-label="Office pages">' + VIEWS.map(function (v) { return '<button type="button" data-view="' + v[0] + '"' + (v[0] === view ? ' aria-current="page"' : '') + '>' + v[1] + '</button>'; }).join('') + '</nav>' : '') + '</section><div id="note" class="wrap" role="status"></div>';
   };
