@@ -42,9 +42,9 @@ class BundleController(private val bundles: BundleService, private val intake: F
         summary = "Make the form a worker's record",
         description = "A form that was typed in full becomes a record by itself when it arrives (`bundle.worker_id` in the answer of POST /v1/bundles). This call is for the others, after somebody put them right " +
             "with PATCH /fields: it creates the worker, the family, the consents and the enrolment from the form in one go, and the worker can sign in. With `worker_id` the form is added to that person's record instead, with `shared_phone` it is somebody else on the same mobile. " +
-            "Needs `work_cases`; a field tech finishes their own forms, the office those of its districts. Idempotent. 409 `duplicate_phone` with `existing_worker_id`, `existing_initials` and `existing_age` where the caller may see that person, `person_differs` with the same and `differs`, `consent_withdrawn`, `consent_missing`, `not_ready_for_acceptance`, `worker_already_attached`; 422 `validation_failed` naming the fields.",
+            "Needs `work_cases`; a field tech finishes their own forms, the office those of its districts. Idempotent. 409 `duplicate_phone` with `existing_worker_id`, `existing_initials` and `existing_age` where the caller may see that person, `maybe_listed` with `listed` (people on the NGO's list with the same name: `worker_id`, `village`, `district`, `card_ends`, `phone_ends`; answer with that `worker_id`, or with `not_listed`), `person_differs` with the same and `differs`, `consent_withdrawn`, `consent_missing`, `not_ready_for_acceptance`, `worker_already_attached`; 422 `validation_failed` naming the fields.",
     )
-    fun record(@PathVariable id: UUID, @RequestBody(required = false) req: FormRecordRequest?): FormRecordResponse = intake.finish(id, req?.workerId, req?.samePerson == true, req?.sharedPhone == true, req?.version)
+    fun record(@PathVariable id: UUID, @RequestBody(required = false) req: FormRecordRequest?): FormRecordResponse = intake.finish(id, req?.workerId, req?.samePerson == true, req?.sharedPhone == true, req?.version, req?.notListed == true)
 
     @PostMapping("/v1/bundles/{id}/uploads/complete")
     @Operation(

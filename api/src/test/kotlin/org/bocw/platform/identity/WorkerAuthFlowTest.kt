@@ -3,6 +3,7 @@ package org.bocw.platform.identity
 import java.time.Instant
 import java.util.UUID
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
@@ -275,6 +276,19 @@ class WorkerAuthFlowTest : IdentityTestBase() {
         mvc.perform(postJson("/v1/auth/logout", mapOf("refresh_token" to t3["refresh_token"].asText()), t3["access_token"].asText())).andExpect(status().isNoContent)
         mvc.perform(postJson("/v1/auth/refresh", mapOf("refresh_token" to t3["refresh_token"].asText()))).andExpect(status().isUnauthorized)
         mvc.perform(postJson("/v1/auth/refresh", mapOf("refresh_token" to "garbage"))).andExpect(status().isUnauthorized)
+    }
+
+    @Test
+    fun `a new PIN signs the worker's other phones out, and not this one`() {
+        val phone = randomPhone(); newWorker(phone)
+        fun works(t: com.fasterxml.jackson.databind.JsonNode) = mvc.perform(postJson("/v1/auth/refresh", mapOf("refresh_token" to t["refresh_token"].asText()))).andReturn().response.status == 200
+        val lost = workerLogin(phone); val here = workerLogin(phone)
+        mvc.perform(postJson("/v1/auth/worker/pin/set", mapOf("pin" to "4826", "refresh_token" to here["refresh_token"].asText()), here["access_token"].asText())).andExpect(status().isNoContent)
+        assertFalse(works(lost)); assertTrue(works(here))
+        // a token that is not theirs ends nothing
+        val other = randomPhone(); newWorker(other); val mine = workerLogin(phone)
+        mvc.perform(postJson("/v1/auth/worker/pin/set", mapOf("pin" to "4827", "refresh_token" to workerLogin(other)["refresh_token"].asText()), mine["access_token"].asText())).andExpect(status().isNoContent)
+        assertTrue(works(mine))
     }
 
     @Test

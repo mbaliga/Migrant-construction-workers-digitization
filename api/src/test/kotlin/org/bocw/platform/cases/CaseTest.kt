@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired
 /** What staff write down about one worker, and the claims that follow from it. */
 class CaseTest : EnrollmentTestBase() {
     @Autowired lateinit var recompute: EligibilityRecomputeService
+    @Autowired lateinit var tokens: org.bocw.platform.identity.TokenService
 
     private fun adminToken(role: Role, vararg regions: UUID) = jwt.issue(AuthenticatedPrincipal(UUID.randomUUID(), role, regions.toList(), org.bocw.platform.identity.RolePermissions.forRole(role))).token
     private fun workerToken(id: UUID) = jwt.issue(AuthenticatedPrincipal(id, Role.WORKER)).token
@@ -141,5 +142,57 @@ class CaseTest : EnrollmentTestBase() {
         val again = post("/v1/claims", tech.token, mapOf("worker_id" to id.toString(), "scheme_code" to "MARRIAGE_ASSISTANCE", "claimant_type" to "worker")).expect(201).body()
         patch("/v1/claims/${again["id"].asText()}/status", tech.token, mapOf("version" to 1, "status" to "filed")).expect(200)
         assertEquals("claim_not_draft", delete("/v1/claims/${again["id"].asText()}", tech.token, "reason" to "asked for twice").expect(422).body()["code"].asText())
+    }
+
+    @Test
+    fun `each of two nominees claims their own share, and paid on the wrong claim can be put right`() {
+        val tech = newTechIn(AdminDemo.HYD); val id = bare(tech); val office = adminToken(Role.DISTRICT_COORDINATOR, AdminDemo.HYD)
+        for (n in listOf("Fakewife One", "Fakemother Two")) {
+            post("/v1/workers/$id/nominees", tech.token, mapOf("full_name" to n, "relation" to if (n == "Fakewife One") "spouse" else "mother", "age" to 50, "share_percent" to 50)).expect(201)
+        }
+        put("/v1/workers/$id/case/death", tech.token, mapOf("died_on" to todayInIndia().minusDays(3).toString(), "certificate_seen" to true)).expect(204)
+        fun death() = case(id, tech.token).benefit("DEATH_NATURAL")
+        val both = death()["claim_nominees"].map { it.asText() }; assertEquals(2, both.size)
+        fun claim(n: String) = post("/v1/claims", tech.token, mapOf("worker_id" to id.toString(), "scheme_code" to "DEATH_NATURAL", "claimant_type" to "nominee", "claimant_id" to n))
+        val first = claim(both[0]).expect(201).body()["id"].asText()
+        assertEquals("nominee", death()["claim_for"].asText()); assertEquals(listOf(both[1]), death()["claim_nominees"].map { it.asText() })
+        assertEquals("claim_exists", claim(both[0]).expect(409).body()["code"].asText())
+        val second = claim(both[1]).expect(201).body()["id"].asText()
+        assertTrue(death().no("claim_for") && death().no("claim_nominees"))
+        fun step(claim: String, to: String, vararg more: Pair<String, Any>) = patch("/v1/claims/$claim/status", office,
+            mapOf("version" to get("/v1/claims/$claim", office).expect(200).body()["version"].asInt(), "status" to to) + more)
+        for (s in listOf("filed", "under_review")) step(first, s).expect(200)
+        step(first, "paid", "amount_inr" to 30000, "board_ref_no" to "SAMPLE-1").expect(200)
+        assertEquals("claim_exists", claim(both[0]).expect(409).body()["code"].asText(), "paid once is paid")
+        for (s in listOf("filed", "under_review")) step(second, s).expect(200)
+
+        // it was the other one's money
+        step(first, "under_review").expect(422)
+        val back = step(first, "under_review", "reason" to "written down on the wrong claim").expect(200).body()
+        assertEquals("under_review", back["status"].asText()); assertTrue(back.no("amount_inr"))
+        assertEquals("claim_closed", step(second, "paid", "amount_inr" to 30000, "board_ref_no" to "SAMPLE-1").expect(200).let { step(second, "draft").expect(422) }.body()["code"].asText())
+        step(first, "paid", "amount_inr" to 30000, "board_ref_no" to "SAMPLE-2").expect(200)
+        assertEquals("claimed", death()["state_chip"].asText())
+    }
+
+    @Test
+    fun `a new number signs the old phone out, a shared one is said, and none is possible`() {
+        val tech = newTechIn(AdminDemo.HYD); val phone = randomPhone(); val id = workerId(createWorker(tech, workerBody(phone = phone)))
+        fun set(who: UUID, vararg v: Pair<String, Any?>) = put("/v1/workers/$who/case/phone", tech.token, mapOf(*v))
+        fun signedIn(who: UUID) = owner.queryForObject("SELECT count(*) FROM refresh_token WHERE subject_id = ? AND revoked_at IS NULL", Int::class.java, who)!!
+        tokens.issueNewSession(AuthenticatedPrincipal(id, Role.WORKER)); assertEquals(1, signedIn(id))
+        set(id, "phone" to phone).expect(204); assertEquals(1, signedIn(id), "the same number is no change")
+        set(id, "phone" to "12").expect(422)
+        val new = randomPhone(); set(id, "phone" to new).expect(204)
+        assertEquals(0, signedIn(id)); assertEquals(new, get("/v1/workers/$id", tech.token).expect(200).body()["phone"].asText())
+
+        val brother = workerId(createWorker(tech))
+        assertEquals("duplicate_phone", set(brother, "phone" to new).expect(409).body()["code"].asText())
+        set(brother, "phone" to new, "shared" to true).expect(204)
+        assertEquals(2, owner.queryForObject("SELECT count(*) FROM worker WHERE id IN (?, ?) AND phone_shared", Int::class.java, id, brother))
+        set(brother).expect(204); assertTrue(get("/v1/workers/$brother", tech.token).expect(200).body().no("phone"))
+        set(id, "phone" to randomPhone()).expect(204)
+        put("/v1/workers/$id/case/phone", newTechIn().token, mapOf("phone" to randomPhone())).expect(404)
+        put("/v1/workers/$id/case/phone", workerToken(id), mapOf("phone" to randomPhone())).expect(403)
     }
 }

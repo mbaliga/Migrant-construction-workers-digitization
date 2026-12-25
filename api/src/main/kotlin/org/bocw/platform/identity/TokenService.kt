@@ -36,6 +36,7 @@ class TokenService(
     private val jdbc: JdbcTemplate,
     private val subjects: SubjectLookup,
     private val clock: Clock,
+    private val rls: org.bocw.platform.common.RlsTransactions,
     props: AppProperties,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -111,7 +112,13 @@ class TokenService(
     /** Logout: revokes the session (family) the token belongs to. Unknown tokens are ignored. */
     fun logout(refreshToken: String) {
         jdbc.query("SELECT family_id FROM refresh_token WHERE token_hash = ?", { rs, _ -> rs.getObject(1, UUID::class.java) }, sha256(refreshToken.toByteArray()))
-            .firstOrNull()?.let { revokeFamily(it, "logout") }
+            .firstOrNull()?.let {
+                revokeFamily(it, "logout")
+                // a browser throws its key away when somebody signs out: nobody needs this device any more
+                rls.run(org.bocw.platform.common.RlsContext.system()) {
+                    jdbc.update("UPDATE device SET revoked_at = ? WHERE revoked_at IS NULL AND model LIKE '% (web)' AND id IN (SELECT device_id FROM refresh_token WHERE family_id = ?)", ts(clock.instant()), it)
+                }
+            }
     }
 
     fun revokeFamily(family: UUID, reason: String) {
@@ -120,6 +127,13 @@ class TokenService(
 
     fun revokeForDevice(deviceId: UUID, reason: String): Int =
         jdbc.update("UPDATE refresh_token SET revoked_at = ?, revoked_reason = ? WHERE device_id = ? AND revoked_at IS NULL", ts(clock.instant()), reason, deviceId)
+
+    /** Every session of this person but the one [keep] belongs to. Nothing when [keep] is not theirs. */
+    fun revokeOthers(kind: String, subjectId: UUID, keep: String, reason: String): Int = jdbc.update(
+        """UPDATE refresh_token SET revoked_at = ?, revoked_reason = ? WHERE subject_kind = ? AND subject_id = ? AND revoked_at IS NULL
+              AND family_id <> (SELECT k.family_id FROM refresh_token k WHERE k.token_hash = ? AND k.subject_id = ?)""",
+        ts(clock.instant()), reason, kind, subjectId, sha256(keep.toByteArray()), subjectId,
+    )
 
     fun revokeForSubject(kind: String, subjectId: UUID, reason: String): Int =
         jdbc.update("UPDATE refresh_token SET revoked_at = ?, revoked_reason = ? WHERE subject_kind = ? AND subject_id = ? AND revoked_at IS NULL", ts(clock.instant()), reason, kind, subjectId)

@@ -255,6 +255,10 @@ class EligibilityIntegrationTest : EnrollmentTestBase() {
         val c = chips()
         assertEquals("renewal_due", c["DEATH_NATURAL"]!!["state_chip"].asText()); assertTrue(c["DEATH_NATURAL"]!!["renewal_due"].asBoolean()); assertEquals(today().plusDays(10).toString(), c["DEATH_NATURAL"]!!["valid_until"].asText())
         assertEquals("active", c["DEATH_NATURAL"]!!["state"].asText())
+        // the renewal is with us already: nobody is told to renew a second time, on the screen or by SMS
+        post("/v1/workers/${w.id}/enrollments", w.tech.token, mapOf("membership_term" to "1y")).expect(201); recompute.recompute(w.id); sms.clear()
+        val d = chips()["DEATH_NATURAL"]!!; assertEquals("active", d["state_chip"].asText()); assertFalse(d["renewal_due"].asBoolean())
+        nightly.run(); drainAll(); assertTrue(sms.messagesTo(w.phone).isEmpty())
     }
 
     @Test

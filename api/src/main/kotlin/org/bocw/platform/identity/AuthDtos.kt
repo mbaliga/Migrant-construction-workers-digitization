@@ -36,7 +36,10 @@ data class WorkerChoiceBody(
 data class WorkerCodeLoginBody(@field:NotBlank @field:Size(max = 32) @field:Schema(example = "K7M2Q-9XH4P") val code: String = "")
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
-data class PinSetBody(@field:NotBlank @field:Size(min = 4, max = 4) @field:Schema(example = "4821") val pin: String = "")
+data class PinSetBody(
+    @field:NotBlank @field:Size(min = 4, max = 4) @field:Schema(example = "4821") val pin: String = "",
+    @field:Size(max = 200) @field:Schema(description = "The refresh token of this phone: every other phone is signed out then") val refreshToken: String? = null,
+)
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class PinLoginBody(

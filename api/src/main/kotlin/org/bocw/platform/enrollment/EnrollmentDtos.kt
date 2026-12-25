@@ -90,6 +90,7 @@ data class DependantView(
     val dob: LocalDate?, val gender: String?, val isStudent: Boolean?, val schoolClass: String?, val disability: Boolean?,
     @field:Schema(description = "Under 18 today (age at capture rolled forward); a guardian consent is recorded for minors") val isMinor: Boolean?,
     val version: Int, val masked: Boolean,
+    @field:Schema(description = "Years today: from the date of birth, or the age at capture rolled forward") val age: Int? = null,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)

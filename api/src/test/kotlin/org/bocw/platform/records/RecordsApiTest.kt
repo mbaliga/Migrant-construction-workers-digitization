@@ -18,8 +18,10 @@ import org.springframework.mock.env.MockEnvironment
 
 /** The NGO's records end to end on the made-up workbook: loading, who may sign in as whom, and who sees what. */
 class RecordsApiTest : EnrollmentTestBase() {
+    @Autowired lateinit var tokens: org.bocw.platform.identity.TokenService
     @Autowired lateinit var importer: RecordsImporter
     @Autowired lateinit var props: AppProperties
+    @Autowired lateinit var eligibility: org.bocw.platform.eligibility.EligibilityRecomputeService
 
     /**
      * The sample people under names, mobiles and numbers of this run only, because the database is shared with the other tests.
@@ -138,7 +140,9 @@ class RecordsApiTest : EnrollmentTestBase() {
         assertNotEquals(before, code)
         fun use(c: String) = post("/v1/auth/worker/code/login", null, mapOf("code" to c))
         use(before).expect(401)                                 // a new code cancels the one before
+        val lost = tokens.issueNewSession(org.bocw.platform.common.AuthenticatedPrincipal(balaiah, org.bocw.platform.common.Role.WORKER))
         val login = use(code.lowercase().replace("-", " ")).expect(200).body()
+        post("/v1/auth/refresh", null, mapOf("refresh_token" to lost.refreshToken)).expect(401)       // the phone they had before
         assertEquals(s.reg(3), mine(login).expect(200).body()["registration_no"].asText())
         use(code).expect(401)
         post("/v1/workers/$balaiah/sign-in-code", wglToken()).expect(404)     // another district
@@ -241,6 +245,10 @@ class RecordsApiTest : EnrollmentTestBase() {
         fun card(vararg v: Pair<String, Any>) = put("/v1/workers/$balaiah/card", tech.token, mapOf("registration_no" to s.reg(3)) + v)
         fun record() = get("/v1/workers/$balaiah/record", tech.token).expect(200).body()
         assertEquals("waiting", record()["card_status"].asText())
+        // the board approved this one, says the list: "get a card first" would be wrong, only its date is missing
+        fun why(digit: Int) = get("/v1/workers/${find(s, digit, tech.token)!!}/case", tech.token).expect(200).body()["benefits"].associate { it["scheme_code"].asText() to it["reason_code"].asText() }
+        for (d in listOf(3, 4)) eligibility.recompute(find(s, d, tech.token)!!)
+        assertEquals("card_date_missing", why(4)["MATERNITY"]); assertEquals("no_registration", why(3)["MATERNITY"])
         card("approved_on" to today.minusDays(30)).expect(422)                                  // nothing says for how long
         card("approved_on" to today.plusDays(2), "membership_term" to "1y").expect(422)
         put("/v1/workers/$balaiah/card", newTechIn().token, mapOf("registration_no" to s.reg(3), "approved_on" to today, "membership_term" to "1y")).expect(404)

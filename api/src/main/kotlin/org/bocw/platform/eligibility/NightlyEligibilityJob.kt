@@ -185,6 +185,7 @@ class NightlyEligibilityJob(
                          FROM enrollment en JOIN worker ON worker.id = en.worker_id
                         WHERE en.status = 'approved' AND en.deleted_at IS NULL AND en.renewal_due_on <= :today AND en.valid_until >= :today
                           AND worker.deleted_at IS NULL AND worker.status <> 'deceased' AND ${EligibilityRecomputeService.TRACKED}
+                          AND NOT EXISTS (SELECT 1 FROM enrollment w WHERE w.worker_id = en.worker_id AND w.status IN ('captured', 'submitted') AND w.deleted_at IS NULL)
                           AND NOT EXISTS (SELECT 1 FROM eligibility_notice n WHERE n.worker_id = en.worker_id AND n.kind = 'renewal_due'
                                            AND n.ref_id = en.id AND n.ref_date = en.valid_until)
                         ORDER BY en.id LIMIT :n

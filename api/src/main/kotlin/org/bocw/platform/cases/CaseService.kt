@@ -61,6 +61,7 @@ data class CaseBenefit(
     @field:Schema(description = "active | unlocks_on | claim_in_progress | renewal_due | not_eligible | claimed") val stateChip: String,
     @field:Schema(description = "Plain English explanation") val reason: String, val reasonCode: String?, val unlocksOn: LocalDate?,
     @field:Schema(description = "Who a claim can be started for right now: `worker` or `nominee`; null when none can", allowableValues = ["worker", "nominee"]) val claimFor: String?,
+    @field:Schema(description = "With `claim_for` nominee: those who have no claim for it yet") val claimNominees: List<UUID>? = null,
 )
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
@@ -74,6 +75,12 @@ data class WorkerCase(
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class CasePersonRequest(@field:Schema(allowableValues = ["female", "male", "other"]) val gender: String? = null, val age: Int? = null)
+
+@JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
+data class CasePhoneRequest(
+    @field:Schema(description = "Leave it out when the worker has no mobile any more") val phone: String? = null,
+    @field:Schema(description = "Somebody else uses this mobile too. Both then sign in with the last digits of their card, or their PIN, after the code by SMS") val shared: Boolean = false,
+)
 
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy::class)
 data class CaseRelativeRequest(
@@ -119,18 +126,21 @@ class CaseService(
             named.query("SELECT s.code FROM scheme s JOIN scheme_rule r ON r.scheme_id = s.id AND r.deleted_at IS NULL WHERE s.deleted_at IS NULL GROUP BY s.code HAVING bool_and(r.applies_to = 'nominee')") { rs, _ -> rs.getString(1) }
         }.toSet()
         val dead = p.status == "deceased"
+        val asked = claims.list(null, id, 200, 0).items
         val benefits = schemes.forWorker(id, "en", null, reason).body.orEmpty().map { b ->
-            val open = b.stateChip == "active" || b.stateChip == "renewal_due"
+            val open = b.stateChip == "active" || b.stateChip == "renewal_due" || (b.schemeCode in nomineeOnly && b.stateChip == "claim_in_progress" && b.state == "active")
+            val left = nominees.map { it.id }.filter { n -> asked.none { it.schemeCode == b.schemeCode && it.claimantId == n && it.status != "rejected" } }
             CaseBenefit(
                 b.schemeCode, ClaimService.plainName(b.name), b.stateChip, b.reason, b.reasonCode, b.unlocksOn,
-                claimFor = when { !open -> null; b.schemeCode in nomineeOnly -> "nominee".takeIf { dead && nominees.isNotEmpty() }; else -> "worker".takeIf { !dead } },
+                claimFor = when { !open -> null; b.schemeCode in nomineeOnly -> "nominee".takeIf { dead && left.isNotEmpty() }; else -> "worker".takeIf { !dead } },
+                claimNominees = left.takeIf { open && dead && b.schemeCode in nomineeOnly && it.isNotEmpty() },
             )
         }
         return WorkerCase(
             id, worker.masked, worker.fullName, p.status, p.gender, p.birthYear?.let { today.year - it }, p.birthDateKnown, p.diedOn, p.stopped && !dead,
             family.listDependants(id, reason).map { relative(it, today) },
             nominees.map { CaseNominee(it.id, it.fullName, it.relation, it.age, it.guardianName, it.sharePercent) },
-            benefits, claims.list(null, id, 50, 0).items,
+            benefits, asked,
         )
     }
 
@@ -143,6 +153,9 @@ class CaseService(
         if (req.gender == null && req.age == null) throw PiiAccess.validation("gender", "nothing_to_change")
         workers.describe(id, req.gender, req.age)
     }
+
+    /** A new SIM, a lost phone, or no phone any more. Whoever holds the old one is signed out. */
+    fun setPhone(id: UUID, req: CasePhoneRequest) = write(id) { workers.setPhone(id, req.phone?.trim()?.ifEmpty { null }, req.shared) }
 
     fun addRelative(id: UUID, req: CaseRelativeRequest) = write(id) {
         family.createDependant(id, DependantRequest(fullName = req.name, relation = req.relation, age = req.age, gender = req.gender, isStudent = req.isStudent, schoolClass = req.schoolClass?.trim()?.ifEmpty { null }))
@@ -224,6 +237,14 @@ class CaseController(private val cases: CaseService) {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "Write down whether the worker is a woman or a man, and their age", description = "Only the fields that are sent change. 409 `birth_date_known` for an age when the date of birth is on record.")
     fun person(@PathVariable id: UUID, @RequestBody req: CasePersonRequest) = cases.setPerson(id, req)
+
+    @PutMapping("/v1/workers/{id}/case/phone")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(
+        summary = "The worker's new mobile number, or none any more",
+        description = "Ends every sign-in of the worker, so a lost phone is out. 409 `duplicate_phone` when somebody else has this number: send `shared: true` when both use it. Without `phone` the worker signs in with a code from staff.",
+    )
+    fun phone(@PathVariable id: UUID, @RequestBody req: CasePhoneRequest) = cases.setPhone(id, req)
 
     @PostMapping("/v1/workers/{id}/case/family")
     @ResponseStatus(HttpStatus.NO_CONTENT)

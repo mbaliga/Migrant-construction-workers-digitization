@@ -73,9 +73,13 @@ class WorkerAuthController(
     @Operation(
         summary = "Sign in with a one-time code from Ankita's staff",
         description = "For a worker without a usable mobile. The code (POST /v1/workers/{id}/sign-in-code) works once, for 24 hours; 401 `invalid_code` otherwise. " +
-            "Offer to set a PIN straight away: from then on the worker signs in with registration number and PIN.",
+            "Staff give it after a phone is lost too, so every earlier sign-in of the worker ends. Offer to set a PIN straight away: from then on the worker signs in with registration number and PIN.",
     )
-    fun codeLogin(@Valid @RequestBody body: WorkerCodeLoginBody): AuthTokens = login(records.redeem(body.code), "staff_code")
+    fun codeLogin(@Valid @RequestBody body: WorkerCodeLoginBody): AuthTokens {
+        val worker = records.redeem(body.code)
+        tokens.revokeForSubject("worker", worker, "staff_code")
+        return login(worker, "staff_code")
+    }
 
     private fun only(phone: String, workers: List<java.util.UUID>): java.util.UUID =
         workers.singleOrNull() ?: throw records.choiceNeeded(org.bocw.shared.validation.Phone.normaliseE164(phone)!!)
@@ -83,10 +87,11 @@ class WorkerAuthController(
     @PostMapping("/pin/set")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @SecurityRequirement(name = "bearerAuth")
-    @Operation(summary = "Set or change the 4-digit PIN (authenticated worker)")
+    @Operation(summary = "Set or change the 4-digit PIN (authenticated worker)", description = "With `refresh_token`, the one of this phone, every other phone of the worker is signed out.")
     fun setPin(@Valid @RequestBody body: PinSetBody) {
         val actor = CurrentActor.require(Role.WORKER)
         pins.setPin(actor.subject, body.pin)
+        body.refreshToken?.let { tokens.revokeOthers("worker", actor.subject, it, "pin_set") }
         audit.record("pin_set", "worker", actor.subject)
     }
 

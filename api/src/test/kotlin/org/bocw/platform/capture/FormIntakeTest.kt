@@ -28,8 +28,8 @@ class FormIntakeTest : CaptureTestBase() {
         ) + listOfNotNull(phone?.let { "worker.phone" to it }) + more
         ).filter { it.first !in drop }.map { Triple(it.first, it.second, "typed") }
 
-    private fun record(id: UUID, token: String, worker: UUID? = null, sure: Boolean = false, shared: Boolean = false, version: Int? = null): MvcResult =
-        mvc.perform(post("/v1/bundles/$id/record").contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(mapOf("worker_id" to worker, "same_person" to sure, "shared_phone" to shared, "version" to version))).header("Authorization", "Bearer $token")).andReturn()
+    private fun record(id: UUID, token: String, worker: UUID? = null, sure: Boolean = false, shared: Boolean = false, version: Int? = null, notListed: Boolean = false): MvcResult =
+        mvc.perform(post("/v1/bundles/$id/record").contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(mapOf("worker_id" to worker, "same_person" to sure, "shared_phone" to shared, "version" to version, "not_listed" to notListed))).header("Authorization", "Bearer $token")).andReturn()
 
     private fun open(token: String): List<JsonNode> = json(mvc.perform(get("/v1/bundles?open=true&limit=200").header("Authorization", "Bearer $token")).andReturn())["items"].toList()
 
@@ -101,6 +101,23 @@ class FormIntakeTest : CaptureTestBase() {
         assertTrue(made["created"].asBoolean()); assertNotEquals(first.toString(), made["worker_id"].asText())
         assertTrue(workerLogin("+91$right").has("access_token"))
         assertTrue(open(office).isEmpty())
+    }
+
+    @Test
+    fun `somebody with a name from the NGO's list is asked about before there are two records of one person`() {
+        val fx = fixture(); val name = "Test Listed ${UUID.randomUUID().toString().filter { it.isLetter() }.take(6)}"
+        val listed = UUID.fromString(json(createBundle(fx, BundleSpec(fields = typed(phone10(), name))))["bundle"]["worker_id"].asText())
+        owner.update("INSERT INTO camp_record (id, worker_id, card_status, card_received, source_mark, imported_at) VALUES (gen_random_uuid(), ?, 'approved', 'unknown', '\\x00', now())", listed)
+        val new = phone10(); val same = BundleSpec(fields = typed(new, name)); val other = BundleSpec(fields = typed(phone10(), name))
+        for (s in listOf(same, other)) assertEquals("maybe_listed", json(createBundle(fx, s))["bundle"]["record_problem"].asText())
+        val asked = record(same.id, techTok(fx))
+        assertEquals(409, asked.response.status); assertEquals(listOf(listed.toString()), json(asked)["listed"].map { it["worker_id"].asText() }); assertFalse(asked.response.contentAsString.contains("Test Listed"))
+        // it is that person, with a new number
+        assertEquals(listed.toString(), json(record(same.id, techTok(fx), listed))["worker_id"].asText())
+        assertTrue(workerLogin("+91$new").has("access_token"))
+        // and this one is somebody else
+        val made = json(record(other.id, techTok(fx), notListed = true))
+        assertTrue(made["created"].asBoolean()); assertNotEquals(listed.toString(), made["worker_id"].asText())
     }
 
     @Test

@@ -72,7 +72,7 @@ data class AdminEligibilityResponse(@field:Schema(description = "The evaluated d
 /**
  * "My schemes": the worker's home screen. One indexed lookup of the precomputed `eligibility` rows joined to `scheme`: the rule engine never runs per request.
  * The chip (`state_chip`) is derived at read time from the stored state, today's date and any open claim, so it stays right between nightly runs:
- *   claim_in_progress (a draft/filed/under_review claim exists) > renewal_due (active, registration ends within 30 days) > the stored state.
+ *   claim_in_progress (a draft/filed/under_review claim exists) > renewal_due (active, registration ends within 30 days, no renewal on its way) > the stored state.
  *   A stored `unlocks_on` whose date has passed shows as `active` until the nightly job confirms it.
  * ETag = hash of the response; `If-None-Match` answers 304 before any personal data is decrypted (and before the audit entry).
  */
@@ -88,7 +88,7 @@ class SchemesService(
     private class Row(
         val code: String, val nameEn: String, val i18n: JsonNode?, val benefitType: String?, val amount: Int?, val amountVerified: Boolean, val needsVerification: Boolean,
         val state: String, val unlocksOn: LocalDate?, val reason: String, val reasonCode: String?, val renewalDueOn: LocalDate?, val validUntil: LocalDate?, val claimOpen: Boolean,
-        val forNominee: Boolean, val version: Int,
+        val forNominee: Boolean, val version: Int, val formWaiting: Boolean,
     )
 
     private class NomRow(val id: UUID, val enc: ByteArray, val relation: String, val share: BigDecimal, val version: Int)
@@ -98,14 +98,15 @@ class SchemesService(
                   e.state, e.unlocks_on, e.reason, e.reason_code, e.renewal_due_on, e.valid_until,
                   EXISTS (SELECT 1 FROM claim c WHERE c.worker_id = e.worker_id AND c.scheme_id = e.scheme_id AND c.status IN ('draft', 'filed', 'under_review') AND c.deleted_at IS NULL),
                   EXISTS (SELECT 1 FROM scheme_rule r WHERE r.scheme_id = s.id AND r.applies_to = 'nominee' AND r.deleted_at IS NULL),
-                  e.version
+                  e.version,
+                  EXISTS (SELECT 1 FROM enrollment en WHERE en.worker_id = e.worker_id AND en.status IN ('captured', 'submitted') AND en.deleted_at IS NULL)
              FROM eligibility e JOIN scheme s ON s.id = e.scheme_id
             WHERE e.worker_id = :w AND s.deleted_at IS NULL ORDER BY s.sort_order, s.code""",
         mapOf("w" to workerId),
     ) { rs, _ ->
         Row(
             rs.getString(1), rs.getString(2), rs.getString(3)?.let { mapper.readTree(it) }, rs.getString(4), rs.getInt(5).takeUnless { rs.wasNull() }, rs.getBoolean(6), rs.getBoolean(7),
-            rs.getString(8), rs.getDate(9)?.toLocalDate(), rs.getString(10) ?: "", rs.getString(11), rs.getDate(12)?.toLocalDate(), rs.getDate(13)?.toLocalDate(), rs.getBoolean(14), rs.getBoolean(15), rs.getInt(16),
+            rs.getString(8), rs.getDate(9)?.toLocalDate(), rs.getString(10) ?: "", rs.getString(11), rs.getDate(12)?.toLocalDate(), rs.getDate(13)?.toLocalDate(), rs.getBoolean(14), rs.getBoolean(15), rs.getInt(16), rs.getBoolean(17),
         )
     }
 
@@ -129,7 +130,8 @@ class SchemesService(
         }
     }
 
-    private fun renewalDue(r: Row, today: LocalDate) = r.renewalDueOn != null && r.validUntil != null && r.renewalDueOn <= today && today <= r.validUntil
+    /** Nobody is told to renew while their renewal is with us or with the board. */
+    private fun renewalDue(r: Row, today: LocalDate) = !r.formWaiting && r.renewalDueOn != null && r.validUntil != null && r.renewalDueOn <= today && today <= r.validUntil
 
     /**
      * Builds the response for [workerId] inside a transaction whose RLS context may read the worker. [level] decides how nominee names are shown.
@@ -179,7 +181,7 @@ class SchemesService(
         val md = MessageDigest.getInstance("SHA-256")
         fun put(s: Any?) { md.update((s?.toString() ?: "~").toByteArray()); md.update(0) }
         put(today); put(level); langs.forEach(::put)
-        rows.forEach { r -> put(r.code); put(r.version); put(r.claimOpen); put(r.amount); put(r.needsVerification); put(r.amountVerified); put(r.nameEn); put(r.i18n) }
+        rows.forEach { r -> put(r.code); put(r.version); put(r.claimOpen); put(r.formWaiting); put(r.amount); put(r.needsVerification); put(r.amountVerified); put(r.nameEn); put(r.i18n) }
         noms.forEach { put(it.id); put(it.version); put(it.share) }
         return "\"" + md.digest().take(12).joinToString("") { "%02x".format(it) } + "\""
     }

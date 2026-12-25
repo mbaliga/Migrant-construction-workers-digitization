@@ -45,6 +45,7 @@ object ClaimStateMachine {
         ("under_review" to "paid") to ADMINS.toSet(),
         ("under_review" to "rejected") to ADMINS.toSet(),
         ("rejected" to "under_review") to ADMINS.toSet(),                          // reopen (reason required)
+        ("paid" to "under_review") to ADMINS.toSet(),                              // written down on the wrong claim (reason required)
     )
     val OUTCOMES = setOf("contacted", "no_answer", "documents_requested", "escalated", "status_checked", "other")
 }
@@ -114,6 +115,11 @@ class ClaimService(
                 else if (nomineeOnly && (type != "nominee" || worker != "deceased")) problem = ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "death_benefit_requires_nominee_of_deceased",
                     "A death benefit is claimed by a nominee of a deceased worker")
                 if (problem != null) { if (override == null) throw problem; overridden = true }
+                // each nominee has one share: once it is paid, it is theirs
+                if (type == "nominee" && named.queryForObject(
+                        "SELECT count(*) FROM claim WHERE worker_id = :w AND scheme_id = :s AND claimant_id = :c AND status = 'paid' AND deleted_at IS NULL", mapOf("w" to workerId, "s" to scheme.first, "c" to claimantId), Int::class.java)!! > 0) {
+                    throw ApiException(HttpStatus.CONFLICT, "claim_exists", "This nominee has been paid already")
+                }
                 named.update(
                     """INSERT INTO claim (id, worker_id, scheme_id, claimant_type, claimant_id, status, amount_inr, board_ref_no, created_by, status_changed_at, override_reason)
                        VALUES (:id, :w, :s, :t, :c, 'draft', :amt, :ref, :by, :now, :ov)""",
@@ -232,7 +238,7 @@ class ClaimService(
                 if (actor.role == Role.WORKER && (req.status != null && req.status != cur.status || cur.status != "draft")) {
                     throw ForbiddenException("A worker can only edit their own draft claim", "claim_not_permitted")
                 }
-                if (cur.status == "paid") throw ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "claim_closed", "A paid claim cannot be changed")
+                if (cur.status == "paid" && to != "under_review") throw ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "claim_closed", "A paid claim cannot be changed")
                 val sets = linkedMapOf<String, Any?>()
                 if (req.amountInr != null) sets["amount_inr"] = req.amountInr
                 if (boardRef != null) sets["board_ref_no"] = boardRef
@@ -246,13 +252,14 @@ class ClaimService(
                     val allowed = ClaimStateMachine.EDGES[cur.status to to] ?: throw ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "invalid_transition", "Status cannot change from ${cur.status} to $to",
                         mapOf("errors" to listOf(mapOf("field" to "status", "code" to "status.invalid_transition"))))
                     if (actor.role !in allowed) throw ForbiddenException("This role cannot move a claim from ${cur.status} to $to", "transition_not_permitted")
-                    val reopen = cur.status == "rejected"
+                    val reopen = cur.status == "rejected" || cur.status == "paid"
                     val reason = req.reason?.trim()?.takeIf { it.isNotEmpty() }
                     if (to == "rejected" || reopen) PiiAccess.requireReason(reason)
                     sets["status"] = to; sets["status_changed_at"] = java.sql.Timestamp.from(clock.instant()); sets["status_reason"] = reason
                     when {
                         to == "filed" -> sets["filed_on"] = java.sql.Date.valueOf(cur.filedOn ?: today())
                         to == "draft" -> sets["filed_on"] = null
+                        cur.status == "paid" -> sets["amount_inr"] = null       // nothing was paid on this one
                         to == "paid" -> {
                             if ((sets["amount_inr"] ?: cur.amountInr) == null) throw PiiAccess.validation("amount_inr", "amount.required")
                             if ((sets["board_ref_no"] ?: cur.boardRefNo) == null) throw PiiAccess.validation("board_ref_no", "board_ref_no.required")

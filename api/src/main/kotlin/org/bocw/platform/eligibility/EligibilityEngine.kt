@@ -45,6 +45,8 @@ class AgeInfo private constructor(private val birth: LocalDate?, private val age
 data class WorkerFacts(val id: UUID, val gender: String?, val status: String, val age: AgeInfo, val deceasedOn: LocalDate?,
     /** They withdrew their own "tell me what I can get" and have not said yes again: nothing is worked out for them until they do. */
     val paused: Boolean = false,
+    /** The NGO's list says that the board approved their card, though nobody has written its date down here. */
+    val listedCard: Boolean = false,
 )
 data class DependantFacts(val id: UUID, val relation: String, val gender: String?, val isStudent: Boolean?, val schoolClass: String?, val disability: Boolean?, val age: AgeInfo)
 data class NomineeFacts(val id: UUID, val relation: String, val age: AgeInfo)
@@ -108,7 +110,7 @@ class EligibilityEngine {
         }
 
         private val NOT_ELIGIBLE_RANK = mapOf(
-            "lapsed" to 9, "no_registration" to 8, "deceased" to 7, "age_exceeded" to 6, "age_unknown" to 5,
+            "lapsed" to 9, "no_registration" to 8, "card_date_missing" to 8, "deceased" to 7, "age_exceeded" to 6, "age_unknown" to 5,
             "no_nominee" to 4, "details_missing" to 3, "no_dependant" to 3, "condition_not_met" to 2, "no_rule" to 1,
         )
     }
@@ -203,6 +205,8 @@ class EligibilityEngine {
         if (needApproved && !m.started) {
             return if (m.pending) listOf(RR(EligibilityState.UNLOCKS_ON, null, "pending_approval", "Unlocks after board approval of the registration", rule, recheck,
                 steps + EngineStep("registration", "Enrollment", "pending_approval", "pending")))
+            else if (ctx.input.worker.listedCard) listOf(notEligible(rule, recheck, "card_date_missing", "The list says that the board approved the card — write down the date on it",
+                steps + EngineStep("registration", "Enrollment", "card_date_missing", "unknown")))
             else listOf(notEligible(rule, recheck, "no_registration", "No approved registration on record — complete registration first",
                 steps + EngineStep("registration", "Enrollment", "no_registration", "not_met")))
         }
@@ -335,7 +339,8 @@ class EligibilityEngine {
             }
             return RR(EligibilityState.UNLOCKS_ON, binding.first, "unlock_" + binding.second.lowercase(), "Unlocks ${fmt(binding.first)} — $why", rule, recheck + binding.first, steps)
         }
-        val max = cond.maxClaimsPerWorker
+        // several nominees share what one would get, and each claims their own part
+        val max = cond.maxClaimsPerWorker?.let { if (rule.appliesTo == "nominee") it * ctx.input.nominees.size else it }
         val paid = ctx.input.paidClaims[rule.schemeId] ?: 0
         if (max != null && paid >= max) {
             return RR(EligibilityState.CLAIMED, null, "claimed", "Already claimed — the limit of $max ${if (max == 1) "claim" else "claims"} has been reached", rule, recheck,

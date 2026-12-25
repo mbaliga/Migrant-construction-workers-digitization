@@ -89,7 +89,8 @@ class EligibilityRecomputeService(
         val worker = named.query(
             """SELECT gender, status, dob_enc, birth_year, age_declared, created_at, deceased_on,
                       EXISTS (SELECT 1 FROM consent c WHERE c.worker_id = worker.id AND c.purpose = 'benefit_tracking' AND c.given_by = 'self' AND c.deleted_at IS NULL)
-                      AND NOT ($TRACKED)
+                      AND NOT ($TRACKED),
+                      EXISTS (SELECT 1 FROM camp_record r WHERE r.worker_id = worker.id AND r.deleted_at IS NULL AND r.card_status = 'approved')
                  FROM worker WHERE id = :w AND deleted_at IS NULL""", p,
         ) { rs, _ ->
             val dob = rs.getBytes(3)?.let { b -> runCatching { columns.forRow("worker", workerId, workerId).dec("dob_enc", b) }.getOrNull() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
@@ -102,7 +103,7 @@ class EligibilityRecomputeService(
                 declared != null -> AgeInfo.ofAgeAt(declared, rs.getTimestamp(6).toInstant().atZone(Biz.IST).toLocalDate())
                 else -> AgeInfo.UNKNOWN
             }
-            WorkerFacts(workerId, rs.getString(1), rs.getString(2), age, rs.date(7), rs.getBoolean(8))
+            WorkerFacts(workerId, rs.getString(1), rs.getString(2), age, rs.date(7), rs.getBoolean(8), rs.getBoolean(9))
         }.firstOrNull() ?: return null
 
         val dependants = named.query(

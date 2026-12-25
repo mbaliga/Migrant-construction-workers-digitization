@@ -405,6 +405,29 @@ class WorkerService(
         if (changed.isNotEmpty()) audit.record("worker.update", "worker", id, detail = mapOf("fields" to changed.sorted().joinToString(",")))
     }
 
+    /** The worker's mobile: a new one, one they share ([shared], after the 409), or none. Whoever holds the old phone is signed out. */
+    fun setPhone(id: UUID, phone: String?, shared: Boolean = false) {
+        val actor = WorkerWrites.require()
+        val number = phone?.let { org.bocw.shared.validation.Phone.normaliseE164(it) ?: throw PiiAccess.validation("worker.phone", "phone.format") }
+        val changed = try {
+            tx.runAsCurrent {
+                val raw = repo.find(id) ?: throw NotFoundException("Worker not found", "worker_not_found")
+                if (columns.forRow("worker", id, id).dec("phone_enc", raw.phoneEnc) == number) return@runAsCurrent false
+                if (number != null && !shared) dedupe(id, mapOf("phone" to number))
+                val cols = repo.columnsFor(id, mapOf("phone" to number))
+                if (shared) (cols["phone_bidx"] as ByteArray?)?.let { b -> cols["phone_shared"] = named.queryForObject("SELECT worker_phone_share(:b)", mapOf("b" to b), Int::class.java)!! > 0 }
+                cols["record_source"] = RecordSource.of(actor, creating = false)
+                if (!repo.update(id, raw.version, cols)) throw staleVersion(repo.currentVersion(id))
+                true
+            }
+        } catch (e: DuplicateKeyException) {
+            throw duplicatePhone(null)
+        }
+        if (!changed) return
+        tokens.revokeForSubject("worker", id, "phone_changed")
+        audit.record("worker.update", "worker", id, detail = mapOf("fields" to "phone"))
+    }
+
     private fun checkTransition(from: String, to: String) {
         val allowed = TRANSITIONS[from].orEmpty()
         if (to !in allowed) throw ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "invalid_transition", "Status cannot change from $from to $to",

@@ -1107,6 +1107,11 @@ bocw:ReasonCode_details_missing a skos:Concept ;
     bocw:code "details_missing" ;
     skos:prefLabel "We do not know yet if this fits you or your family. Ask us."@en, "ఇది మీకు లేదా మీ కుటుంబానికి వర్తిస్తుందో లేదో మాకు ఇంకా తెలియదు. మమ్మల్ని అడగండి."@te, "यह आपके या आपके परिवार के लिए है या नहीं, हमें अभी पता नहीं। हमसे पूछिए।"@hi ;
     bocw:ttsPhrase "reason.details_missing" .
+bocw:ReasonCode_card_date_missing a skos:Concept ;
+    skos:inScheme bocw:ReasonCodeScheme ;
+    bocw:code "card_date_missing" ;
+    skos:prefLabel "Show us your card. We need the date on it."@en, "మీ కార్డు మాకు చూపించండి. దాని మీద ఉన్న తేదీ మాకు కావాలి."@te, "अपना कार्ड हमें दिखाइए। उस पर लिखी तारीख हमें चाहिए।"@hi ;
+    bocw:ttsPhrase "reason.card_date_missing" .
 bocw:ReasonCode_paused a skos:Concept ;
     skos:inScheme bocw:ReasonCodeScheme ;
     bocw:code "paused" ;

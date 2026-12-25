@@ -67,7 +67,7 @@ class FamilyService(
         val age = currentAge(r.age, r.capturedOn, dob)
         return DependantView(
             r.id, r.workerId, if (level == PiiLevel.FULL) name else Masking.name(name), r.relation, r.age, r.capturedOn, if (level == PiiLevel.FULL) dob else null,
-            r.gender, r.isStudent, r.schoolClass, r.disability, age?.let { it < NomineeRules.MINOR_AGE_LIMIT }, r.version, level != PiiLevel.FULL,
+            r.gender, r.isStudent, r.schoolClass, r.disability, age?.let { it < NomineeRules.MINOR_AGE_LIMIT }, r.version, level != PiiLevel.FULL, age,
         )
     }
 
